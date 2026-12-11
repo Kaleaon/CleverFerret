@@ -102,4 +102,51 @@ class MediaSyncViewModelTest {
 
         coVerify(exactly = 1) { plexSyncService.syncAllServers() }
     }
+
+    @Test
+    fun testSyncAllServersInvokesPlexSyncService() = runTest {
+        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
+
+        val viewModel = MediaSyncViewModel(plexSyncService)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.syncAllServers()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { plexSyncService.syncAllServers() }
+    }
+
+    @Test
+    fun testAddServerForwardsInputsToPlexSyncService() = runTest {
+        val server = com.universalmedialibrary.data.local.entity.PlexServer(
+            serverId = 1L,
+            name = "Home Plex",
+            host = "192.168.1.50",
+            port = 32400,
+            token = "test-token",
+            machineIdentifier = "machine-1",
+            version = "1.40.0"
+        )
+        coEvery {
+            plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "test-token")
+        } returns Result.success(server)
+
+        val viewModel = MediaSyncViewModel(plexSyncService)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.showAddServerDialog()
+        assertThat(viewModel.uiState.value.showAddServerDialog).isTrue()
+
+        viewModel.addServer("Home Plex", "192.168.1.50", 32400, "test-token")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "test-token")
+        }
+        val state = viewModel.uiState.value
+        assertThat(state.isLoading).isFalse()
+        assertThat(state.showAddServerDialog).isFalse()
+        assertThat(state.successMessage).isEqualTo("Server added successfully")
+        assertThat(state.errorMessage).isNull()
+    }
 }
