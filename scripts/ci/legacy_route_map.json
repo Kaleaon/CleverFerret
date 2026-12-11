@@ -219,9 +219,9 @@
     "note": "Already redirects",
     "replacement": "MediaRoutes.WEB_FICTION"
   },
-  "webfiction_story/{storyId}": {
+  "webfiction_story/{mediaId}": {
     "kind": "redirect",
-    "note": "Already redirects to the canonical reader",
+    "note": "Already redirects to the canonical reader; route arguments aligned with ReaderViewModel (mediaId, default mediaType=webfiction)",
     "replacement": "MediaRoutes.readerRoute(\"webfiction\", id)"
   }
 }
