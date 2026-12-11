@@ -99,23 +99,21 @@ fun NavGraphBuilder.legacyContentRoutes(
         }
     }
     
-    composable("webfiction_story/{storyId}") { backStackEntry ->
-        val storyId = backStackEntry.arguments?.getString("storyId") ?: ""
-        val viewModel: ReaderViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaReaderScreen(
-            state = state,
-            onPageChange = { viewModel.goToPage(it) },
-            onChapterChange = { viewModel.goToChapter(it) },
-            onBookmarkToggle = { viewModel.toggleBookmark() },
-            onTocOpen = { },
-            onSettingsOpen = { },
-            onSearch = { },
-            onClose = { navController.popBackStack() },
-            onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
-            onTtsToggle = { viewModel.toggleTts() }
-        )
+    composable(
+        route = "webfiction_story/{storyId}",
+        arguments = listOf(navArgument("storyId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val storyId = backStackEntry.arguments?.getString("storyId").orEmpty()
+        LaunchedEffect(storyId) {
+            if (storyId.isNotBlank()) {
+                navController.navigate(MediaRoutes.readerRoute("webfiction", Uri.encode(storyId))) {
+                    popUpTo("webfiction_story/{storyId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
     composable("web_comic_downloader") {

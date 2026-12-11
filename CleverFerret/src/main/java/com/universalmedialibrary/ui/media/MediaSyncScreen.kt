@@ -32,8 +32,8 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaSyncScreen(
-    onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onBackClick: () -> Unit = {},
     viewModel: MediaSyncViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
