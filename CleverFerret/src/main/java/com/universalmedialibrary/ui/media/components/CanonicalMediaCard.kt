@@ -618,14 +618,28 @@ private fun HeroLayout(
                 if (onPlayClick != null) {
                     Button(
                         onClick = onPlayClick,
+                        modifier = Modifier
+                            .clip(ButtonDefaults.shape)
+                            .drawWithTheme { currentTheme ->
+                                drawRect(currentTheme.primary())
+                            },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = theme.primary(),
-                            contentColor = theme.onPrimary()
+                            containerColor = Color.Transparent,
+                            contentColor = Color.Unspecified
                         )
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play")
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = "Play",
+                            modifier = Modifier.themeTint(theme.onPrimary),
+                            tint = Color.White
+                        )
                         Spacer(modifier = Modifier.width(MediaSpacing.SM))
-                        Text("Play")
+                        Text(
+                            "Play",
+                            modifier = Modifier.themeTint(theme.onPrimary),
+                            color = Color.Unspecified
+                        )
                     }
                 }
 

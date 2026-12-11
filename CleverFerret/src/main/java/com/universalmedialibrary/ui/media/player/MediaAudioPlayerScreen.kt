@@ -46,6 +46,7 @@ import com.universalmedialibrary.ui.media.theme.*
  * - Chromecast support
  */
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaAudioPlayerScreen(
@@ -60,6 +61,7 @@ fun MediaAudioPlayerScreen(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onSleepTimer: (Int) -> Unit,
+    onSkipSilenceToggle: () -> Unit = {},
     onQueueOpen: () -> Unit,
     onChaptersOpen: () -> Unit,
     onCastClick: () -> Unit,
@@ -386,6 +388,34 @@ fun MediaAudioPlayerScreen(
                     }
                 }
                 
+                // Trim Silence
+                IconButton(onClick = onSkipSilenceToggle) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCut,
+                            contentDescription = if (state.skipSilenceEnabled) {
+                                "Disable trim silence"
+                            } else {
+                                "Enable trim silence"
+                            },
+                            tint = if (state.skipSilenceEnabled) {
+                                MediaColors.AccentPrimary
+                            } else {
+                                MediaColors.TextSecondary
+                            }
+                        )
+                        Text(
+                            text = "Trim",
+                            style = MediaTypography.LabelSmall,
+                            color = if (state.skipSilenceEnabled) {
+                                MediaColors.AccentPrimary
+                            } else {
+                                MediaColors.TextTertiary
+                            }
+                        )
+                    }
+                }
+                
                 // Equalizer
                 IconButton(onClick = { /* Open equalizer */ }) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -534,6 +564,7 @@ data class AudioPlayerState(
     val chapterInfo: ChapterPosition? = null,
     val sleepTimerActive: Boolean = false,
     val sleepTimerRemaining: Long? = null,
+    val skipSilenceEnabled: Boolean = false,
     val isCasting: Boolean = false
 )
 

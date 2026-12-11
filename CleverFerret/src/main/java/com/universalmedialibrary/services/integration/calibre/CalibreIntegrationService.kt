@@ -1,6 +1,7 @@
 package com.universalmedialibrary.services.integration.calibre
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.universalmedialibrary.data.local.AppDatabase
@@ -39,7 +40,7 @@ import javax.inject.Singleton
  * and entity synchronization.
  */
 @Singleton
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LargeClass")
 class CalibreIntegrationService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val apiKeyRepository: APIKeyRepository,
@@ -320,6 +321,43 @@ class CalibreIntegrationService @Inject constructor(
         entity?.progress ?: 0.0f
     }
 
+    suspend fun syncRatingToCalibre(bookId: String, rating: Float): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val now = System.currentTimeMillis()
+            val existing = externalMediaEntityDao.getByProviderAndExternalId("calibre", bookId)
+            if (existing != null) {
+                val updated = existing.copy(
+                    extraMetadata = "{\"rating\":$rating}",
+                    lastSyncedAt = now
+                )
+                externalMediaEntityDao.updateEntity(updated)
+            }
+
+            val mediaItemId = existing?.mediaItemId
+            if (mediaItemId != null && database != null) {
+                try {
+                    val metadataDao = database.metadataDao()
+                    val existingMetadata = metadataDao.getMetadataCommonByItemId(mediaItemId)
+                    if (existingMetadata != null) {
+                        metadataDao.updateMetadata(
+                            existingMetadata.copy(
+                                userRating = rating,
+                                rating = rating,
+                                lastUpdated = now
+                            )
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to update local metadata rating for Calibre book $bookId", e)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to sync rating for Calibre book $bookId", e)
+            false
+        }
+    }
+
     suspend fun syncMetadataAndTags(
         bookId: String,
         title: String?,
@@ -505,15 +543,19 @@ class CalibreIntegrationService @Inject constructor(
         return try {
             val opdsUrl = normalizeOpdsUrl(connection.url)
             val feed = opdsClient.fetchFeed(opdsUrl, null)
-            val remoteEntities = feed.entries.mapIndexed { index, entry ->
-                buildRemoteEntity(entry, index)
+            var processedCount = 0
+            feed.entries.chunked(CHUNK_SIZE).forEach { entryChunk ->
+                val remoteEntities = entryChunk.mapIndexed { chunkIndex, entry ->
+                    buildRemoteEntity(entry, processedCount + chunkIndex)
+                }
+                if (remoteEntities.isNotEmpty()) {
+                    persistRemoteEntities(remoteEntities)
+                    processedCount += remoteEntities.size
+                }
             }
-
-            if (remoteEntities.isNotEmpty()) {
-                persistRemoteEntities(remoteEntities)
-            }
-            remoteEntities.size
-        } catch (_: Exception) {
+            processedCount
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to sync remote Calibre server ${connection.name}", e)
             0
         }
     }
@@ -695,6 +737,7 @@ class CalibreIntegrationService @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "CalibreIntegrationService"
         private const val CHUNK_SIZE = 250
         private const val DEFAULT_LIBRARY_ID = 1L
         private const val DEFAULT_STATS_BOOKS = 1000

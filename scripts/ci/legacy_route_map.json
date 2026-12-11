@@ -220,8 +220,8 @@
     "replacement": "MediaRoutes.WEB_FICTION"
   },
   "webfiction_story/{mediaId}": {
-    "kind": "remap",
-    "note": "Legacy route supplies mediaId and default mediaType=webfiction for ReaderViewModel",
+    "kind": "redirect",
+    "note": "Already redirects to the canonical reader; route arguments aligned with ReaderViewModel (mediaId, default mediaType=webfiction)",
     "replacement": "MediaRoutes.readerRoute(\"webfiction\", id)"
   }
 }

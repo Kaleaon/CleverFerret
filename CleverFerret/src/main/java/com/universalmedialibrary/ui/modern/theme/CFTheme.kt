@@ -69,6 +69,13 @@ fun CFTheme(
         semanticTheme = semanticTheme
     )
 
+    val shapes = remember(palette.tokens.layout.corners) {
+        palette.tokens.layout.corners.toMaterial3Shapes()
+    }
+    val typography = remember(palette.tokens.typography) {
+        cfTypography(palette.tokens.typography)
+    }
+
     CompositionLocalProvider(
         LocalProxyTheme provides snapshotProxy.proxyTheme,
         LocalCFTokens provides palette.tokens,
@@ -79,8 +86,8 @@ fun CFTheme(
     ) {
         MaterialTheme(
             colorScheme = palette.scheme,
-            shapes = palette.tokens.layout.corners.toMaterial3Shapes(),
-            typography = cfTypography(palette.tokens.typography),
+            shapes = shapes,
+            typography = typography,
             content = content,
         )
     }
