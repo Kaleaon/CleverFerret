@@ -213,10 +213,13 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         CrdtOperationRecord::class,
 
         // Progress Sync Journal
-        ProgressSyncJournal::class
+        ProgressSyncJournal::class,
+
+        // Centralized Cross-Media Progress
+        MediaProgress::class
 
     ],
-    version = 51,
+    version = 52,
     exportSchema = false
 )
 @TypeConverters(
@@ -245,6 +248,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun listenHistoryDao(): ListenHistoryDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun readingProgressDao(): ReadingProgressDao
+    abstract fun mediaProgressDao(): MediaProgressDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun playbackQueueDao(): PlaybackQueueDao
     abstract fun queueItemDao(): QueueItemDao
@@ -393,7 +397,8 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_47_48,
                         AppDatabaseMigrations.MIGRATION_48_49,
                         AppDatabaseMigrations.MIGRATION_49_50,
-                        AppDatabaseMigrations.MIGRATION_50_51
+                        AppDatabaseMigrations.MIGRATION_50_51,
+                        AppDatabaseMigrations.MIGRATION_51_52
                     )
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
                 .build()

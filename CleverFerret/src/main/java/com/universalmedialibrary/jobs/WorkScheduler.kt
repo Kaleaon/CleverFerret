@@ -24,6 +24,7 @@ object WorkScheduler {
     private const val CLOUD_SYNC_WORK_NAME = "cloud_sync"
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
+    const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
     private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
     private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
     private const val MIN_PERIODIC_INTERVAL_MINUTES = 15L
@@ -44,7 +45,7 @@ object WorkScheduler {
 
     val calibreLibrarySyncContract = JobContract(
         type = JobContractType.CALIBRE_LIBRARY_SYNC,
-        uniqueName = CalibreSyncWorker.UNIQUE_WORK_NAME,
+        uniqueName = CALIBRE_SYNC_WORK_NAME,
         trigger = JobTrigger.PERIODIC,
         tags = setOf(CalibreSyncWorker.TAG_CALIBRE_SYNC)
     )

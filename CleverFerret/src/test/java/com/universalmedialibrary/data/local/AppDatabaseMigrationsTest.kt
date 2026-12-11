@@ -160,12 +160,31 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
-    fun `migration 50_51 restricts metadata_common FTS triggers to verified records`() {
+    fun `migration 50_51 creates media_progress table, indexes, and legacy backfills`() {
         val database = mockk<SupportSQLiteDatabase>()
         val executedSql = mutableListOf<String>()
         every { database.execSQL(capture(executedSql)) } just runs
 
         AppDatabaseMigrations.MIGRATION_50_51.migrate(database)
+
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_lastUpdated") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_isCompleted") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_isCompleted_lastUpdated") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_mediaType") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `reading_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `audiobooks`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `podcast_episodes`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `downloaded_stories`") }).isTrue()
+    }
+
+    @Test
+    fun `migration 51_52 restricts metadata_common FTS triggers to verified records`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_51_52.migrate(database)
 
         assertThat(executedSql).hasSize(4)
         assertThat(executedSql.any { it.contains("DROP TRIGGER IF EXISTS metadata_common_ai") }).isTrue()

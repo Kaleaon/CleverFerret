@@ -20,8 +20,19 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.universalmedialibrary.services.reader.SearchResult
+
+private val SEARCH_RESULTS_MAX_HEIGHT = 280.dp
+private val SEARCH_CONTENT_SPACING = 12.dp
+private val SEARCH_LOADING_PADDING = 16.dp
+private val SEARCH_PROGRESS_SIZE = 20.dp
+private const val SEARCH_SNIPPET_MAX_LINES = 2
 
 /**
  * EPUB Reader Screen with full WebView rendering
@@ -265,12 +276,27 @@ fun EPUBReaderScreen(
     if (showSearch) {
         SearchDialog(
             query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onSearch = {
-                // No-op search placeholder
-                showSearch = false
-            },
-            onDismiss = { showSearch = false }
+            readerState = readerState,
+            callbacks = SearchDialogCallbacks(
+                onQueryChange = { updatedQuery ->
+                    searchQuery = updatedQuery
+                    if (updatedQuery.isBlank()) {
+                        viewModel.clearSearch()
+                    }
+                },
+                onSearch = {
+                    viewModel.searchInBook(searchQuery)
+                },
+                onClear = {
+                    searchQuery = ""
+                    viewModel.clearSearch()
+                },
+                onResultSelected = { result ->
+                    viewModel.jumpToChapter(result.chapterIndex)
+                    showSearch = false
+                },
+                onDismiss = { showSearch = false }
+            )
         )
     }
 }
@@ -424,35 +450,155 @@ private fun ReaderSettingsDialog(
     )
 }
 
+private data class SearchDialogCallbacks(
+    val onQueryChange: (String) -> Unit,
+    val onSearch: () -> Unit,
+    val onClear: () -> Unit,
+    val onResultSelected: (SearchResult) -> Unit,
+    val onDismiss: () -> Unit
+)
+
+@Suppress("FunctionNaming")
 @Composable
 private fun SearchDialog(
     query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    onDismiss: () -> Unit
+    readerState: EpubReaderUiState,
+    callbacks: SearchDialogCallbacks
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = callbacks.onDismiss,
         title = { Text("Search in Book") },
         text = {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                label = { Text("Search text") },
-                singleLine = true
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SEARCH_CONTENT_SPACING)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = callbacks.onQueryChange,
+                    label = { Text("Search text") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { callbacks.onSearch() }),
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = callbacks.onClear) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    }
+                )
+                SearchResultsContent(
+                    readerState = readerState,
+                    onResultSelected = callbacks.onResultSelected
+                )
+            }
         },
         confirmButton = {
-            TextButton(onClick = onSearch) {
+            TextButton(
+                onClick = callbacks.onSearch,
+                enabled = query.isNotBlank() && !readerState.isSearching
+            ) {
                 Text("Search")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+            TextButton(onClick = callbacks.onDismiss) {
+                Text("Close")
             }
         }
     )
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun SearchResultsContent(
+    readerState: EpubReaderUiState,
+    onResultSelected: (SearchResult) -> Unit
+) {
+    when {
+        readerState.isSearching -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = SEARCH_LOADING_PADDING),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(SEARCH_PROGRESS_SIZE))
+                Spacer(modifier = Modifier.width(SEARCH_CONTENT_SPACING))
+                Text("Searching...", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        readerState.searchResults.isNotEmpty() -> {
+            SearchResultsList(
+                results = readerState.searchResults,
+                onResultSelected = onResultSelected
+            )
+        }
+        readerState.hasSearched -> {
+            Text(
+                text = "No matches found for \"${readerState.searchQuery}\"",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun SearchResultsList(
+    results: List<SearchResult>,
+    onResultSelected: (SearchResult) -> Unit
+) {
+    val chapterMatchCounts = remember(results) {
+        results.groupingBy { it.chapterIndex }.eachCount()
+    }
+    val totalMatches = results.size
+    val matchLabel = if (totalMatches == 1) "match" else "matches"
+    val chapterLabel = if (chapterMatchCounts.size == 1) "chapter" else "chapters"
+
+    Text(
+        text = "$totalMatches $matchLabel in ${chapterMatchCounts.size} $chapterLabel",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = SEARCH_RESULTS_MAX_HEIGHT)
+    ) {
+        items(results) { result ->
+            val chapterTitle = result.chapterTitle?.takeIf { it.isNotBlank() }
+                ?: "Chapter ${result.chapterIndex + 1}"
+            val chapterCount = chapterMatchCounts[result.chapterIndex] ?: 1
+            val chapterCountLabel = if (chapterCount == 1) "1 match" else "$chapterCount matches"
+
+            ListItem(
+                headlineContent = {
+                    Text(
+                        text = "$chapterTitle ($chapterCountLabel)",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        text = result.matchedText,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = SEARCH_SNIPPET_MAX_LINES,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.clickable { onResultSelected(result) }
+            )
+            HorizontalDivider()
+        }
+    }
 }
 
 private class EPUBWebViewClient : WebViewClient() {
@@ -526,7 +672,11 @@ data class EpubReaderUiState(
     val totalChapters: Int = 0,
     val error: String? = null,
     val currentContent: String = "",
-    val chapters: List<String> = emptyList()
+    val chapters: List<String> = emptyList(),
+    val searchQuery: String = "",
+    val searchResults: List<SearchResult> = emptyList(),
+    val isSearching: Boolean = false,
+    val hasSearched: Boolean = false
 )
 
 data class ReaderSettings(

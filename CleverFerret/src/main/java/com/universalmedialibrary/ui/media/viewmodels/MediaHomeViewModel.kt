@@ -1,12 +1,23 @@
 package com.universalmedialibrary.ui.media.viewmodels
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.universalmedialibrary.data.repository.*
-import com.universalmedialibrary.data.repository.podcast.PodcastRepository
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.entity.MediaProgress
+import com.universalmedialibrary.data.repository.AudiobookRepository
+import com.universalmedialibrary.data.repository.BookRepository
+import com.universalmedialibrary.data.repository.CollectionRepository
+import com.universalmedialibrary.data.repository.ComicRepository
+import com.universalmedialibrary.data.repository.MusicRepository
+import com.universalmedialibrary.data.repository.SettingsRepository
+import com.universalmedialibrary.data.repository.VideoRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
+import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.ServiceAvailabilityManager
 import com.universalmedialibrary.services.ServiceType
 import com.universalmedialibrary.ui.media.components.MediaBadge
@@ -22,7 +33,16 @@ import com.universalmedialibrary.data.settings.QuickAccessPreferences
 import com.universalmedialibrary.utils.UserFriendlyErrorMapper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -40,6 +60,7 @@ import javax.inject.Inject
  * fallbacks when data isn't available.
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class MediaHomeViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val musicRepository: MusicRepository,
@@ -51,6 +72,7 @@ class MediaHomeViewModel @Inject constructor(
     private val webFictionRepository: WebFictionRepository,
     private val serviceAvailabilityManager: ServiceAvailabilityManager,
     private val settingsRepository: SettingsRepository,
+    private val mediaProgressDao: MediaProgressDao,
     private val errorMapper: UserFriendlyErrorMapper = UserFriendlyErrorMapper()
 ) : ViewModel() {
     
@@ -86,6 +108,14 @@ class MediaHomeViewModel @Inject constructor(
             ) { _, _, _, _, _ -> Unit }.collect {
                 loadHomeData()
             }
+        }
+        viewModelScope.launch {
+            mediaProgressDao.getInProgressItems()
+                .drop(1)
+                .distinctUntilChanged()
+                .collect {
+                    loadHomeData()
+                }
         }
     }
 
@@ -182,17 +212,22 @@ class MediaHomeViewModel @Inject constructor(
                 val fanfictionDeferred = async { loadRecentFanfiction() }
                 val collectionsDeferred = async { loadCollections() }
                 val statsDeferred = async { loadLibraryStats() }
+                val inProgressDeferred = async { loadInProgressRecords() }
                 val hasConfiguredContentSourceDeferred = async {
                     true
                 }
-                
-                val recentBooks = booksDeferred.await()
-                val recentMusic = musicDeferred.await()
-                val recentAudiobooks = audiobooksDeferred.await()
-                val recentComics = comicsDeferred.await()
-                val recentVideos = videosDeferred.await()
-                val recentPodcasts = podcastsDeferred.await()
-                val recentFanfiction = fanfictionDeferred.await()
+
+                val inProgressRecords = inProgressDeferred.await()
+                val progressByKey = inProgressRecords.associateBy { it.mediaItemId to mapMediaType(it.mediaType) }
+                val progressById = inProgressRecords.associateBy { it.mediaItemId }
+
+                val recentBooks = applyProgress(booksDeferred.await(), progressByKey, progressById)
+                val recentMusic = applyProgress(musicDeferred.await(), progressByKey, progressById)
+                val recentAudiobooks = applyProgress(audiobooksDeferred.await(), progressByKey, progressById)
+                val recentComics = applyProgress(comicsDeferred.await(), progressByKey, progressById)
+                val recentVideos = applyProgress(videosDeferred.await(), progressByKey, progressById)
+                val recentPodcasts = applyProgress(podcastsDeferred.await(), progressByKey, progressById)
+                val recentFanfiction = applyProgress(fanfictionDeferred.await(), progressByKey, progressById)
                 val collections = collectionsDeferred.await()
                 val stats = statsDeferred.await()
                 val hasConfiguredContentSource = hasConfiguredContentSourceDeferred.await()
@@ -200,11 +235,10 @@ class MediaHomeViewModel @Inject constructor(
                 // Create featured items from recent content
                 val featured = createFeaturedItems(recentBooks, recentAudiobooks, recentMusic)
                 
-                // Create continue items (items with progress > 0)
-                val continueItems = (recentBooks + recentAudiobooks + recentComics)
-                    .filter { it.progress > 0f && it.progress < 1f }
-                    .sortedByDescending { it.progress }
-                    .take(10)
+                // Build continue items from centralized MediaProgressDao sorted by lastUpdated DESC
+                val allLoadedItems = recentBooks + recentAudiobooks + recentComics +
+                    recentVideos + recentPodcasts + recentFanfiction + recentMusic
+                val continueItems = buildContinueItems(inProgressRecords, allLoadedItems)
                 
                 _uiState.update {
                     val lastOpenedCategory = it.lastOpenedCategory
@@ -485,21 +519,116 @@ class MediaHomeViewModel @Inject constructor(
         return featured.take(5)
     }
     
+    private suspend fun loadInProgressRecords(): List<MediaProgress> {
+        return try {
+            mediaProgressDao.getInProgressItems().first()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun applyProgress(
+        items: List<MediaItem>,
+        progressByKey: Map<Pair<String, MediaType>, MediaProgress>,
+        progressById: Map<String, MediaProgress>
+    ): List<MediaItem> {
+        return items.map { item ->
+            val progressRecord = progressByKey[item.id to item.mediaType] ?: progressById[item.id]
+            if (progressRecord != null) {
+                item.copy(
+                    progress = progressRecord.normalizedPercentage(),
+                    remainingTimeText = formatRemainingTime(progressRecord) ?: item.remainingTimeText
+                )
+            } else {
+                item
+            }
+        }
+    }
+
+    private fun buildContinueItems(
+        inProgressRecords: List<MediaProgress>,
+        allLoadedItems: List<MediaItem>
+    ): List<MediaItem> {
+        val itemsByKey = allLoadedItems.associateBy { it.id to it.mediaType }
+        val itemsById = allLoadedItems.associateBy { it.id }
+
+        val fromProgressDao = inProgressRecords
+            .asSequence()
+            .filter { !it.isCompleted }
+            .mapNotNull { record ->
+                val percentage = record.normalizedPercentage()
+                if (percentage <= 0f || percentage >= 1f) return@mapNotNull null
+                val mappedType = mapMediaType(record.mediaType)
+                val matched = itemsByKey[record.mediaItemId to mappedType] ?: itemsById[record.mediaItemId]
+                matched?.copy(
+                    progress = percentage,
+                    remainingTimeText = formatRemainingTime(record) ?: matched.remainingTimeText
+                )
+            }
+            .distinctBy { it.id to it.mediaType }
+            .take(MAX_CONTINUE_ITEMS)
+            .toList()
+
+        if (fromProgressDao.isNotEmpty()) {
+            return fromProgressDao
+        }
+
+        return allLoadedItems
+            .filter { it.progress > 0f && it.progress < 1f }
+            .sortedByDescending { it.progress }
+            .take(MAX_CONTINUE_ITEMS)
+    }
+
+    private fun formatRemainingTime(record: MediaProgress): String? {
+        if (record.durationMs > 0L && record.positionMs < record.durationMs) {
+            val remainingMs = (record.durationMs - record.positionMs).coerceAtLeast(0L)
+            return "${formatDuration(remainingMs)} left"
+        }
+        if (record.totalPages > 0 && record.currentPage in 1 until record.totalPages) {
+            val pagesLeft = record.totalPages - record.currentPage
+            return "$pagesLeft pages left"
+        }
+        return null
+    }
+
+    private fun mapMediaType(rawType: String): MediaType = when (rawType.uppercase()) {
+        "BOOK", "EBOOK" -> MediaType.BOOK
+        "AUDIOBOOK" -> MediaType.AUDIOBOOK
+        "COMIC", "MANGA" -> MediaType.COMIC
+        "MUSIC", "MUSIC_TRACK", "AUDIO" -> MediaType.MUSIC
+        "PODCAST", "PODCAST_EPISODE" -> MediaType.PODCAST
+        "MOVIE", "VIDEO" -> MediaType.MOVIE
+        "TV_SHOW" -> MediaType.TV_SHOW
+        "FANFICTION", "WEB_FICTION", "STORY" -> MediaType.FANFICTION
+        "DOCUMENT" -> MediaType.DOCUMENT
+        "RADIO" -> MediaType.RADIO
+        "NEWS" -> MediaType.NEWS
+        else -> MediaType.UNKNOWN
+    }
+
     private fun formatDuration(durationMs: Long?): String? {
         if (durationMs == null) return null
-        val hours = durationMs / (1000 * 60 * 60)
-        val minutes = (durationMs / (1000 * 60)) % 60
+        val hours = durationMs / MS_PER_HOUR
+        val minutes = (durationMs / MS_PER_MINUTE) % SECONDS_PER_MINUTE
         return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
     }
 
     private fun formatDuration(durationMs: Long): String {
-        val hours = durationMs / (1000 * 60 * 60)
-        val minutes = (durationMs / (1000 * 60)) % 60
-        val seconds = (durationMs / 1000) % 60
+        val hours = durationMs / MS_PER_HOUR
+        val minutes = (durationMs / MS_PER_MINUTE) % SECONDS_PER_MINUTE
+        val seconds = (durationMs / MS_PER_SECOND) % SECONDS_PER_MINUTE
         return when {
             hours > 0 -> "${hours}h ${minutes}m"
             minutes > 0 -> "${minutes}m ${seconds}s"
             else -> "${seconds}s"
         }
+    }
+
+    companion object {
+        private const val MAX_CONTINUE_ITEMS = 10
+        private const val MS_PER_SECOND = 1_000L
+        private const val SECONDS_PER_MINUTE = 60L
+        private const val MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE
+        private const val MS_PER_HOUR = MS_PER_MINUTE * SECONDS_PER_MINUTE
     }
 }

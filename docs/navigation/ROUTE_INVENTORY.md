@@ -154,11 +154,11 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:150` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
-| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:96` |
-| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:68` |
+| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
+| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:50` |
 | `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:61` |
-| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:55` |
+| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:36` |
 | `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:61` |
 | `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:53` |
 | `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:114` |
@@ -167,7 +167,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:208` |
 | `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:79` |
 | `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
-| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:79` |
+| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:60` |
 | `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:170` |
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:116` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
@@ -220,7 +220,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:229` |
 | `smart_collection/{ruleId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:111` |
 | `smart_collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:104` |
-| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:46` |
+| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:27` |
 | `tag_explorer` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:86` |
 | `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:79` |
 | `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:95` |

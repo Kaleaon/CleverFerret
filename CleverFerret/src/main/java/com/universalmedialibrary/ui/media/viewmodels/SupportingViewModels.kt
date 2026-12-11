@@ -311,5 +311,5 @@ data class MediaDetailViewState(
     val error: String? = null
 )
 
-// Note: CollectionDetailState, SyncScreenState, SyncService, 
-// ImportExportScreenState, ImportExportType are defined in MediaScreensData.kt
+// Note: CollectionDetailState, ImportExportScreenState, and ImportExportType
+// are defined in their respective screen files.
