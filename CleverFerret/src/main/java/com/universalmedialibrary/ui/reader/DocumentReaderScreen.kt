@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -63,15 +64,21 @@ import java.io.InputStream
 private const val TEXT_PAGE_SCROLL_FRACTION = 0.85f
 private const val DEFAULT_TEXT_PAGE_SCROLL_PX = 600
 
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentReaderScreen(
     uriString: String,
     fileName: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)? = null
 ) {
     val uri = remember(uriString) { Uri.parse(uriString) }
     val extension = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
+    val itemId = remember(uriString) { resolveDocumentItemId(uriString) }
+    val documentTitle = remember(fileName) {
+        fileName.substringBeforeLast('.').ifBlank { fileName.ifBlank { "Untitled Document" } }
+    }
     var onNextPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
     var onPreviousPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
     val registerPageNavigation: (() -> Unit, () -> Unit) -> Unit = remember(uriString, extension) {
@@ -85,13 +92,12 @@ fun DocumentReaderScreen(
         onNextPage = { onNextPageAction() },
         onPreviousPage = { onPreviousPageAction() },
         topBar = {
-            TopAppBar(
-                title = { Text(fileName) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+            DocumentReaderTopBar(
+                fileName = fileName,
+                documentTitle = documentTitle,
+                itemId = itemId,
+                onBack = onBack,
+                onExportAnnotations = onExportAnnotations
             )
         }
     ) { paddingValues ->
@@ -125,6 +131,45 @@ fun DocumentReaderScreen(
             }
         }
     }
+}
+
+@Suppress("FunctionNaming")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DocumentReaderTopBar(
+    fileName: String,
+    documentTitle: String,
+    itemId: Long,
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)?
+) {
+    val context = LocalContext.current
+    TopAppBar(
+        title = { Text(fileName) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        },
+        actions = {
+            AnnotationExportMenuButton(
+                context = context,
+                bookTitle = documentTitle,
+                onExport = { format ->
+                    if (onExportAnnotations != null) {
+                        onExportAnnotations(format)
+                    } else {
+                        val annotationService = resolveAnnotationService(context)
+                        annotationService?.exportAnnotations(
+                            itemId = itemId,
+                            bookTitle = documentTitle,
+                            format = format
+                        ).orEmpty()
+                    }
+                }
+            )
+        }
+    )
 }
 
 internal fun calculateTextPageScrollStep(viewportSize: Int): Int {

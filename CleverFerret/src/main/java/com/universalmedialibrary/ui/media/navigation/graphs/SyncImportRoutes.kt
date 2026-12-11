@@ -44,14 +44,11 @@ fun NavGraphBuilder.syncImportRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(MediaRoutes.SYNC) {
-        val viewModel: MediaSyncViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaSyncScreen(
-            state = state,
-            onSyncNow = { viewModel.syncNow() },
-            onConfigureService = { service -> viewModel.configureService(service) },
-            onBackClick = { navController.popBackStack() }
+        val viewModel: com.universalmedialibrary.ui.media.MediaSyncViewModel = hiltViewModel()
+
+        com.universalmedialibrary.ui.media.MediaSyncScreen(
+            onBackClick = { navController.popBackStack() },
+            viewModel = viewModel
         )
     }
     

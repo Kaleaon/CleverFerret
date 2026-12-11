@@ -24,13 +24,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.universalmedialibrary.services.metadata.UnifiedMetadataFacade
+import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import kotlinx.coroutines.withContext
 import java.net.URI
 import javax.inject.Inject
 import com.universalmedialibrary.utils.formatFileSize
 
 @HiltViewModel
-class FolderImportViewModel @Inject constructor(
+class FolderImportViewModel @Inject @Suppress("LongParameterList") constructor(
     private val unifiedMetadataFacade: UnifiedMetadataFacade,
     private val bookMetadataService: BookMetadataService,
     private val audioMetadataService: AudioMetadataService,
@@ -38,7 +39,8 @@ class FolderImportViewModel @Inject constructor(
     private val fanfictionMetadataService: FanfictionMetadataService,
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
-    private val metadataStagingRepository: MetadataStagingRepository
+    private val metadataStagingRepository: MetadataStagingRepository,
+    private val tagIndexingListener: TagIndexingIngestionListener
 ) : ViewModel() {
     enum class FileAccessState {
         IDLE,
@@ -585,7 +587,7 @@ class FolderImportViewModel @Inject constructor(
         }
     }
 
-    private suspend fun importFileToLibrary(context: Context, file: ScannedFile) {
+    internal suspend fun importFileToLibrary(context: Context, file: ScannedFile) {
         val uri = Uri.parse(file.uri)
         val document = DocumentFile.fromSingleUri(context, uri)
         val fileName = document?.name ?: file.name
@@ -609,6 +611,7 @@ class FolderImportViewModel @Inject constructor(
         )
 
         val itemId = mediaRepository.createMediaItem(mediaItem)
+        notifyTagIndexingListener(mediaItem.copy(itemId = itemId))
         val metadata = file.metadata
         if (metadata != null) {
             val common = MetadataCommon(
@@ -622,6 +625,14 @@ class FolderImportViewModel @Inject constructor(
                 metadata = common,
                 source = "Folder Import"
             )
+        }
+    }
+
+    private fun notifyTagIndexingListener(mediaItem: MediaItem) {
+        runCatching {
+            tagIndexingListener.onMediaItemIngested(mediaItem)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to notify tag indexing listener for item ${mediaItem.itemId}", error)
         }
     }
 
