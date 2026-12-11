@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -32,6 +33,7 @@ fun EPUBReaderScreen(
     bookUri: String,
     viewModel: EPUBReaderViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val readerState by viewModel.uiState.collectAsStateWithLifecycle()
     var uiSettings by remember { mutableStateOf(ReaderSettings()) }
 
@@ -110,6 +112,11 @@ fun EPUBReaderScreen(
                             contentDescription = "Bookmark"
                         )
                     }
+                    AnnotationExportMenuButton(
+                        context = context,
+                        bookTitle = readerState.bookTitle.ifBlank { "Untitled Book" },
+                        onExport = { format -> viewModel.exportAnnotations(format) }
+                    )
                 }
             )
         },

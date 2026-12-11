@@ -54,7 +54,9 @@ class ChunkedBatchIngestionTest {
             database = appDatabase,
             mediaItemDao = mediaItemDao,
             metadataDao = metadataDao,
-            calibreReader = calibreReader
+            calibreReader = calibreReader,
+            unifiedTagDao = mockk(relaxed = true),
+            tagIndexingListener = mockk(relaxed = true)
         )
 
         otrDatabase = mockk(relaxed = true)

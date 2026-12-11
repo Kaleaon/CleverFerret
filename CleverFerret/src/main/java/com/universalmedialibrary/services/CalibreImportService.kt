@@ -1,10 +1,13 @@
 package com.universalmedialibrary.services
 
+import android.util.Log
 import androidx.room.withTransaction
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
+import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.*
+import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import java.io.File
 import com.universalmedialibrary.utils.computeMd5
 import java.util.Locale
@@ -19,10 +22,15 @@ class CalibreImportService @Inject constructor(
     private val database: AppDatabase,
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
-    private val calibreReader: CalibreDatabaseReader
+    private val calibreReader: CalibreDatabaseReader,
+    private val unifiedTagDao: UnifiedTagDao,
+    private val tagIndexingListener: TagIndexingIngestionListener
 ) {
 
     companion object {
+        private const val TAG = "CalibreImportService"
+        const val MAX_TAG_LENGTH = 64
+        private val CONTROL_CHARS_REGEX = Regex("\\p{Cntrl}+")
         const val ACTION_IMPORT_CALIBRE = "com.universalmedialibrary.action.IMPORT_CALIBRE"
         const val EXTRA_LIBRARY_ID = "library_id"
         const val EXTRA_CALIBRE_PATH = "calibre_path"
@@ -50,8 +58,10 @@ class CalibreImportService @Inject constructor(
         for (chunk in validItems.chunked(chunkSize.coerceAtLeast(1))) {
             val chunkPaths = chunk.map { it.first }
             val existingPathsSet = mediaItemDao.getExistingFilePaths(chunkPaths).toSet()
+            val insertedItems = mutableListOf<MediaItem>()
 
             database.withTransaction {
+                val affectedTagIds = mutableSetOf<Long>()
                 for ((fullPath, rawBook) in chunk) {
                     if (existingPathsSet.contains(fullPath)) {
                         continue // Skip duplicate
@@ -136,17 +146,53 @@ class CalibreImportService @Inject constructor(
                         metadataDao.updateBookWithSeries(newId, seriesId)
                     }
 
-                    // Handle Custom Tags and Genres
-                    for (tagName in rawBook.tags) {
-                        val genreId = metadataDao.findGenreByName(tagName)
-                            ?: metadataDao.insertGenre(Genre(name = tagName))
-                        metadataDao.insertItemGenre(ItemGenre(itemId = newId, genreId = genreId))
-                    }
+                    // Persist Calibre tags into unified_tags and item_tags
+                    persistCalibreTags(newId, rawBook.tags, affectedTagIds)
+                    insertedItems.add(mediaItem.copy(itemId = newId))
                 }
+
+                for (tagId in affectedTagIds) {
+                    unifiedTagDao.recalculateUsageCount(tagId)
+                }
+            }
+
+            for (insertedItem in insertedItems) {
+                notifyTagIndexingListener(insertedItem)
             }
 
             importedCount += chunk.size
             onProgress(importedCount, totalCount)
+        }
+    }
+
+    internal fun sanitizeCalibreTags(rawTags: List<String>): List<String> {
+        return rawTags
+            .map { it.replace(CONTROL_CHARS_REGEX, " ").trim() }
+            .filter { it.isNotEmpty() }
+            .map { if (it.length > MAX_TAG_LENGTH) it.take(MAX_TAG_LENGTH).trim() else it }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+    }
+
+    private suspend fun persistCalibreTags(
+        itemId: Long,
+        rawTags: List<String>,
+        affectedTagIds: MutableSet<Long>
+    ) {
+        for (tagName in sanitizeCalibreTags(rawTags)) {
+            val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
+            if (tagId > 0L) {
+                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+                affectedTagIds.add(tagId)
+            }
+        }
+    }
+
+    private fun notifyTagIndexingListener(mediaItem: MediaItem) {
+        runCatching {
+            tagIndexingListener.onMediaItemIngested(mediaItem)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to notify tag indexing listener for item ${mediaItem.itemId}", error)
         }
     }
 

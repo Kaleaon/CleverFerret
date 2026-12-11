@@ -3,15 +3,26 @@ package com.universalmedialibrary.services.sync
 import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequest
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.jobs.JobContractType
+import com.universalmedialibrary.jobs.JobExecutionState
+import com.universalmedialibrary.jobs.JobStatusBus
+import com.universalmedialibrary.jobs.JobStatusEvent
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
 import com.universalmedialibrary.services.plex.PlexApi
+import com.universalmedialibrary.services.plex.PlexSyncService
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import okhttp3.OkHttpClient
@@ -20,12 +31,13 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 /**
- * WorkManager worker scheduled with NetworkType.CONNECTED constraints.
- * Drains pending mutations in remote_sync_mutations in chronological order,
- * applying exponential backoff and retry limits.
+ * WorkManager worker scheduled with network and battery-not-low constraints.
+ * Executes dual-phase remote server synchronization:
+ * 1. Drains pending outbound mutations in remote_sync_mutations in chronological order.
+ * 2. Synchronizes media items, playback progress, and collections from active remote servers.
  */
-@HiltWorker
 @Suppress("LongParameterList")
+@HiltWorker
 class RemoteSyncWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted params: WorkerParameters,
@@ -34,8 +46,15 @@ class RemoteSyncWorker @AssistedInject constructor(
     private val credentialManager: ServerCredentialManager,
     private val jellyfinIntegrationService: JellyfinIntegrationService,
     private val embyIntegrationService: EmbyIntegrationService,
-    private val calibreIntegrationService: CalibreIntegrationService
+    private val calibreIntegrationService: CalibreIntegrationService,
+    private val plexSyncService: PlexSyncService
 ) : CoroutineWorker(appContext, params) {
+
+    private data class MutationDrainSummary(
+        val totalMutations: Int,
+        val succeededCount: Int,
+        val failedCount: Int
+    )
 
     companion object {
         private const val TAG = "RemoteSyncWorker"
@@ -46,18 +65,141 @@ class RemoteSyncWorker @AssistedInject constructor(
         private const val STATUS_COMPLETED = "COMPLETED"
         private const val STATUS_FAILED = "FAILED"
         private const val STATUS_PENDING = "PENDING"
+        const val TAG_REMOTE_SYNC = "remote_sync_worker"
+        const val TAG_PERIODIC_REMOTE_SYNC = "periodic_remote_sync"
+        const val MIN_SYNC_INTERVAL_MINUTES = 15L
+        const val DEFAULT_SYNC_INTERVAL_MINUTES = 60L
+        private const val NETWORK_TIMEOUT_SECONDS = 10L
+
+        private val CREDENTIAL_QUERY_OR_KV_REGEX = Regex(
+            pattern = "(?i)(X-Plex-Token|X-Emby-Token|api_key|apiKey|token|password)\\s*([=:])\\s*([^&\\s,;\"'}\\]]+)"
+        )
+        private val AUTH_HEADER_REGEX = Regex(
+            pattern = "(?i)(Authorization\\s*:\\s*(?:Bearer|Basic)?\\s*)([^\\s,;\"']+)"
+        )
+
+        fun buildConstraints(wifiOnly: Boolean = false): Constraints {
+            val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+            return Constraints.Builder()
+                .setRequiredNetworkType(networkType)
+                .setRequiresBatteryNotLow(true)
+                .build()
+        }
+
+        fun buildPeriodicWorkRequest(
+            intervalMinutes: Long = DEFAULT_SYNC_INTERVAL_MINUTES,
+            wifiOnly: Boolean = false
+        ): PeriodicWorkRequest {
+            val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(MIN_SYNC_INTERVAL_MINUTES)
+            return PeriodicWorkRequestBuilder<RemoteSyncWorker>(
+                effectiveIntervalMinutes,
+                TimeUnit.MINUTES
+            )
+                .setConstraints(buildConstraints(wifiOnly))
+                .addTag(TAG_REMOTE_SYNC)
+                .addTag(TAG_PERIODIC_REMOTE_SYNC)
+                .build()
+        }
+
+        fun buildOneTimeWorkRequest(wifiOnly: Boolean = false): OneTimeWorkRequest {
+            return OneTimeWorkRequestBuilder<RemoteSyncWorker>()
+                .setConstraints(buildConstraints(wifiOnly))
+                .addTag(TAG_REMOTE_SYNC)
+                .build()
+        }
+
+        fun sanitizeForLogs(message: String?): String {
+            if (message.isNullOrBlank()) return "Unknown error"
+            val redactedQuery = CREDENTIAL_QUERY_OR_KV_REGEX.replace(message) { match ->
+                "${match.groupValues[1]}${match.groupValues[2]}[REDACTED]"
+            }
+            return AUTH_HEADER_REGEX.replace(redactedQuery) { match ->
+                "${match.groupValues[1]}[REDACTED]"
+            }
+        }
     }
 
     override suspend fun doWork(): Result {
-        Log.i(TAG, "RemoteSyncWorker started executing pending sync queue...")
-        val pendingMutations = remoteSyncMutationDao.getPendingMutations()
+        val jobId = id.toString()
+        Log.i(TAG, "RemoteSyncWorker started dual-phase sync...")
+        publishStatus(jobId, JobExecutionState.RUNNING, "Remote server sync started")
 
-        if (pendingMutations.isEmpty()) {
-            Log.i(TAG, "No pending remote sync mutations found.")
-            return Result.success()
+        return try {
+            // Phase 1: Drain pending outbound mutations before inbound server sync
+            val drainSummary = drainPendingMutations()
+            val progressMsg = "Drained ${drainSummary.succeededCount}/${drainSummary.totalMutations} " +
+                "pending mutations; syncing remote servers"
+            publishStatus(
+                jobId = jobId,
+                state = JobExecutionState.PROGRESS,
+                message = progressMsg,
+                progress = drainSummary.succeededCount,
+                total = drainSummary.totalMutations
+            )
+
+            // Phase 2: Inbound synchronization from active remote servers
+            val inboundResult = plexSyncService.syncAllServers()
+            resolveSyncOutcome(jobId, drainSummary, inboundResult)
+        } catch (e: Exception) {
+            val sanitizedError = sanitizeForLogs(e.message)
+            Log.e(TAG, "RemoteSyncWorker encountered an error: $sanitizedError", e)
+            publishStatus(jobId, JobExecutionState.FAILED, "Remote server sync failed: $sanitizedError")
+            if (runAttemptCount >= MAX_RETRIES) Result.failure() else Result.retry()
+        }
+    }
+
+    private fun resolveSyncOutcome(
+        jobId: String,
+        drainSummary: MutationDrainSummary,
+        inboundResult: kotlin.Result<Unit>
+    ): Result {
+        if (inboundResult.isFailure) {
+            val sanitizedError = sanitizeForLogs(inboundResult.exceptionOrNull()?.message)
+            Log.w(TAG, "RemoteSyncWorker inbound sync failed: $sanitizedError")
+            publishStatus(jobId, JobExecutionState.FAILED, "Remote server sync failed: $sanitizedError")
+            return if (runAttemptCount >= MAX_RETRIES) Result.failure() else Result.retry()
         }
 
-        var anyFailed = false
+        if (drainSummary.failedCount > 0) {
+            val message = "Remote server sync completed, but ${drainSummary.failedCount} " +
+                "outbound mutation(s) will retry"
+            Log.w(TAG, message)
+            publishStatus(jobId, JobExecutionState.SUCCEEDED, message)
+            return if (runAttemptCount >= MAX_RETRIES) Result.success() else Result.retry()
+        }
+
+        publishStatus(jobId, JobExecutionState.SUCCEEDED, "Remote server sync completed successfully")
+        return Result.success()
+    }
+
+    private fun publishStatus(
+        jobId: String,
+        state: JobExecutionState,
+        message: String,
+        progress: Int? = null,
+        total: Int? = null
+    ) {
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = state,
+                jobId = jobId,
+                message = message,
+                progress = progress,
+                total = total
+            )
+        )
+    }
+
+    private suspend fun drainPendingMutations(): MutationDrainSummary {
+        val pendingMutations = remoteSyncMutationDao.getPendingMutations()
+        if (pendingMutations.isEmpty()) {
+            Log.i(TAG, "No pending remote sync mutations found.")
+            return MutationDrainSummary(totalMutations = 0, succeededCount = 0, failedCount = 0)
+        }
+
+        var succeededCount = 0
+        var failedCount = 0
 
         for (mutation in pendingMutations) {
             if (mutation.retryCount >= MAX_RETRIES) {
@@ -79,9 +221,10 @@ class RemoteSyncWorker @AssistedInject constructor(
                     lastAttemptAt = System.currentTimeMillis()
                 )
                 remoteSyncMutationDao.deleteById(mutation.id)
+                succeededCount++
                 Log.i(TAG, "Mutation ${mutation.id} (${mutation.serverType} ${mutation.mutationType}) completed successfully.")
             } else {
-                anyFailed = true
+                failedCount++
                 val newRetryCount = mutation.retryCount + 1
                 val newStatus = if (newRetryCount >= MAX_RETRIES) STATUS_FAILED else STATUS_PENDING
                 remoteSyncMutationDao.updateStatus(
@@ -94,7 +237,11 @@ class RemoteSyncWorker @AssistedInject constructor(
             }
         }
 
-        return if (anyFailed) Result.retry() else Result.success()
+        return MutationDrainSummary(
+            totalMutations = pendingMutations.size,
+            succeededCount = succeededCount,
+            failedCount = failedCount
+        )
     }
 
     private suspend fun processMutation(mutation: RemoteSyncMutation): Boolean {
@@ -126,7 +273,7 @@ class RemoteSyncWorker @AssistedInject constructor(
                 else -> false
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error processing mutation ${mutation.id}", e)
+            Log.e(TAG, "Error processing mutation ${mutation.id}: ${sanitizeForLogs(e.message)}", e)
             false
         }
     }
@@ -139,8 +286,8 @@ class RemoteSyncWorker @AssistedInject constructor(
         val baseUrl = "http://${credentials.host}:${credentials.port}"
         val okHttpClient = OkHttpClient.Builder()
             .addInterceptor(interceptor)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
 
         val api = Retrofit.Builder()
