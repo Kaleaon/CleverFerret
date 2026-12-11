@@ -154,11 +154,11 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:150` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
-| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:99` |
-| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:71` |
+| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:96` |
+| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:68` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:50` |
 | `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:61` |
-| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:58` |
+| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:55` |
 | `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:61` |
 | `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:53` |
 | `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:114` |
@@ -167,7 +167,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:208` |
 | `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:79` |
 | `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
-| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:82` |
+| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:79` |
 | `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:170` |
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:116` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |

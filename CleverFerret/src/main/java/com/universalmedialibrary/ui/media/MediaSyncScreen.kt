@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,10 +28,12 @@ import com.universalmedialibrary.ui.sync.getSyncErrorDiagnosticTip
 import java.text.SimpleDateFormat
 import java.util.*
 
+@Suppress("FunctionNaming", "LongMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaSyncScreen(
     modifier: Modifier = Modifier,
+    onBackClick: () -> Unit = {},
     viewModel: MediaSyncViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -73,74 +76,81 @@ fun MediaSyncScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Plex Sync",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Plex Sync",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.syncAllServers() }) {
+                        Icon(
+                            imageVector = PhosphorIcons.Sync,
+                            contentDescription = "Sync All"
+                        )
+                    }
+                    IconButton(onClick = { viewModel.showAddServerDialog() }) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Server"
+                        )
+                    }
+                }
             )
-
-            Row {
-                IconButton(onClick = { viewModel.syncAllServers() }) {
-                    Icon(
-                        imageVector = PhosphorIcons.Sync,
-                        contentDescription = "Sync All"
-                    )
-                }
-                IconButton(onClick = { viewModel.showAddServerDialog() }) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Server"
-                    )
-                }
-            }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Sync Status Card
-        SyncStatusCard(
-            syncStatus = syncStatus,
-            errorType = uiState.errorType ?: (syncStatus as? PlexSyncStatus.Error)?.let { classifySyncError(it.message) },
-            onRetry = { viewModel.syncAllServers() },
-            onReauthenticate = { viewModel.showAddServerDialog() },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Server List
-        if (servers.isEmpty()) {
-            MediaCard(
-                data = MediaCardData(
-                    icon = PhosphorIcons.CloudSync,
-                    title = "No Plex Servers",
-                    description = "Add a Plex server to enable sync across devices",
-                    actionLabel = "Add Plex Server"
-                ),
-                style = MediaCardStyle.STATE_EMPTY,
-                onActionClick = { viewModel.showAddServerDialog() }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(16.dp)
+        ) {
+            // Sync Status Card
+            SyncStatusCard(
+                syncStatus = syncStatus,
+                errorType = uiState.errorType ?: (syncStatus as? PlexSyncStatus.Error)?.let { classifySyncError(it.message) },
+                onRetry = { viewModel.syncAllServers() },
+                onReauthenticate = { viewModel.showAddServerDialog() },
+                modifier = Modifier.fillMaxWidth()
             )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(servers) { server ->
-                    PlexServerCard(
-                        server = server,
-                        onSync = { viewModel.syncServer(server) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Server List
+            if (servers.isEmpty()) {
+                MediaCard(
+                    data = MediaCardData(
+                        icon = PhosphorIcons.CloudSync,
+                        title = "No Plex Servers",
+                        description = "Add a Plex server to enable sync across devices",
+                        actionLabel = "Add Plex Server"
+                    ),
+                    style = MediaCardStyle.STATE_EMPTY,
+                    onActionClick = { viewModel.showAddServerDialog() }
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(servers) { server ->
+                        PlexServerCard(
+                            server = server,
+                            onSync = { viewModel.syncServer(server) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
