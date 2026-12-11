@@ -65,21 +65,23 @@ abstract class GenerateKthemeLayoutTokensTask : DefaultTask() {
             val icon: Dp get() = iconDp.dp
             val artwork: Dp get() = artworkDp.dp
 
-            val largeShape: CornerBasedShape get() = if (largeDp >= 999) CircleShape else RoundedCornerShape(largeDp.dp)
-            val panelShape: CornerBasedShape get() = if (panelDp >= 999) CircleShape else RoundedCornerShape(panelDp.dp)
-            val tileShape: CornerBasedShape get() = if (tileDp >= 999) CircleShape else RoundedCornerShape(tileDp.dp)
-            val coverShape: CornerBasedShape get() = if (coverDp >= 999) CircleShape else RoundedCornerShape(coverDp.dp)
-            val controlShape: CornerBasedShape get() = if (controlDp >= 999) CircleShape else RoundedCornerShape(controlDp.dp)
-            val iconShape: CornerBasedShape get() = if (iconDp >= 999) CircleShape else RoundedCornerShape(iconDp.dp)
-            val artworkShape: CornerBasedShape get() = if (artworkDp >= 999) CircleShape else RoundedCornerShape(artworkDp.dp)
+            val largeShape: CornerBasedShape = if (largeDp >= 999) CircleShape else RoundedCornerShape(largeDp.dp)
+            val panelShape: CornerBasedShape = if (panelDp >= 999) CircleShape else RoundedCornerShape(panelDp.dp)
+            val tileShape: CornerBasedShape = if (tileDp >= 999) CircleShape else RoundedCornerShape(tileDp.dp)
+            val coverShape: CornerBasedShape = if (coverDp >= 999) CircleShape else RoundedCornerShape(coverDp.dp)
+            val controlShape: CornerBasedShape = if (controlDp >= 999) CircleShape else RoundedCornerShape(controlDp.dp)
+            val iconShape: CornerBasedShape = if (iconDp >= 999) CircleShape else RoundedCornerShape(iconDp.dp)
+            val artworkShape: CornerBasedShape = if (artworkDp >= 999) CircleShape else RoundedCornerShape(artworkDp.dp)
 
-            fun toMaterial3Shapes(): Shapes = Shapes(
+            private val material3Shapes: Shapes = Shapes(
                 extraSmall = coverShape,
                 small = tileShape,
                 medium = panelShape,
                 large = largeShape,
                 extraLarge = artworkShape,
             )
+
+            fun toMaterial3Shapes(): Shapes = material3Shapes
         }
     """.trimIndent()
 

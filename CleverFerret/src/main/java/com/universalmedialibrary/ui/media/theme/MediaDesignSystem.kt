@@ -57,42 +57,142 @@ object MediaColors {
     // -------------------------------------------------------------------------
     // Theme-synced tokens (non-composable to keep call-sites simple)
     //
-    // These are updated from the current MaterialTheme via [SyncWithMaterialTheme].
-    // This avoids sprinkling MaterialTheme everywhere while still allowing the app-wide
-    // UnifiedCleverFerretTheme palette to drive the media UI.
+    // These delegate to a single immutable [MediaColorPalette] updated synchronously
+    // from the current MaterialTheme via [SyncWithMaterialTheme] before child
+    // composition, avoiding a second recomposition pass and per-read Brush allocations.
     // -------------------------------------------------------------------------
 
-    var Background by mutableStateOf(Color(0xFF121212))         // Pure dark from mockup
-        private set
-    var BackgroundElevated by mutableStateOf(Color(0xFF1E1E1E)) // surface-dark from mockup
-        private set
-    var BackgroundSurface by mutableStateOf(Color(0xFF262626))
-        private set
-    var BackgroundHover by mutableStateOf(Color(0xFF333333))
-        private set
-    var BackgroundPressed by mutableStateOf(Color(0xFF404040))
-        private set
+    private const val ALPHA_HOVER = 0.9f
+    private const val ALPHA_PRESSED = 0.8f
+    private const val ALPHA_GLOW_DEFAULT = 0.25f
+    private const val ALPHA_GLOW_SYNCED = 0.35f
+    private const val ALPHA_TEXT_TERTIARY = 0.75f
+    private const val ALPHA_TEXT_DISABLED = 0.45f
+    private const val ALPHA_PROGRESS_UNWATCHED = 0.55f
+    private const val ALPHA_FADE_MID = 0.7f
+    private const val ALPHA_CARD_HOVER = 0.1f
+    private const val ALPHA_HERO_LOW = 0.3f
+    private const val ALPHA_HERO_HIGH = 0.8f
 
-    var AccentPrimary by mutableStateOf(Themes.MediaGold)       // Gold from mockup
-        private set
-    var AccentSecondary by mutableStateOf(Color(0xFFBFAE00))    // primary-dark from mockup
-        private set
-    var AccentTertiary by mutableStateOf(Color(0xFF9E8C05))
-        private set
-    var AccentGlow by mutableStateOf(Color(0xFFF2DF0D).copy(alpha = 0.25f)) // glow effect
-        private set
+    @Immutable
+    internal data class MediaColorPalette(
+        val background: Color,
+        val backgroundElevated: Color,
+        val backgroundSurface: Color,
+        val backgroundHover: Color,
+        val backgroundPressed: Color,
+        val accentPrimary: Color,
+        val accentSecondary: Color,
+        val accentTertiary: Color,
+        val accentGlow: Color,
+        val textPrimary: Color,
+        val textSecondary: Color,
+        val textTertiary: Color,
+        val textDisabled: Color,
+        val textOnAccent: Color,
+        val error: Color,
+        val progressBackground: Color,
+        val progressUnwatched: Color,
+        val border: Color,
+        val divider: Color,
+        val backgroundFade: Brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                background.copy(alpha = ALPHA_FADE_MID),
+                background
+            )
+        ),
+        val cardHover: Brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                accentPrimary.copy(alpha = ALPHA_CARD_HOVER)
+            )
+        ),
+        val heroOverlay: Brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                background.copy(alpha = ALPHA_HERO_LOW),
+                background.copy(alpha = ALPHA_HERO_HIGH),
+                background
+            ),
+            startY = 0f,
+            endY = Float.POSITIVE_INFINITY
+        ),
+        val shimmer: Brush = Brush.horizontalGradient(
+            colors = listOf(
+                backgroundElevated,
+                backgroundSurface,
+                backgroundElevated
+            )
+        )
+    ) {
+        companion object {
+            val Default = MediaColorPalette(
+                background = Color(0xFF121212),
+                backgroundElevated = Color(0xFF1E1E1E),
+                backgroundSurface = Color(0xFF262626),
+                backgroundHover = Color(0xFF333333),
+                backgroundPressed = Color(0xFF404040),
+                accentPrimary = Themes.MediaGold,
+                accentSecondary = Color(0xFFBFAE00),
+                accentTertiary = Color(0xFF9E8C05),
+                accentGlow = Color(0xFFF2DF0D).copy(alpha = ALPHA_GLOW_DEFAULT),
+                textPrimary = Color(0xFFFFFFFF),
+                textSecondary = Color(0xFFB3B3B3),
+                textTertiary = Color(0xFF808080),
+                textDisabled = Color(0xFF5A5A5A),
+                textOnAccent = Color(0xFF000000),
+                error = Color(0xFFF44336),
+                progressBackground = Color(0xFF3D3D3D),
+                progressUnwatched = Color(0xFF666666),
+                border = Color(0xFF404040),
+                divider = Color(0xFF333333)
+            )
 
-    var TextPrimary by mutableStateOf(Color(0xFFFFFFFF))
-        private set
-    var TextSecondary by mutableStateOf(Color(0xFFB3B3B3))
-        private set
-    var TextTertiary by mutableStateOf(Color(0xFF808080))
-        private set
-    var TextDisabled by mutableStateOf(Color(0xFF5A5A5A))
-        private set
-    var TextOnAccent by mutableStateOf(Color(0xFF000000))
-        private set
-    
+            fun fromColorScheme(scheme: ColorScheme): MediaColorPalette = MediaColorPalette(
+                background = scheme.background,
+                backgroundElevated = scheme.surface,
+                backgroundSurface = scheme.surfaceVariant,
+                backgroundHover = scheme.surfaceVariant.copy(alpha = ALPHA_HOVER),
+                backgroundPressed = scheme.surfaceVariant.copy(alpha = ALPHA_PRESSED),
+                accentPrimary = scheme.primary,
+                accentSecondary = scheme.secondary,
+                accentTertiary = scheme.primaryContainer,
+                accentGlow = scheme.primary.copy(alpha = ALPHA_GLOW_SYNCED),
+                textPrimary = scheme.onBackground,
+                textSecondary = scheme.onSurfaceVariant,
+                textTertiary = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_TERTIARY),
+                textDisabled = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_DISABLED),
+                textOnAccent = scheme.onPrimary,
+                error = scheme.error,
+                progressBackground = scheme.surfaceVariant,
+                progressUnwatched = scheme.onSurfaceVariant.copy(alpha = ALPHA_PROGRESS_UNWATCHED),
+                border = scheme.outline,
+                divider = scheme.outlineVariant
+            )
+        }
+    }
+
+    private var currentPalette by mutableStateOf(MediaColorPalette.Default)
+    private var lastSyncedScheme: ColorScheme? = null
+
+    val Background: Color get() = currentPalette.background
+    val BackgroundElevated: Color get() = currentPalette.backgroundElevated
+    val BackgroundSurface: Color get() = currentPalette.backgroundSurface
+    val BackgroundHover: Color get() = currentPalette.backgroundHover
+    val BackgroundPressed: Color get() = currentPalette.backgroundPressed
+
+    val AccentPrimary: Color get() = currentPalette.accentPrimary
+    val AccentSecondary: Color get() = currentPalette.accentSecondary
+    val AccentTertiary: Color get() = currentPalette.accentTertiary
+    val AccentGlow: Color get() = currentPalette.accentGlow
+
+    val TextPrimary: Color get() = currentPalette.textPrimary
+    val TextSecondary: Color get() = currentPalette.textSecondary
+    val TextTertiary: Color get() = currentPalette.textTertiary
+    val TextDisabled: Color get() = currentPalette.textDisabled
+    val TextOnAccent: Color get() = currentPalette.textOnAccent
+
     // Media Type Colors (for categorization)
     object MediaTypes {
         // User request: remove per-segment bright rainbow colors.
@@ -109,101 +209,41 @@ object MediaColors {
         val Fanfiction: Color get() = AccentPrimary
         val News: Color get() = AccentPrimary
     }
-    
+
     // Status Colors
     val Success: Color = Color(0xFF4CAF50)
     val Warning: Color = Color(0xFFFFC107)
     val Info: Color = Color(0xFF2196F3)
-    var Error by mutableStateOf(Color(0xFFF44336))
-        private set
-    
+    val Error: Color get() = currentPalette.error
+
     // Progress Colors
-    var ProgressBackground by mutableStateOf(Color(0xFF3D3D3D))
-        private set
+    val ProgressBackground: Color get() = currentPalette.progressBackground
     val ProgressForeground: Color get() = AccentPrimary
-    var ProgressUnwatched by mutableStateOf(Color(0xFF666666))
-        private set
-    
+    val ProgressUnwatched: Color get() = currentPalette.progressUnwatched
+
     // Border & Divider Colors
-    var Border by mutableStateOf(Color(0xFF404040))
-        private set
+    val Border: Color get() = currentPalette.border
     val BorderFocused: Color get() = AccentPrimary
-    var Divider by mutableStateOf(Color(0xFF333333))
-        private set
-    
-    // Gradient Backgrounds
+    val Divider: Color get() = currentPalette.divider
+
+    // Gradient Backgrounds (cached per active palette)
     object Gradients {
-        val backgroundFade: Brush
-            get() = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Background.copy(alpha = 0.7f),
-                    Background
-                )
-            )
-
-        val cardHover: Brush
-            get() = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    AccentPrimary.copy(alpha = 0.1f)
-                )
-            )
-
-        val heroOverlay: Brush
-            get() = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Background.copy(alpha = 0.3f),
-                    Background.copy(alpha = 0.8f),
-                    Background
-                ),
-                startY = 0f,
-                endY = Float.POSITIVE_INFINITY
-            )
-
-        val shimmer: Brush
-            get() = Brush.horizontalGradient(
-                colors = listOf(
-                    BackgroundElevated,
-                    BackgroundSurface,
-                    BackgroundElevated
-                )
-            )
+        val backgroundFade: Brush get() = currentPalette.backgroundFade
+        val cardHover: Brush get() = currentPalette.cardHover
+        val heroOverlay: Brush get() = currentPalette.heroOverlay
+        val shimmer: Brush get() = currentPalette.shimmer
     }
 
-    private fun updateFromColorScheme(scheme: ColorScheme) {
-        Background = scheme.background
-        BackgroundElevated = scheme.surface
-        BackgroundSurface = scheme.surfaceVariant
-        BackgroundHover = scheme.surfaceVariant.copy(alpha = 0.9f)
-        BackgroundPressed = scheme.surfaceVariant.copy(alpha = 0.8f)
-
-        AccentPrimary = scheme.primary
-        AccentSecondary = scheme.secondary
-        AccentTertiary = scheme.primaryContainer
-        AccentGlow = scheme.primary.copy(alpha = 0.35f)
-
-        TextPrimary = scheme.onBackground
-        TextSecondary = scheme.onSurfaceVariant
-        TextTertiary = scheme.onSurfaceVariant.copy(alpha = 0.75f)
-        TextDisabled = scheme.onSurfaceVariant.copy(alpha = 0.45f)
-        TextOnAccent = scheme.onPrimary
-
-        Error = scheme.error
-
-        Border = scheme.outline
-        Divider = scheme.outlineVariant
-        ProgressBackground = scheme.surfaceVariant
-        ProgressUnwatched = scheme.onSurfaceVariant.copy(alpha = 0.55f)
+    internal fun updateFromColorScheme(scheme: ColorScheme) {
+        if (lastSyncedScheme != scheme) {
+            lastSyncedScheme = scheme
+            currentPalette = MediaColorPalette.fromColorScheme(scheme)
+        }
     }
 
     @Composable
     fun SyncWithMaterialTheme() {
-        val scheme = MaterialTheme.colorScheme
-        SideEffect {
-            updateFromColorScheme(scheme)
-        }
+        updateFromColorScheme(MaterialTheme.colorScheme)
     }
 
     @Composable

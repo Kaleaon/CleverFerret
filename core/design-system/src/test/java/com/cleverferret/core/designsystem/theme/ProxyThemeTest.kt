@@ -139,4 +139,36 @@ class ProxyThemeTest {
             isStatic
         )
     }
+
+    @Test
+    fun testBuildParsedSemanticColorMapPrecedenceAndCaching() {
+        val semanticTheme = KthemeThemeAdapterV1.SemanticTheme(
+            id = "precedence-test",
+            dark = true,
+            semanticColors = mapOf(
+                KthemeThemeAdapterV1.SemanticRole.ACTION_PRIMARY.token to "#112233",
+                "shared_token" to "#AABBCC"
+            ),
+            passthroughRoles = mapOf(
+                "shared_token" to "#000000",
+                "only_passthrough" to "#445566",
+                "bad_hex" to "not-a-color"
+            )
+        )
+
+        val parsed = buildParsedSemanticColorMap(semanticTheme)
+        assertEquals(Color(0xFF112233), parsed[KthemeThemeAdapterV1.SemanticRole.ACTION_PRIMARY.token])
+        assertEquals(Color(0xFFAABBCC), parsed["shared_token"])
+        assertEquals(Color(0xFF445566), parsed["only_passthrough"])
+        assertEquals(null, parsed["bad_hex"])
+    }
+
+    @Test
+    fun testCornerTokensToMaterial3ShapesReturnsCachedInstance() {
+        val corners = CFLayout.Compose.corners
+        val first = corners.toMaterial3Shapes()
+        val second = corners.toMaterial3Shapes()
+        assertSame("toMaterial3Shapes() must return cached Shapes instance", first, second)
+        assertSame("largeShape must return cached CornerBasedShape", corners.largeShape, corners.largeShape)
+    }
 }
