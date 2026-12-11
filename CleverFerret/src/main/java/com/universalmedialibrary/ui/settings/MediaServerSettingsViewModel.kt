@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.settings
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.entity.EmbyServer
@@ -7,10 +8,13 @@ import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.YaaccServer
 import com.universalmedialibrary.data.repository.MediaServerRepository
+import com.universalmedialibrary.jobs.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -19,6 +23,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class MediaServerSettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val mediaServerRepository: MediaServerRepository,
     private val settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository
 ) : ViewModel() {
@@ -42,6 +47,72 @@ class MediaServerSettingsViewModel @Inject constructor(
 
     init {
         loadServers()
+        loadRemoteSyncSettings()
+    }
+
+    private fun loadRemoteSyncSettings() {
+        viewModelScope.launch {
+            combine(
+                settingsRepository.remoteSyncEnabledFlow,
+                settingsRepository.remoteSyncIntervalMinutesFlow,
+                settingsRepository.remoteSyncWifiOnlyFlow
+            ) { enabled, intervalMinutes, wifiOnly ->
+                Triple(enabled, intervalMinutes, wifiOnly)
+            }.collect { (enabled, intervalMinutes, wifiOnly) ->
+                _uiState.update {
+                    it.copy(
+                        periodicSyncEnabled = enabled,
+                        syncIntervalMinutes = intervalMinutes,
+                        syncWifiOnly = wifiOnly
+                    )
+                }
+            }
+        }
+    }
+
+    fun setPeriodicSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setRemoteSyncEnabled(enabled)
+            val state = _uiState.value
+            if (enabled) {
+                WorkScheduler.schedulePeriodicRemoteSync(
+                    context = context,
+                    intervalMinutes = state.syncIntervalMinutes,
+                    wifiOnly = state.syncWifiOnly
+                )
+            } else {
+                WorkScheduler.cancelPeriodicRemoteSync(context)
+            }
+        }
+    }
+
+    fun setSyncIntervalMinutes(intervalMinutes: Long) {
+        val clamped = intervalMinutes.coerceAtLeast(WorkScheduler.MIN_REMOTE_SYNC_INTERVAL_MINUTES)
+        viewModelScope.launch {
+            settingsRepository.setRemoteSyncIntervalMinutes(clamped)
+            val state = _uiState.value
+            if (state.periodicSyncEnabled) {
+                WorkScheduler.schedulePeriodicRemoteSync(
+                    context = context,
+                    intervalMinutes = clamped,
+                    wifiOnly = state.syncWifiOnly
+                )
+            }
+        }
+    }
+
+    fun setSyncWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setRemoteSyncWifiOnly(wifiOnly)
+            val state = _uiState.value
+            if (state.periodicSyncEnabled) {
+                WorkScheduler.schedulePeriodicRemoteSync(
+                    context = context,
+                    intervalMinutes = state.syncIntervalMinutes,
+                    wifiOnly = wifiOnly
+                )
+            }
+        }
     }
 
     private fun loadServers() {
@@ -266,7 +337,10 @@ data class MediaServerSettingsUiState(
     val jellyfinServers: List<ServerInfo> = emptyList(),
     val plexServers: List<ServerInfo> = emptyList(),
     val embyServers: List<ServerInfo> = emptyList(),
-    val yaaccServers: List<ServerInfo> = emptyList()
+    val yaaccServers: List<ServerInfo> = emptyList(),
+    val periodicSyncEnabled: Boolean = true,
+    val syncIntervalMinutes: Long = WorkScheduler.DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES,
+    val syncWifiOnly: Boolean = false
 )
 
 data class ServerInfo(

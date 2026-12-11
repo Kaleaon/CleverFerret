@@ -9,6 +9,7 @@ import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
 import com.universalmedialibrary.services.pipeline.PipelineStatus
+import com.universalmedialibrary.services.pipeline.PipelineTagNormalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -87,16 +88,21 @@ class StagingPersistenceProcessor @Inject constructor(
         context.musicTrackMetadata?.let { metadataDao.insertMetadataMusicTrack(it.copy(itemId = itemId)) }
         context.movieMetadata?.let { metadataDao.insertMetadataMovie(it.copy(itemId = itemId)) }
 
+        val combinedTags = PipelineTagNormalizer.normalize(context.tags + context.genres)
+        val serializedTags = combinedTags.takeIf { it.isNotEmpty() }?.joinToString(", ")
+
         val candidateId = metadataStagingRepository.stageMetadataCommon(
             itemId = itemId,
             metadata = commonToStage,
             source = context.metadataSource,
-            confidenceScore = context.confidenceScore
+            confidenceScore = context.confidenceScore,
+            tags = serializedTags
         )
 
         return context.copy(
             mediaItem = mediaItem,
             normalizedCommon = commonToStage,
+            tags = combinedTags,
             status = PipelineStatus.STAGED,
             isStaged = true,
             stagedCandidateId = candidateId

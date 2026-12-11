@@ -5,6 +5,8 @@ import com.universalmedialibrary.data.local.dao.ComicPanelDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.ComicReadingSession
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.preferences.ComicPreferences
+import com.universalmedialibrary.data.preferences.ReadiumPreferencesStore
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.ai.GeminiTTSService
 import com.universalmedialibrary.services.comic.ComicDataService
@@ -19,6 +21,7 @@ import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -57,19 +60,24 @@ class ComicReaderViewModelTest {
     @MockK(relaxed = true)
     lateinit var mediaItemDao: MediaItemDao
 
+    @MockK(relaxed = true)
+    lateinit var preferencesStore: ReadiumPreferencesStore
+
     private lateinit var viewModel: ComicReaderViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         MockKAnnotations.init(this)
+        every { preferencesStore.comicPreferences } returns MutableStateFlow(ComicPreferences())
         viewModel = ComicReaderViewModel(
             geminiComicService = geminiComicService,
             comicDataService = comicDataService,
             geminiTTSService = geminiTTSService,
             comicPanelDao = comicPanelDao,
             readingProgressRepository = readingProgressRepository,
-            mediaItemDao = mediaItemDao
+            mediaItemDao = mediaItemDao,
+            preferencesStore = preferencesStore
         )
     }
 

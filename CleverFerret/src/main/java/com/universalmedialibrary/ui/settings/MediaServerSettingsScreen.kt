@@ -2,6 +2,7 @@ package com.universalmedialibrary.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -65,6 +66,24 @@ fun MediaServerSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Background Synchronization Settings
+            item {
+                MetallicText(
+                    text = "Background Synchronization",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+
+            item {
+                PeriodicRemoteSyncSettingsCard(
+                    uiState = uiState,
+                    onEnabledChange = viewModel::setPeriodicSyncEnabled,
+                    onIntervalChange = viewModel::setSyncIntervalMinutes,
+                    onWifiOnlyChange = viewModel::setSyncWifiOnly
+                )
+            }
+
             // Jellyfin Servers
             item {
                 MetallicText(
@@ -177,6 +196,114 @@ fun MediaServerSettingsScreen(
                 showAddServerDialog = false
             }
         )
+    }
+}
+
+private const val SYNC_INTERVAL_15_MIN = 15L
+private const val SYNC_INTERVAL_30_MIN = 30L
+private const val SYNC_INTERVAL_60_MIN = 60L
+private const val SYNC_INTERVAL_180_MIN = 180L
+private const val SYNC_INTERVAL_360_MIN = 360L
+private const val SYNC_INTERVAL_720_MIN = 720L
+private const val SYNC_INTERVAL_1440_MIN = 1440L
+
+private data class SyncIntervalOption(
+    val minutes: Long,
+    val label: String
+)
+
+private val REMOTE_SYNC_INTERVAL_OPTIONS = listOf(
+    SyncIntervalOption(minutes = SYNC_INTERVAL_15_MIN, label = "15 min"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_30_MIN, label = "30 min"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_60_MIN, label = "1 hr"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_180_MIN, label = "3 hrs"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_360_MIN, label = "6 hrs"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_720_MIN, label = "12 hrs"),
+    SyncIntervalOption(minutes = SYNC_INTERVAL_1440_MIN, label = "24 hrs")
+)
+
+@Suppress("FunctionNaming", "LongMethod")
+@Composable
+private fun PeriodicRemoteSyncSettingsCard(
+    uiState: MediaServerSettingsUiState,
+    onEnabledChange: (Boolean) -> Unit,
+    onIntervalChange: (Long) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit
+) {
+    val enabled = uiState.periodicSyncEnabled
+    val intervalMinutes = uiState.syncIntervalMinutes
+    val wifiOnly = uiState.syncWifiOnly
+    MetallicCard {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Periodic background sync",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Automatically refresh libraries and playback progress when battery is not low",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange
+                )
+            }
+
+            Text(
+                text = "Sync interval (minimum 15 minutes)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(REMOTE_SYNC_INTERVAL_OPTIONS) { option ->
+                    FilterChip(
+                        selected = intervalMinutes == option.minutes,
+                        onClick = { onIntervalChange(option.minutes) },
+                        enabled = enabled,
+                        label = { Text(option.label) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Wi-Fi only",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Run periodic server sync only on unmetered networks",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = wifiOnly,
+                    onCheckedChange = onWifiOnlyChange,
+                    enabled = enabled
+                )
+            }
+        }
     }
 }
 

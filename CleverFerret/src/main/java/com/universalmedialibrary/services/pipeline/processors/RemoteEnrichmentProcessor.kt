@@ -9,6 +9,7 @@ import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineTagNormalizer
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,6 +62,8 @@ class RemoteEnrichmentProcessor @Inject constructor(
         var enrichedCommon = common
         var enrichedBook = context.bookMetadata
         val enrichments = context.pluginEnrichments.toMutableMap()
+        var enrichedTags = context.tags
+        var enrichedGenres = context.genres
         var updatedSource = context.metadataSource
         var confidenceBoost = 0f
 
@@ -77,6 +80,9 @@ class RemoteEnrichmentProcessor @Inject constructor(
 
                     enrichedCommon = applyCommonEnrichment(enrichedCommon, searchResult, details)
                     enrichedBook = applyBookEnrichment(enrichedBook, details)
+                    val (mergedTags, mergedGenres) = applyTagEnrichment(enrichedTags, enrichedGenres, details)
+                    enrichedTags = mergedTags
+                    enrichedGenres = mergedGenres
 
                     enrichments[provider.id] = searchResult.id
                     updatedSource = "$updatedSource + ${provider.name}"
@@ -95,10 +101,23 @@ class RemoteEnrichmentProcessor @Inject constructor(
         return context.copy(
             normalizedCommon = enrichedCommon,
             bookMetadata = enrichedBook,
-            pluginEnrichments = enrichments,
+            pluginEnrichments = enrichments.toMap(),
+            tags = enrichedTags,
+            genres = enrichedGenres,
             confidenceScore = updatedConfidence,
             metadataSource = updatedSource
         )
+    }
+
+    private fun applyTagEnrichment(
+        existingTags: List<String>,
+        existingGenres: List<String>,
+        details: MediaMetadata?
+    ): Pair<List<String>, List<String>> {
+        if (details == null) return existingTags to existingGenres
+        val mergedGenres = PipelineTagNormalizer.normalize(existingGenres + details.genres)
+        val mergedTags = PipelineTagNormalizer.normalize(existingTags + details.genres + details.tags)
+        return mergedTags to mergedGenres
     }
 
     private fun applyCommonEnrichment(

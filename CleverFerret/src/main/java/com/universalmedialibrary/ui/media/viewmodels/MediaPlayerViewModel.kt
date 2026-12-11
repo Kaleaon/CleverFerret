@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.AudiobookRepository
 import com.universalmedialibrary.data.repository.MusicRepository
 import com.universalmedialibrary.data.repository.VideoRepository
@@ -33,14 +34,16 @@ private const val TAG = "MediaPlayerViewModel"
  * Properly integrated with actual playback services.
  */
 @HiltViewModel
-class AudioPlayerViewModel @Inject constructor(
+class AudioPlayerViewModel @Inject @Suppress("LongParameterList") constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
     private val musicPlayerService: AdvancedMusicPlayerService,
     private val sleepTimerManager: SleepTimerManager,
     private val musicRepository: MusicRepository,
     private val audiobookRepository: AudiobookRepository,
-    private val podcastRepository: PodcastRepository
+    private val podcastRepository: PodcastRepository,
+    private val exoPlayerService: ExoPlayerService? = null,
+    private val preferencesStore: AudioPlaybackPreferencesStore? = null
 ) : ViewModel() {
     
     private val playerType: PlayerType = when (savedStateHandle.get<String>("playerType")) {
@@ -130,6 +133,14 @@ class AudioPlayerViewModel @Inject constructor(
                 }
             }
         }
+
+        // Observe audio playback preferences (skip silence)
+        viewModelScope.launch {
+            preferencesStore?.preferences?.collect { prefs ->
+                _uiState.update { it.copy(skipSilenceEnabled = prefs.skipSilence) }
+                exoPlayerService?.setSkipSilence(prefs.skipSilence)
+            }
+        }
     }
     
     fun playPause() {
@@ -181,6 +192,15 @@ class AudioPlayerViewModel @Inject constructor(
     
     fun toggleRepeat() {
         musicPlayerService.toggleRepeat()
+    }
+
+    fun toggleSkipSilence() {
+        val newValue = !_uiState.value.skipSilenceEnabled
+        _uiState.update { it.copy(skipSilenceEnabled = newValue) }
+        exoPlayerService?.setSkipSilence(newValue)
+        viewModelScope.launch {
+            preferencesStore?.setSkipSilence(newValue)
+        }
     }
     
     fun setSleepTimer(minutes: Int) {
