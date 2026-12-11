@@ -113,8 +113,19 @@ open class PlexSyncAdapter @Inject constructor(
                 val result = syncServer(server)
                 if (result.isFailure) {
                     failureCount++
-                    val msg = result.exceptionOrNull()?.message ?: "Server unreachable"
-                    errorMessages.add("${server.name}: $msg")
+                    val rawMsg = result.exceptionOrNull()?.message ?: "Server unreachable"
+                    val sanitizedMsg = com.universalmedialibrary.services.sync.RemoteSyncWorker.sanitizeForLogs(rawMsg)
+                    val warningMessage = "Warning: server '${server.name}' unreachable: $sanitizedMsg"
+                    Log.w(TAG, warningMessage)
+                    com.universalmedialibrary.jobs.JobStatusBus.publish(
+                        com.universalmedialibrary.jobs.JobStatusEvent(
+                            contractType = com.universalmedialibrary.jobs.JobContractType.REMOTE_SERVER_SYNC,
+                            state = com.universalmedialibrary.jobs.JobExecutionState.PROGRESS,
+                            jobId = "plex-server-${server.serverId}",
+                            message = warningMessage
+                        )
+                    )
+                    errorMessages.add("${server.name}: $sanitizedMsg")
                 }
             }
 
@@ -131,8 +142,9 @@ open class PlexSyncAdapter @Inject constructor(
                 Result.success(Unit)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error during sync", e)
-            _syncStatus.value = PlexSyncStatus.Error("Sync failed: ${e.message}")
+            val sanitizedError = com.universalmedialibrary.services.sync.RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Error during sync: $sanitizedError", e)
+            _syncStatus.value = PlexSyncStatus.Error("Sync failed: $sanitizedError")
             Result.failure(e)
         }
     }
@@ -140,7 +152,7 @@ open class PlexSyncAdapter @Inject constructor(
     /**
      * Sync a specific server
      */
-    suspend fun syncServer(server: PlexServer): Result<Unit> {
+    open suspend fun syncServer(server: PlexServer): Result<Unit> {
         return try {
             _syncStatus.value = PlexSyncStatus.Syncing("Syncing ${server.name}...")
 

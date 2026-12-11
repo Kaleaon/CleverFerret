@@ -3,6 +3,7 @@ package com.universalmedialibrary.ui.reader
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.EpubReaderState
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.services.reader.AnnotationService
 import com.universalmedialibrary.services.reader.SearchResult
 import com.universalmedialibrary.testing.MainDispatcherRule
@@ -375,5 +376,38 @@ class EPUBReaderViewModelSessionTest {
         verify(exactly = 1) { epubReaderService.jumpToChapter(TARGET_CHAPTER_INDEX) }
         assertEquals(TARGET_CHAPTER_INDEX, viewModel.uiState.value.currentChapter)
         assertEquals("<p>A hidden passage opened behind the shelf.</p>", viewModel.uiState.value.currentContent)
+    }
+
+    @Test
+    fun exportAnnotations_delegatesToAnnotationServiceWithBookMetadata() = runTest {
+        readerStateFlow.value = EpubReaderState(
+            bookTitle = "Frankenstein",
+            bookAuthor = "Mary Shelley",
+            isLoaded = true,
+            currentChapter = 0,
+            totalChapters = TOTAL_CHAPTERS_COUNT
+        )
+        advanceUntilIdle()
+        viewModel.currentItemId = TEST_ITEM_ID_A
+        coEvery {
+            annotationService.exportAnnotations(
+                itemId = TEST_ITEM_ID_A,
+                bookTitle = "Frankenstein",
+                bookAuthor = "Mary Shelley",
+                format = AnnotationExportFormat.MARKDOWN
+            )
+        } returns "# Frankenstein\n"
+
+        val result = viewModel.exportAnnotations(AnnotationExportFormat.MARKDOWN)
+
+        assertEquals("# Frankenstein\n", result)
+        coVerify(exactly = 1) {
+            annotationService.exportAnnotations(
+                itemId = TEST_ITEM_ID_A,
+                bookTitle = "Frankenstein",
+                bookAuthor = "Mary Shelley",
+                format = AnnotationExportFormat.MARKDOWN
+            )
+        }
     }
 }

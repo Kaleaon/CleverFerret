@@ -7,6 +7,7 @@ import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineTagNormalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,6 +43,8 @@ class SchemaNormalizationProcessor @Inject constructor() : MetadataPipelineProce
 
         val common = buildCommonMetadata(itemId, normalizedTitle, sortTitle, raw, context)
         val (bookMeta, musicMeta, movieMeta) = buildTypeSpecificMetadata(itemId, context.mediaType, raw, file)
+        val normalizedGenres = PipelineTagNormalizer.normalize(context.genres + raw.genres)
+        val normalizedTags = PipelineTagNormalizer.normalize(context.tags + raw.tags + raw.genres)
 
         val confidenceBonus = calculateCompletenessBonus(normalizedTitle, raw)
         val updatedConfidence = (context.confidenceScore + confidenceBonus).coerceIn(0f, 1.0f)
@@ -51,6 +54,8 @@ class SchemaNormalizationProcessor @Inject constructor() : MetadataPipelineProce
             bookMetadata = bookMeta,
             musicTrackMetadata = musicMeta,
             movieMetadata = movieMeta,
+            tags = normalizedTags,
+            genres = normalizedGenres,
             confidenceScore = updatedConfidence
         )
     }

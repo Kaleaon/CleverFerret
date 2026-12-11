@@ -6,8 +6,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.ui.modern.components.CFEmptyState
 import com.universalmedialibrary.ui.modern.theme.CFTheme
 import org.junit.Assert.assertEquals
@@ -114,5 +116,36 @@ class DocumentReaderErrorFallbackTest {
 
         composeTestRule.onNodeWithText("Retry").performClick()
         assertTrue("Expected retry action to be invoked", retryTriggered)
+    }
+
+    @Test
+    fun createAnnotationShareIntent_setsActionSendTypeSubjectAndContent() {
+        val intent = createAnnotationShareIntent(
+            content = "# Book\n\n> Highlight",
+            bookTitle = "Dune",
+            format = AnnotationExportFormat.MARKDOWN
+        )
+
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertEquals("Dune - Annotations (Markdown)", intent.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals("# Book\n\n> Highlight", intent.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test
+    fun documentReaderScreen_rendersExportShareMenuOptions() {
+        composeTestRule.setContent {
+            DocumentReaderScreen(
+                uriString = "content://com.universalmedialibrary.provider/sample.txt",
+                fileName = "sample.txt",
+                onBack = {},
+                onExportAnnotations = { "" }
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Export Annotations").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Export Annotations").performClick()
+        composeTestRule.onNodeWithText("Export as Markdown").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Export as Plain Text").assertIsDisplayed()
     }
 }

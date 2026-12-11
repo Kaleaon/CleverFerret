@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.services.epub.EpubReaderService
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.services.reader.AnnotationService
 import com.universalmedialibrary.services.reader.SearchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -172,6 +173,18 @@ class EPUBReaderViewModel @Inject constructor(
         sessionStartTime = 0L
         pendingChaptersCompleted = 0
         clearSearch()
+    }
+
+    suspend fun exportAnnotations(format: AnnotationExportFormat): String {
+        val state = _uiState.value
+        val title = state.bookTitle.ifBlank { "Untitled Book" }
+        val author = state.bookAuthor.ifBlank { null }
+        return annotationService.exportAnnotations(
+            itemId = currentItemId,
+            bookTitle = title,
+            bookAuthor = author,
+            format = format
+        )
     }
 
     override fun onCleared() {

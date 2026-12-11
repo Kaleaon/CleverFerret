@@ -234,38 +234,6 @@ class CollectionDetailViewModel @Inject constructor(
 }
 
 /**
- * Sync ViewModel (Simplified)
- */
-@HiltViewModel
-class MediaSyncViewModel @Inject constructor() : ViewModel() {
-    
-    private val _uiState = MutableStateFlow(SyncScreenState())
-    val uiState: StateFlow<SyncScreenState> = _uiState.asStateFlow()
-    
-    init {
-        loadSyncStatus()
-    }
-    
-    private fun loadSyncStatus() {
-        viewModelScope.launch {
-            // Initial state already set by default constructor
-        }
-    }
-    
-    fun syncNow() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSyncing = true) }
-            // Perform sync
-            _uiState.update { it.copy(isSyncing = false, lastSyncTime = "Just now") }
-        }
-    }
-    
-    fun configureService(service: com.universalmedialibrary.ui.media.screens.SyncService) {
-        // Configure sync service
-    }
-}
-
-/**
  * Import/Export ViewModel (Simplified)
  */
 @HiltViewModel

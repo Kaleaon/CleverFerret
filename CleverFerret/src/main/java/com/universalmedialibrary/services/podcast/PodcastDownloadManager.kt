@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -244,7 +245,9 @@ class PodcastDownloadManager @Inject constructor(
                             }
                             DownloadManager.STATUS_FAILED -> {
                                 isComplete = true
-                                scheduleRetryOrFail(downloadId, episodeId)
+                                val uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                                val localUri = if (uriIndex >= 0) cursor.getString(uriIndex) else null
+                                scheduleRetryOrFail(downloadId, episodeId, localUri)
                             }
                         }
                     }
@@ -265,11 +268,41 @@ class PodcastDownloadManager @Inject constructor(
         }
     }
 
-    private suspend fun scheduleRetryOrFail(downloadId: Long, episodeId: Long) {
+    internal suspend fun registerActiveDownloadForTest(
+        downloadId: Long,
+        episodeId: Long,
+        episodeTitle: String,
+        podcastTitle: String,
+        initialRetryCount: Int = 0
+    ) {
+        queueMutex.withLock {
+            activeDownloads[downloadId] = episodeId
+            activeEpisodes.add(episodeId)
+            downloadRequestMap[downloadId] = QueuedDownload(
+                episodeId = episodeId,
+                audioUrl = "https://example.com/episode.mp3",
+                episodeTitle = episodeTitle,
+                podcastTitle = podcastTitle,
+                attempt = initialRetryCount
+            )
+            if (initialRetryCount > 0) {
+                retryCounts[episodeId] = initialRetryCount
+            }
+        }
+    }
+
+    internal suspend fun scheduleRetryOrFail(
+        downloadId: Long,
+        episodeId: Long,
+        localUri: String? = null
+    ) {
         val download = queueMutex.withLock {
             downloadRequestMap[downloadId]
         }
+        removeDownloadTask(downloadId)
+
         if (download == null) {
+            deletePartialFiles(downloadId, localUri, download = null)
             _downloadProgress.value = _downloadProgress.value +
                 (episodeId to DownloadStatus.Failed("Download failed"))
             return
@@ -277,6 +310,7 @@ class PodcastDownloadManager @Inject constructor(
 
         val nextAttempt = (retryCounts[episodeId] ?: 0) + 1
         if (nextAttempt <= maxRetriesPerEpisode) {
+            deletePartialFiles(downloadId, localUri, download)
             retryCounts[episodeId] = nextAttempt
             queueMutex.withLock {
                 pendingDownloads.addFirst(download.copy(attempt = nextAttempt))
@@ -284,34 +318,83 @@ class PodcastDownloadManager @Inject constructor(
                     (episodeId to DownloadStatus.Retrying(nextAttempt, maxRetriesPerEpisode))
             }
         } else {
+            deletePartialFiles(downloadId, localUri, download)
             retryCounts.remove(episodeId)
             _downloadProgress.value = _downloadProgress.value +
                 (episodeId to DownloadStatus.Failed("Download failed after $maxRetriesPerEpisode retries"))
         }
     }
 
-    private fun handleDownloadComplete(downloadId: Long) {
-        val episodeId = activeDownloads[downloadId] ?: return
+    @Suppress("TooGenericExceptionCaught")
+    private fun removeDownloadTask(downloadId: Long) {
+        try {
+            downloadManager.remove(downloadId)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to remove failed podcast download $downloadId from DownloadManager", e)
+        }
+    }
 
-        scope.launch {
-            // Get local file path
-            val query = DownloadManager.Query().setFilterById(downloadId)
-            val cursor = downloadManager.query(query)
+    @Suppress("TooGenericExceptionCaught")
+    private fun deletePartialFiles(downloadId: Long, localUri: String?, download: QueuedDownload?) {
+        val candidates = buildList {
+            resolveLocalFilePath(localUri)?.let { add(File(it)) }
+            download?.let { buildDestinationFile(it) }?.let { add(it) }
+        }.distinctBy { it.absolutePath }
 
+        candidates.forEach { file ->
             try {
-                if (cursor.moveToFirst()) {
-                    val uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
-                    val localUri = cursor.getString(uriIndex)
+                if (file.exists() && !file.delete()) {
+                    Log.w(TAG, "Unable to delete partial podcast file for download $downloadId: ${file.absolutePath}")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error deleting partial podcast file for download $downloadId: ${file.absolutePath}", e)
+            }
+        }
+    }
 
+    private fun buildDestinationFile(download: QueuedDownload): File? {
+        val podcastsDir = context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS) ?: return null
+        val downloadDir = File(podcastsDir, sanitizeFileName(download.podcastTitle))
+        val fileName = "${sanitizeFileName(download.episodeTitle)}.${getFileExtension(download.audioUrl)}"
+        return File(downloadDir, fileName)
+    }
+
+    private fun handleDownloadComplete(downloadId: Long) {
+        scope.launch {
+            processDownloadComplete(downloadId)
+        }
+    }
+
+    internal suspend fun processDownloadComplete(downloadId: Long) {
+        val episodeId = queueMutex.withLock { activeDownloads[downloadId] } ?: return
+
+        val query = DownloadManager.Query().setFilterById(downloadId)
+        val cursor = downloadManager.query(query)
+
+        try {
+            if (cursor == null || !cursor.moveToFirst()) {
+                scheduleRetryOrFail(downloadId, episodeId, localUri = null)
+            } else {
+                val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val status = if (statusIndex >= 0) cursor.getInt(statusIndex) else DownloadManager.STATUS_FAILED
+                val uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                val localUri = if (uriIndex >= 0) cursor.getString(uriIndex) else null
+
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     persistEpisodeCompletion(episodeId, localUri)
                     cleanupStorageIfNeeded()
+                } else {
+                    scheduleRetryOrFail(downloadId, episodeId, localUri)
                 }
-            } finally {
-                cursor.close()
+            }
+        } finally {
+            cursor?.close()
+            queueMutex.withLock {
                 activeDownloads.remove(downloadId)
                 activeEpisodes.remove(episodeId)
                 downloadRequestMap.remove(downloadId)
             }
+            processQueue()
         }
     }
 
@@ -411,7 +494,7 @@ class PodcastDownloadManager @Inject constructor(
     private fun resolveLocalFilePath(localPathOrUri: String?): String? {
         if (localPathOrUri.isNullOrBlank()) return null
         return if (localPathOrUri.startsWith("file://")) {
-            Uri.parse(localPathOrUri).path
+            Uri.parse(localPathOrUri)?.path ?: localPathOrUri.removePrefix("file://")
         } else {
             localPathOrUri
         }
@@ -478,6 +561,10 @@ class PodcastDownloadManager @Inject constructor(
         }
         // Cancel coroutine scope to prevent memory leaks
         scope.cancel()
+    }
+
+    companion object {
+        private const val TAG = "PodcastDownloadManager"
     }
 }
 
