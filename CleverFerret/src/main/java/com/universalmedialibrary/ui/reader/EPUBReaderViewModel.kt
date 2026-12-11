@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.reader.AnnotationService
+import com.universalmedialibrary.services.reader.SearchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jsoup.Jsoup
 import java.io.File
 import javax.inject.Inject
 import kotlin.math.abs
@@ -22,6 +26,7 @@ import kotlin.math.abs
 private const val THIRTY_SECONDS_MS = 30_000L
 private const val MILLIS_PER_MINUTE = 60_000L
 private const val MILLIS_PER_DAY = 86_400_000L
+private const val SEARCH_SNIPPET_PADDING = 50
 
 @HiltViewModel
 class EPUBReaderViewModel @Inject constructor(
@@ -33,6 +38,8 @@ class EPUBReaderViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(EpubReaderUiState())
     val uiState: StateFlow<EpubReaderUiState> = _uiState.asStateFlow()
+
+    private var searchJob: Job? = null
 
     internal var currentItemId: Long = 0L
     internal var sessionStartTime: Long = 0L
@@ -105,10 +112,66 @@ class EPUBReaderViewModel @Inject constructor(
         }
     }
 
+    fun searchInBook(query: String) {
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) {
+            clearSearch()
+            return
+        }
+
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                searchQuery = trimmedQuery,
+                isSearching = true,
+                hasSearched = false
+            )
+        }
+
+        searchJob = viewModelScope.launch {
+            try {
+                val indexedResults = annotationService.searchInBook(currentItemId, trimmedQuery)
+                val results = indexedResults.ifEmpty { searchLoadedChapters(trimmedQuery) }
+                _uiState.update {
+                    it.copy(
+                        searchQuery = trimmedQuery,
+                        searchResults = results,
+                        isSearching = false,
+                        hasSearched = true
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        searchResults = emptyList(),
+                        isSearching = false,
+                        hasSearched = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                searchResults = emptyList(),
+                isSearching = false,
+                hasSearched = false
+            )
+        }
+    }
+
     fun closeReader() {
         recordActiveSession()
         sessionStartTime = 0L
         pendingChaptersCompleted = 0
+        clearSearch()
     }
 
     override fun onCleared() {
@@ -206,6 +269,68 @@ class EPUBReaderViewModel @Inject constructor(
         } else {
             0f
         }
+    }
+
+    private fun searchLoadedChapters(query: String): List<SearchResult> {
+        val state = epubReaderService.readerState.value
+        if (!state.isLoaded) return emptyList()
+
+        val results = mutableListOf<SearchResult>()
+        if (state.chapters.isNotEmpty()) {
+            state.chapters.forEach { chapter ->
+                val plainText = Jsoup.parse(chapter.content).text()
+                results.addAll(
+                    findMatchesInText(
+                        text = plainText,
+                        query = query,
+                        chapterIndex = chapter.index,
+                        chapterTitle = chapter.title
+                    )
+                )
+            }
+        } else if (state.currentContent.isNotBlank()) {
+            val plainText = Jsoup.parse(state.currentContent).text()
+            results.addAll(
+                findMatchesInText(
+                    text = plainText,
+                    query = query,
+                    chapterIndex = state.currentChapter,
+                    chapterTitle = "Chapter ${state.currentChapter + 1}"
+                )
+            )
+        }
+        return results
+    }
+
+    private fun findMatchesInText(
+        text: String,
+        query: String,
+        chapterIndex: Int,
+        chapterTitle: String?
+    ): List<SearchResult> {
+        val matches = mutableListOf<SearchResult>()
+        var matchIndex = text.indexOf(query, startIndex = 0, ignoreCase = true)
+        while (matchIndex >= 0) {
+            val snippetStart = maxOf(0, matchIndex - SEARCH_SNIPPET_PADDING)
+            val snippetEnd = minOf(text.length, matchIndex + query.length + SEARCH_SNIPPET_PADDING)
+            val prefix = if (snippetStart > 0) "..." else ""
+            val suffix = if (snippetEnd < text.length) "..." else ""
+            val snippet = "$prefix${text.substring(snippetStart, snippetEnd).trim()}$suffix"
+
+            matches.add(
+                SearchResult(
+                    itemId = currentItemId,
+                    chapterIndex = chapterIndex,
+                    chapterTitle = chapterTitle,
+                    startOffset = matchIndex,
+                    endOffset = matchIndex + query.length,
+                    matchedText = snippet,
+                    query = query
+                )
+            )
+            matchIndex = text.indexOf(query, startIndex = matchIndex + query.length, ignoreCase = true)
+        }
+        return matches
     }
 
     private fun updateContent() {
