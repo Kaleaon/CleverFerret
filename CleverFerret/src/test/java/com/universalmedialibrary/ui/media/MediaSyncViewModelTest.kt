@@ -149,4 +149,70 @@ class MediaSyncViewModelTest {
         assertThat(state.successMessage).isEqualTo("Server added successfully")
         assertThat(state.errorMessage).isNull()
     }
+
+    @Test
+    fun testAddServerSuccessClosesDialogAndSetsSuccessMessage() = runTest {
+        val server = com.universalmedialibrary.data.local.entity.PlexServer(
+            serverId = 1L,
+            name = "Home Plex",
+            host = "192.168.1.50",
+            port = 32400,
+            token = "token-123",
+            machineIdentifier = "machine-1"
+        )
+        coEvery { plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "token-123") } returns Result.success(server)
+
+        val viewModel = MediaSyncViewModel(plexSyncService)
+        viewModel.showAddServerDialog()
+        assertThat(viewModel.uiState.value.showAddServerDialog).isTrue()
+
+        viewModel.addServer("Home Plex", "192.168.1.50", 32400, "token-123")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.isLoading).isFalse()
+        assertThat(state.showAddServerDialog).isFalse()
+        assertThat(state.successMessage).isEqualTo("Server added successfully")
+        assertThat(state.errorMessage).isNull()
+    }
+
+    @Test
+    fun testAddServerOfflineFailureSetsInformativeError() = runTest {
+        coEvery { plexSyncService.addServer(any(), any(), any(), any()) } returns Result.failure(
+            java.net.UnknownHostException("Unable to resolve host: offline")
+        )
+
+        val viewModel = MediaSyncViewModel(plexSyncService)
+        viewModel.addServer("Home Plex", "plex.local", 32400, "token-123")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.isLoading).isFalse()
+        assertThat(state.errorMessage).contains("Failed to add server")
+        assertThat(state.errorType).isEqualTo(SyncErrorType.NETWORK_OFFLINE)
+    }
+
+    @Test
+    fun testSyncServerOfflineFailureSetsErrorMessage() = runTest {
+        val server = com.universalmedialibrary.data.local.entity.PlexServer(
+            serverId = 2L,
+            name = "Media Box",
+            host = "10.0.0.12",
+            port = 32400,
+            token = "tok",
+            machineIdentifier = "m-2"
+        )
+        coEvery { plexSyncService.syncServer(server) } returns Result.failure(
+            java.io.IOException("Connection timeout")
+        )
+
+        val viewModel = MediaSyncViewModel(plexSyncService)
+        viewModel.syncServer(server)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.isLoading).isFalse()
+        assertThat(state.errorMessage).contains("Failed to sync Media Box")
+        assertThat(state.errorType).isEqualTo(SyncErrorType.NETWORK_OFFLINE)
+    }
 }

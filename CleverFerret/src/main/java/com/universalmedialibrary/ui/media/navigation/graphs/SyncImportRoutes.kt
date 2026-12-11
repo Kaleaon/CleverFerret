@@ -11,6 +11,7 @@ import androidx.navigation.compose.composable
 import com.universalmedialibrary.ui.filepicker.EnhancedFileBrowser
 import com.universalmedialibrary.ui.folderimport.FolderImportScreen
 import com.universalmedialibrary.ui.media.MediaSyncScreen
+import com.universalmedialibrary.ui.media.MediaSyncViewModel
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.media.screens.ImportExportScreen
 import com.universalmedialibrary.ui.media.viewmodels.ImportExportViewModel
@@ -24,7 +25,12 @@ fun NavGraphBuilder.syncImportRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(MediaRoutes.SYNC) {
-        MediaSyncScreen()
+        val viewModel: MediaSyncViewModel = hiltViewModel()
+
+        MediaSyncScreen(
+            onBackClick = { navController.popBackStack() },
+            viewModel = viewModel
+        )
     }
     
     composable(MediaRoutes.IMPORT_EXPORT) {
