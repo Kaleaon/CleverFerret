@@ -23,5 +23,7 @@ data class RawMetadata(
     val totalTracks: Int? = null,
     val confidenceScore: Float = 0.8f,
     val source: String = "RAW_EXTRACTION",
-    val rawAttributes: Map<String, String> = emptyMap()
+    val rawAttributes: Map<String, String> = emptyMap(),
+    val tags: List<String> = emptyList(),
+    val genres: List<String> = emptyList()
 )
