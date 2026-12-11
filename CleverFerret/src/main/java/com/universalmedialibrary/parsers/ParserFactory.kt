@@ -152,7 +152,9 @@ object ParserFactory {
             }
             val tags = buildList {
                 addAll(metadata.keywords)
+                metadata.subject?.let { add(it) }
                 metadata.customProperties["tags"]?.let { add(it) }
+                metadata.customProperties["keywords"]?.let { add(it) }
             }.map { it.trim() }.filter { it.isNotEmpty() }
             val genres = buildList {
                 metadata.customProperties["genre"]?.let { add(it) }

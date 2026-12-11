@@ -20,6 +20,7 @@ data class CatalogingPipelineContext(
     val bookMetadata: MetadataBook? = null,
     val musicTrackMetadata: MetadataMusicTrack? = null,
     val movieMetadata: MetadataMovie? = null,
+    val normalizedTags: List<String> = emptyList(),
     val pluginEnrichments: Map<String, String> = emptyMap(),
     val confidenceScore: Float = 1.0f,
     val status: PipelineStatus = PipelineStatus.PENDING,
