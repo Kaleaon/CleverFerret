@@ -265,6 +265,7 @@ class JellyfinSyncService @Inject constructor(
 
                 val items = responseBody["Items"] as? List<Map<String, Any>> ?: emptyList()
                 var syncedCount = 0
+                var cacheCapacityExhausted = false
 
                 for (chunk in items.chunked(chunkSize.coerceAtLeast(1))) {
                     val candidatePaths = chunk.mapNotNull { item ->
@@ -284,6 +285,7 @@ class JellyfinSyncService @Inject constructor(
 
                             val name = item["Name"] as? String ?: "Unknown"
                             val type = item["Type"] as? String
+                            val estimatedSize = extractJellyfinItemSize(item)
 
                             // Create MediaItem stub
                             val mediaItem = MediaItem(
@@ -291,7 +293,7 @@ class JellyfinSyncService @Inject constructor(
                                 filePath = path,
                                 fileName = name,
                                 fileExtension = "",
-                                fileSize = 0, // Unknown for remote
+                                fileSize = estimatedSize,
                                 mediaType = getMediaTypeFromJellyfinType(type)
                             )
 
@@ -307,12 +309,24 @@ class JellyfinSyncService @Inject constructor(
 
                             metadataDao.insertMetadataCommon(metadata)
                             val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
-                            downloadScheduler?.scheduleDownload(
-                                itemId = localItemId,
-                                remoteUri = path,
-                                downloadUrl = streamDownloadUrl,
-                                fileName = name
-                            )
+                            if (!cacheCapacityExhausted && downloadScheduler != null) {
+                                val scheduled = downloadScheduler.scheduleDownload(
+                                    com.universalmedialibrary.services.cache.MediaDownloadRequest(
+                                        itemId = localItemId,
+                                        remoteUri = path,
+                                        downloadUrl = streamDownloadUrl,
+                                        fileName = name,
+                                        estimatedBytes = estimatedSize
+                                    )
+                                )
+                                if (!scheduled) {
+                                    cacheCapacityExhausted = true
+                                    Log.w(
+                                        TAG,
+                                        "Cache capacity exhausted during Jellyfin sync; deferring remaining downloads"
+                                    )
+                                }
+                            }
                             syncedCount++
                         }
                     }
@@ -335,6 +349,16 @@ class JellyfinSyncService @Inject constructor(
             _syncState.value = _syncState.value.copy(isSyncing = false, error = e.message)
             Result.failure(e)
         }
+    }
+
+    private fun extractJellyfinItemSize(item: Map<String, Any>): Long {
+        val directSize = (item["Size"] as? Number)?.toLong()
+        if (directSize != null && directSize > 0L) {
+            return directSize
+        }
+        val mediaSources = item["MediaSources"] as? List<*>
+        val firstSource = mediaSources?.firstOrNull() as? Map<*, *>
+        return (firstSource?.get("Size") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
     }
 
     private fun getMimeTypeFromJellyfinType(type: String?): String {

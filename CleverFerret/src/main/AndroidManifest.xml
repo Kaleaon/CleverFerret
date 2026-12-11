@@ -168,6 +168,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <service
+            android:name=".services.tts.TextToSpeechForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
             android:name=".services.media.MediaNotificationService"
             android:enabled="true"
             android:exported="true"

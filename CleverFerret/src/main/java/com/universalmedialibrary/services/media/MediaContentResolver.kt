@@ -2,10 +2,12 @@ package com.universalmedialibrary.services.media
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.universalmedialibrary.data.local.dao.EmbyServerDao
 import com.universalmedialibrary.data.local.dao.JellyfinServerDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
+import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.cache.CacheManager
 import com.universalmedialibrary.services.cache.MediaCacheManager
@@ -47,6 +49,15 @@ class MediaContentResolverImpl @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val mediaCacheManager: MediaCacheManager
 ) : MediaContentResolver {
+
+    companion object {
+        private const val TAG = "MediaContentResolver"
+        private const val CONNECT_TIMEOUT_MS = 15000
+        private const val READ_TIMEOUT_MS = 30000
+        private const val HTTP_OK_START = 200
+        private const val HTTP_OK_END = 299
+        private const val STREAM_BUFFER_SIZE = 8192
+    }
 
     override fun isVirtualUri(path: String): Boolean {
         return path.startsWith("jellyfin://") ||
@@ -145,6 +156,7 @@ class MediaContentResolverImpl @Inject constructor(
             val (streamUrl, headers) = buildStreamUrlAndHeadersForVirtualUri(path)
                 ?: return ResolvedContent.Error("Unable to resolve server configuration or credentials for virtual URI '$path'")
 
+            mediaCacheManager.ensureCapacityForDownload(0L)
             return ResolvedContent.StreamUrl(streamUrl, headers = headers, mimeType = mediaItem?.mimeType)
         }
 
@@ -173,6 +185,7 @@ class MediaContentResolverImpl @Inject constructor(
                 )
             }
 
+            mediaCacheManager.ensureCapacityForDownload(0L)
             return ResolvedContent.StreamUrl(path, mimeType = mediaItem?.mimeType)
         }
 
@@ -244,31 +257,149 @@ class MediaContentResolverImpl @Inject constructor(
     }
 
     override suspend fun downloadToTempFile(mediaItem: MediaItem, streamUrl: String): File? = withContext(Dispatchers.IO) {
-        try {
-            val cacheDir = cacheManager.getCacheDirectory()
-            val tempDir = File(cacheDir, "temp_stream").apply { if (!exists()) mkdirs() }
-            val ext = if (mediaItem.fileExtension.isNotBlank()) mediaItem.fileExtension else "tmp"
-            val tempFile = File(tempDir, "stream_${mediaItem.itemId}_${System.currentTimeMillis()}.$ext")
+        mediaCacheManager.getCachedFile(mediaItem.itemId)?.let { cachedFile ->
+            return@withContext cachedFile
+        }
 
-            val url = URL(streamUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
-            connection.requestMethod = "GET"
-            connection.connect()
+        val cacheItem = mediaCacheManager.registerDownloadRequest(
+            itemId = mediaItem.itemId,
+            remoteUri = mediaItem.filePath,
+            downloadUrl = streamUrl,
+            fileName = mediaItem.fileName.ifBlank { "stream_${mediaItem.itemId}" },
+            fileExtension = mediaItem.fileExtension.ifBlank { "tmp" }
+        )
 
-            if (connection.responseCode in 200..299) {
-                connection.inputStream.use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                tempFile
-            } else {
-                null
+        if (!mediaCacheManager.ensureCapacityForDownload(mediaItem.fileSize)) {
+            mediaCacheManager.updateDownloadState(
+                mediaItem.itemId,
+                DownloadState.FAILED,
+                "Insufficient cache capacity for temporary stream download"
+            )
+            return@withContext null
+        }
+
+        val targetFile = File(cacheItem.localPath)
+        targetFile.parentFile?.mkdirs()
+        val tempFile = File("${targetFile.absolutePath}.tmp")
+        mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.DOWNLOADING)
+
+        downloadStreamToManagedFile(mediaItem, streamUrl, targetFile, tempFile)
+    }
+
+    private suspend fun downloadStreamToManagedFile(
+        mediaItem: MediaItem,
+        streamUrl: String,
+        targetFile: File,
+        tempFile: File
+    ): File? {
+        return try {
+            val connection = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "GET"
+                connect()
             }
+
+            val validationError = validateStreamConnectionAndCapacity(connection)
+            if (validationError != null) {
+                mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.FAILED, validationError)
+                return null
+            }
+
+            val copied = copyStreamRespectingStorage(connection, tempFile, connection.contentLengthLong)
+            if (!copied) {
+                tempFile.delete()
+                mediaCacheManager.updateDownloadState(
+                    mediaItem.itemId,
+                    DownloadState.FAILED,
+                    "Stream caching aborted: disk space dropped below 500 MB safety limit"
+                )
+                return null
+            }
+
+            finalizeCachedStreamFile(mediaItem.itemId, tempFile, targetFile)
         } catch (e: Exception) {
+            Log.e(TAG, "Error downloading stream to managed cache for item ${mediaItem.itemId}", e)
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
+            mediaCacheManager.updateDownloadState(
+                mediaItem.itemId,
+                DownloadState.FAILED,
+                e.message ?: "Stream caching failed"
+            )
             null
         }
+    }
+
+    private suspend fun validateStreamConnectionAndCapacity(connection: HttpURLConnection): String? {
+        if (connection.responseCode !in HTTP_OK_START..HTTP_OK_END) {
+            return "HTTP error during stream caching: ${connection.responseCode}"
+        }
+        val contentLength = connection.contentLengthLong
+        return if (contentLength > 0L && !mediaCacheManager.ensureCapacityForDownload(contentLength)) {
+            "Insufficient cache capacity for stream ($contentLength bytes)"
+        } else {
+            null
+        }
+    }
+
+    private suspend fun copyStreamRespectingStorage(
+        connection: HttpURLConnection,
+        tempFile: File,
+        contentLength: Long
+    ): Boolean {
+        return connection.inputStream.use { input ->
+            FileOutputStream(tempFile).use { output ->
+                copyBytesRespectingStorage(input, output, contentLength)
+            }
+        }
+    }
+
+    private suspend fun copyBytesRespectingStorage(
+        input: java.io.InputStream,
+        output: FileOutputStream,
+        contentLength: Long
+    ): Boolean {
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        var bytesRead: Int
+        var totalRead = 0L
+
+        while (input.read(buffer).also { bytesRead = it } != -1) {
+            output.write(buffer, 0, bytesRead)
+            totalRead += bytesRead
+            if (!hasCapacityDuringStream(contentLength, totalRead)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private suspend fun hasCapacityDuringStream(contentLength: Long, totalRead: Long): Boolean {
+        if (mediaCacheManager.isStorageSpaceAvailable()) {
+            return true
+        }
+        val remaining = if (contentLength > totalRead) contentLength - totalRead else 0L
+        return mediaCacheManager.ensureCapacityForDownload(remaining)
+    }
+
+    private suspend fun finalizeCachedStreamFile(
+        itemId: Long,
+        tempFile: File,
+        targetFile: File
+    ): File {
+        if (targetFile.exists()) {
+            targetFile.delete()
+        }
+        tempFile.renameTo(targetFile)
+        val finalSize = targetFile.length()
+        mediaCacheManager.updateDownloadProgress(
+            itemId = itemId,
+            downloadedBytes = finalSize,
+            fileSize = finalSize,
+            state = DownloadState.CACHED
+        )
+        mediaCacheManager.enforceStorageLimits()
+        return targetFile
     }
 }

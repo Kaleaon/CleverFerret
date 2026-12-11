@@ -1,6 +1,7 @@
 package com.universalmedialibrary.services.cache
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -14,6 +15,20 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Request parameters for scheduling a managed background media download.
+ */
+data class MediaDownloadRequest(
+    val itemId: Long,
+    val remoteUri: String,
+    val downloadUrl: String,
+    val fileName: String = "media",
+    val fileExtension: String = "",
+    val priority: String = DownloadPriority.NORMAL,
+    val requiresWifi: Boolean = true,
+    val estimatedBytes: Long = 0L
+)
+
+/**
  * Schedules background media download jobs with network (unmetered Wi-Fi) and battery constraints.
  */
 @Singleton
@@ -21,8 +36,13 @@ class MediaDownloadScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mediaCacheManager: MediaCacheManager
 ) {
+    companion object {
+        private const val TAG = "MediaDownloadScheduler"
+    }
+
     /**
-     * Enqueues a background media download task with WorkManager.
+     * Enqueues a background media download task with WorkManager after verifying cache capacity.
+     * Returns true if scheduled, or false if deferred due to insufficient cache quota / disk space.
      */
     suspend fun scheduleDownload(
         itemId: Long,
@@ -32,20 +52,45 @@ class MediaDownloadScheduler @Inject constructor(
         fileExtension: String = "",
         priority: String = DownloadPriority.NORMAL,
         requiresWifi: Boolean = true
-    ) {
-        val cacheItem = mediaCacheManager.registerDownloadRequest(
+    ): Boolean = scheduleDownload(
+        MediaDownloadRequest(
             itemId = itemId,
             remoteUri = remoteUri,
             downloadUrl = downloadUrl,
             fileName = fileName,
             fileExtension = fileExtension,
-            priority = priority
+            priority = priority,
+            requiresWifi = requiresWifi
+        )
+    )
+
+    /**
+     * Enqueues a background media download task with WorkManager after verifying cache capacity.
+     * Returns true if scheduled, or false if deferred due to insufficient cache quota / disk space.
+     */
+    suspend fun scheduleDownload(request: MediaDownloadRequest): Boolean {
+        if (!mediaCacheManager.ensureCapacityForDownload(request.estimatedBytes)) {
+            Log.w(
+                TAG,
+                "Deferring download for item ${request.itemId} (${request.fileName}): " +
+                    "insufficient cache capacity after eviction"
+            )
+            return false
+        }
+
+        val cacheItem = mediaCacheManager.registerDownloadRequest(
+            itemId = request.itemId,
+            remoteUri = request.remoteUri,
+            downloadUrl = request.downloadUrl,
+            fileName = request.fileName,
+            fileExtension = request.fileExtension,
+            priority = request.priority
         )
 
         val constraintsBuilder = Constraints.Builder()
             .setRequiresStorageNotLow(true)
 
-        if (requiresWifi) {
+        if (request.requiresWifi) {
             constraintsBuilder.setRequiredNetworkType(NetworkType.UNMETERED)
         } else {
             constraintsBuilder.setRequiredNetworkType(NetworkType.CONNECTED)
@@ -56,9 +101,10 @@ class MediaDownloadScheduler @Inject constructor(
             .putString(MediaDownloadWorker.KEY_REMOTE_URI, cacheItem.remoteUri)
             .putString(MediaDownloadWorker.KEY_DOWNLOAD_URL, cacheItem.downloadUrl)
             .putString(MediaDownloadWorker.KEY_LOCAL_PATH, cacheItem.localPath)
+            .putLong(MediaDownloadWorker.KEY_ESTIMATED_BYTES, request.estimatedBytes)
             .build()
 
-        val workName = "media_download_${itemId}"
+        val workName = "media_download_${request.itemId}"
         val workRequest = OneTimeWorkRequestBuilder<MediaDownloadWorker>()
             .setConstraints(constraintsBuilder.build())
             .setInputData(inputData)
@@ -69,6 +115,7 @@ class MediaDownloadScheduler @Inject constructor(
             ExistingWorkPolicy.REPLACE,
             workRequest
         )
+        return true
     }
 
     /**

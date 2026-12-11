@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.universalmedialibrary.services.manga.updates.MangaUpdateWorker
+import com.universalmedialibrary.services.sync.RemoteSyncWorker
 import com.universalmedialibrary.services.sync.SyncWorker
 import com.universalmedialibrary.workers.AutoScanWorker
 import com.universalmedialibrary.workers.CalibreSyncWorker
@@ -24,12 +25,28 @@ object WorkScheduler {
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
     const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
+    private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
+    private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
+    private const val MIN_PERIODIC_INTERVAL_MINUTES = 15L
+    private const val DEFAULT_CALIBRE_SYNC_INTERVAL_MINUTES = 60L
+
+    const val MIN_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.MIN_SYNC_INTERVAL_MINUTES
+    const val DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.DEFAULT_SYNC_INTERVAL_MINUTES
+
+    val remoteServerSyncContract = JobContract(
+        type = JobContractType.REMOTE_SERVER_SYNC,
+        uniqueName = REMOTE_SYNC_PERIODIC_WORK_NAME,
+        trigger = JobTrigger.PERIODIC,
+        tags = setOf(
+            RemoteSyncWorker.TAG_REMOTE_SYNC,
+            RemoteSyncWorker.TAG_PERIODIC_REMOTE_SYNC
+        )
+    )
 
     val calibreLibrarySyncContract = JobContract(
         type = JobContractType.CALIBRE_LIBRARY_SYNC,
         uniqueName = CALIBRE_SYNC_WORK_NAME,
         trigger = JobTrigger.PERIODIC,
-        intervalHours = CalibreSyncWorker.DEFAULT_INTERVAL_HOURS,
         tags = setOf(CalibreSyncWorker.TAG_CALIBRE_SYNC)
     )
 
@@ -288,42 +305,88 @@ object WorkScheduler {
         )
     }
 
-    fun scheduleRemoteSyncWorker(context: Context) {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        val request = OneTimeWorkRequestBuilder<com.universalmedialibrary.services.sync.RemoteSyncWorker>()
-            .setConstraints(constraints)
-            .addTag("remote_sync_worker")
-            .build()
+    fun scheduleRemoteSyncWorker(context: Context, wifiOnly: Boolean = false) {
+        val request = RemoteSyncWorker.buildOneTimeWorkRequest(wifiOnly = wifiOnly)
 
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "remote_sync_worker",
+            REMOTE_SYNC_ONE_OFF_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             request
+        )
+
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "One-off remote server sync scheduled"
+            )
+        )
+    }
+
+    fun schedulePeriodicRemoteSync(
+        context: Context,
+        intervalMinutes: Long = DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES,
+        wifiOnly: Boolean = false,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
+    ) {
+        val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES)
+        val request = RemoteSyncWorker.buildPeriodicWorkRequest(
+            intervalMinutes = effectiveIntervalMinutes,
+            wifiOnly = wifiOnly
+        )
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            remoteServerSyncContract.uniqueName,
+            policy,
+            request
+        )
+
+        val networkLabel = if (wifiOnly) "Wi-Fi only" else "any network"
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "Periodic remote server sync scheduled every $effectiveIntervalMinutes min ($networkLabel)"
+            )
+        )
+    }
+
+    fun cancelPeriodicRemoteSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(remoteServerSyncContract.uniqueName)
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.CANCELLED,
+                jobId = remoteServerSyncContract.uniqueName,
+                message = "Periodic remote server sync cancelled"
+            )
         )
     }
 
     fun schedulePeriodicCalibreSync(
         context: Context,
-        intervalHours: Long = CalibreSyncWorker.DEFAULT_INTERVAL_HOURS,
+        intervalMinutes: Long = DEFAULT_CALIBRE_SYNC_INTERVAL_MINUTES,
+        wifiOnly: Boolean = false,
         requiresBatteryNotLow: Boolean = true
     ) {
+        val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(MIN_PERIODIC_INTERVAL_MINUTES)
         val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(requiresBatteryNotLow)
             .build()
 
         val request = PeriodicWorkRequestBuilder<CalibreSyncWorker>(
-            intervalHours.coerceAtLeast(1L),
-            TimeUnit.HOURS
+            effectiveIntervalMinutes,
+            TimeUnit.MINUTES
         )
             .setConstraints(constraints)
             .addTag(CalibreSyncWorker.TAG_CALIBRE_SYNC)
             .build()
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            CALIBRE_SYNC_WORK_NAME,
+            calibreLibrarySyncContract.uniqueName,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
@@ -339,12 +402,12 @@ object WorkScheduler {
     }
 
     fun cancelPeriodicCalibreSync(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(CALIBRE_SYNC_WORK_NAME)
+        WorkManager.getInstance(context).cancelUniqueWork(calibreLibrarySyncContract.uniqueName)
         JobStatusBus.publish(
             JobStatusEvent(
                 contractType = JobContractType.CALIBRE_LIBRARY_SYNC,
                 state = JobExecutionState.CANCELLED,
-                jobId = CALIBRE_SYNC_WORK_NAME,
+                jobId = calibreLibrarySyncContract.uniqueName,
                 message = "Periodic Calibre library sync cancelled"
             )
         )

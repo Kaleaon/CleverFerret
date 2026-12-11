@@ -266,6 +266,7 @@ class EmbySyncService @Inject constructor(
 
                 val items = responseBody["Items"] as? List<Map<String, Any>> ?: emptyList()
                 var syncedCount = 0
+                var cacheCapacityExhausted = false
 
                 for (chunk in items.chunked(chunkSize.coerceAtLeast(1))) {
                     val candidatePaths = chunk.mapNotNull { item ->
@@ -327,13 +328,25 @@ class EmbySyncService @Inject constructor(
 
                             metadataDao.insertMetadataCommon(metadata)
                             val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
-                            downloadScheduler?.scheduleDownload(
-                                itemId = localItemId,
-                                remoteUri = path,
-                                downloadUrl = streamDownloadUrl,
-                                fileName = fileName,
-                                fileExtension = fileExtension
-                            )
+                            if (!cacheCapacityExhausted && downloadScheduler != null) {
+                                val scheduled = downloadScheduler.scheduleDownload(
+                                    com.universalmedialibrary.services.cache.MediaDownloadRequest(
+                                        itemId = localItemId,
+                                        remoteUri = path,
+                                        downloadUrl = streamDownloadUrl,
+                                        fileName = fileName,
+                                        fileExtension = fileExtension,
+                                        estimatedBytes = size
+                                    )
+                                )
+                                if (!scheduled) {
+                                    cacheCapacityExhausted = true
+                                    Log.w(
+                                        TAG,
+                                        "Cache capacity exhausted during Emby sync; deferring remaining downloads"
+                                    )
+                                }
+                            }
                             syncedCount++
                         }
                     }

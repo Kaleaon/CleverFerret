@@ -248,6 +248,7 @@ class CalibreTwoWayBridgeAndStagingTest {
                 mediaItemDao = appDatabase.mediaItemDao(),
                 metadataDao = appDatabase.metadataDao(),
                 calibreReader = calibreReader,
+                unifiedTagDao = appDatabase.unifiedTagDao(),
                 catalogingPipelineEngine = mockPipelineEngine,
                 metadataStagingRepository = stagingRepository,
                 tagIndexingListener = tagListener
@@ -420,7 +421,7 @@ class CalibreTwoWayBridgeAndStagingTest {
         }
         val workManager = WorkManager.getInstance(context)
 
-        WorkScheduler.schedulePeriodicCalibreSync(context, intervalHours = 6L, requiresBatteryNotLow = true)
+        WorkScheduler.schedulePeriodicCalibreSync(context, intervalMinutes = 360L, requiresBatteryNotLow = true)
 
         assertThat(WorkScheduler.calibreLibrarySyncContract.type).isEqualTo(JobContractType.CALIBRE_LIBRARY_SYNC)
         val workInfos = workManager.getWorkInfosForUniqueWork(WorkScheduler.CALIBRE_SYNC_WORK_NAME).get()

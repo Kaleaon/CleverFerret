@@ -108,6 +108,11 @@ class MetadataExtractionService @Inject constructor(
             val meta = AudioMetadataUtils.extractAudioMetadata(file)
             val title = meta.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
             val creators = listOfNotNull(meta.artist, meta.albumArtist).distinct()
+            val genres = meta.genre
+                ?.split(',', ';', '|')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
 
             com.universalmedialibrary.services.pipeline.RawMetadata(
                 title = title,
@@ -118,7 +123,8 @@ class MetadataExtractionService @Inject constructor(
                 trackNumber = meta.trackNumber,
                 format = file.extension.uppercase(),
                 confidenceScore = if (meta.artist != null && meta.album != null) 0.90f else 0.75f,
-                source = "FFMPEG_TAG_EXTRACTION"
+                source = "FFMPEG_TAG_EXTRACTION",
+                genres = genres
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(
@@ -139,6 +145,11 @@ class MetadataExtractionService @Inject constructor(
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
             val resolution = if (width != null && height != null) "${width}x${height}" else null
+            val genres = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                ?.split(',', ';', '|')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
 
             com.universalmedialibrary.services.pipeline.RawMetadata(
                 title = title,
@@ -146,7 +157,8 @@ class MetadataExtractionService @Inject constructor(
                 resolution = resolution,
                 format = file.extension.uppercase(),
                 confidenceScore = 0.80f,
-                source = "VIDEO_HEADER_EXTRACTION"
+                source = "VIDEO_HEADER_EXTRACTION",
+                genres = genres
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(

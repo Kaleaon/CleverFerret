@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -250,48 +249,5 @@ fun BottomControlsBar(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun EnhancedVideoControls(
-    playerState: com.universalmedialibrary.ui.player.UniversalPlayerState,
-    onPlayPause: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onSpeedChange: (Float) -> Unit,
-    onSubtitleToggle: () -> Unit,
-    onAudioTrackChange: (Int) -> Unit,
-    onFullscreenToggle: () -> Unit,
-    onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))
-                ),
-                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-            )
-            .padding(12.dp)
-    ) {
-        BottomControlsBar(
-            isPlaying = playerState.isPlaying,
-            currentPosition = playerState.currentPosition,
-            duration = playerState.duration,
-            playbackSpeed = playerState.playbackSpeed,
-            volume = playerState.volume,
-            onPlayPause = onPlayPause,
-            onSeek = onSeek,
-            onRewind = { onSeek((playerState.currentPosition - 10_000).coerceAtLeast(0)) },
-            onForward = { onSeek((playerState.currentPosition + 10_000).coerceAtMost(playerState.duration)) },
-            onVolumeChange = onVolumeChange,
-            onFullscreen = onFullscreenToggle,
-            onSpeedChange = onSpeedChange,
-            onSubtitles = onSubtitleToggle,
-            onAudioTracks = { onAudioTrackChange(0) }
-        )
     }
 }

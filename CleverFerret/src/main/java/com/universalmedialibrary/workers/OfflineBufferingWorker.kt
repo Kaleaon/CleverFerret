@@ -2,15 +2,19 @@ package com.universalmedialibrary.workers
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.universalmedialibrary.data.local.AppDatabase
+import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.entity.DownloadState
+import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.jobs.JobContractType
 import com.universalmedialibrary.jobs.JobExecutionState
 import com.universalmedialibrary.jobs.JobStatusBus
 import com.universalmedialibrary.jobs.JobStatusEvent
-import com.universalmedialibrary.data.repository.SettingsRepository
-import com.universalmedialibrary.services.cache.CacheManager
+import com.universalmedialibrary.services.cache.MediaCacheManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,8 +32,16 @@ class OfflineBufferingWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
+        private const val TAG = "OfflineBufferingWorker"
         const val KEY_ITEM_ID = "ITEM_ID"
         const val TAG_OFFLINE_BUFFERING = "offline_buffering"
+        private const val CONNECT_TIMEOUT_MS = 15000
+        private const val READ_TIMEOUT_MS = 30000
+        private const val STREAM_BUFFER_SIZE = 8192
+        private const val HTTP_OK_START = 200
+        private const val HTTP_OK_END = 299
+        private const val INSUFFICIENT_CAPACITY_ERROR =
+            "Offline buffering cancelled: Insufficient cache quota or storage below 500 MB safety limit after eviction"
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -41,143 +53,265 @@ class OfflineBufferingWorker(
         val db = AppDatabase.getDatabase(applicationContext)
         val mediaItemDao = db.mediaItemDao()
         val mediaItem = mediaItemDao.getMediaItemById(itemId) ?: return@withContext Result.failure()
-
-        // Check if already cached
-        mediaItem.localCachePath?.let { cachePath ->
-            val existing = File(cachePath)
-            if (existing.exists() && existing.length() > 0) {
-                mediaItemDao.updateDownloadInfo(
-                    itemId = itemId,
-                    cachePath = existing.absolutePath,
-                    status = "COMPLETED",
-                    progress = 1.0f
-                )
-                JobStatusBus.publish(
-                    JobStatusEvent(
-                        contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                        state = JobExecutionState.SUCCEEDED,
-                        jobId = id.toString(),
-                        message = "Media item already buffered: ${mediaItem.fileName}"
-                    )
-                )
-                return@withContext Result.success()
-            }
-        }
-
-        JobStatusBus.publish(
-            JobStatusEvent(
-                contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                state = JobExecutionState.RUNNING,
-                jobId = id.toString(),
-                message = "Buffering ${mediaItem.fileName}..."
-            )
-        )
-
-        mediaItemDao.updateDownloadStatus(itemId, "DOWNLOADING", 0.0f)
-
-        // Resolve stream URL
-        val streamUrl = buildStreamUrl(db, mediaItem.filePath)
-        if (streamUrl == null) {
-            mediaItemDao.updateDownloadStatus(itemId, "FAILED", 0.0f)
-            JobStatusBus.publish(
-                JobStatusEvent(
-                    contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                    state = JobExecutionState.FAILED,
-                    jobId = id.toString(),
-                    message = "Failed to resolve stream URL for ${mediaItem.fileName}"
-                )
-            )
-            return@withContext Result.failure()
-        }
-
-        // Prepare target cache file
         val settingsRepository = SettingsRepository(applicationContext)
-        val cacheManager = CacheManager(applicationContext, settingsRepository)
-        val cacheDir = cacheManager.getCacheDirectory()
-        val bufferDir = File(cacheDir, "buffered").apply { if (!exists()) mkdirs() }
-        val uriHash = mediaItem.filePath.hashCode().toString()
-        val ext = if (mediaItem.fileExtension.isNotBlank()) mediaItem.fileExtension else "tmp"
-        val targetFile = File(bufferDir, "buffer_${uriHash}_${mediaItem.itemId}.$ext")
+        val mediaCacheManager = MediaCacheManager(applicationContext, db.mediaCacheDao(), settingsRepository)
 
-        try {
-            val url = URL(streamUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
-            connection.requestMethod = "GET"
-            connection.connect()
+        executeBuffering(
+            mediaItem = mediaItem,
+            mediaItemDao = mediaItemDao,
+            mediaCacheManager = mediaCacheManager,
+            streamUrlProvider = { buildStreamUrl(db, mediaItem.filePath) }
+        )
+    }
 
-            if (connection.responseCode !in 200..299) {
-                mediaItemDao.updateDownloadStatus(itemId, "FAILED", 0.0f)
-                return@withContext Result.failure()
-            }
+    private data class BufferingContext(
+        val mediaItem: MediaItem,
+        val mediaItemDao: MediaItemDao,
+        val mediaCacheManager: MediaCacheManager
+    )
 
-            val totalBytes = connection.contentLengthLong
-            connection.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    var totalRead = 0L
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        if (isStopped) {
-                            targetFile.delete()
-                            mediaItemDao.updateDownloadStatus(itemId, "CANCELLED", 0.0f)
-                            return@withContext Result.failure()
-                        }
-                        output.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-
-                        if (totalBytes > 0) {
-                            val progress = (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            mediaItemDao.updateDownloadStatus(itemId, "DOWNLOADING", progress)
-                            JobStatusBus.publish(
-                                JobStatusEvent(
-                                    contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                                    state = JobExecutionState.PROGRESS,
-                                    jobId = id.toString(),
-                                    progress = (progress * 100).toInt(),
-                                    total = 100,
-                                    message = "Buffering ${mediaItem.fileName} (${(progress * 100).toInt()}%)"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
+    internal suspend fun executeBuffering(
+        mediaItem: MediaItem,
+        mediaItemDao: MediaItemDao,
+        mediaCacheManager: MediaCacheManager,
+        streamUrlProvider: suspend () -> String?
+    ): Result {
+        val ctx = BufferingContext(mediaItem, mediaItemDao, mediaCacheManager)
+        val existingCachedFile = resolveExistingCachedFile(mediaItem, mediaCacheManager)
+        if (existingCachedFile != null) {
             mediaItemDao.updateDownloadInfo(
-                itemId = itemId,
-                cachePath = targetFile.absolutePath,
+                itemId = mediaItem.itemId,
+                cachePath = existingCachedFile.absolutePath,
                 status = "COMPLETED",
                 progress = 1.0f
             )
+            publishJobEvent(JobExecutionState.SUCCEEDED, "Media item already buffered: ${mediaItem.fileName}")
+            return Result.success()
+        }
 
-            JobStatusBus.publish(
-                JobStatusEvent(
-                    contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                    state = JobExecutionState.SUCCEEDED,
-                    jobId = id.toString(),
-                    message = "Successfully buffered ${mediaItem.fileName}"
-                )
-            )
+        publishJobEvent(JobExecutionState.RUNNING, "Buffering ${mediaItem.fileName}...")
+        mediaItemDao.updateDownloadStatus(mediaItem.itemId, "DOWNLOADING", 0.0f)
 
+        val streamUrl = streamUrlProvider()
+        return if (streamUrl == null) {
+            mediaItemDao.updateDownloadStatus(mediaItem.itemId, "FAILED", 0.0f)
+            publishJobEvent(JobExecutionState.FAILED, "Failed to resolve stream URL for ${mediaItem.fileName}")
+            Result.failure()
+        } else {
+            prepareAndDownload(ctx, streamUrl)
+        }
+    }
+
+    private suspend fun prepareAndDownload(ctx: BufferingContext, streamUrl: String): Result {
+        val mediaItem = ctx.mediaItem
+        val cacheItem = ctx.mediaCacheManager.registerDownloadRequest(
+            itemId = mediaItem.itemId,
+            remoteUri = mediaItem.filePath,
+            downloadUrl = streamUrl,
+            fileName = mediaItem.fileName.ifBlank { "buffer_${mediaItem.itemId}" },
+            fileExtension = mediaItem.fileExtension.ifBlank { "tmp" }
+        )
+
+        if (!ctx.mediaCacheManager.ensureCapacityForDownload(mediaItem.fileSize)) {
+            return failBuffering(ctx, INSUFFICIENT_CAPACITY_ERROR)
+        }
+
+        val targetFile = File(cacheItem.localPath)
+        targetFile.parentFile?.mkdirs()
+        return downloadToManagedCache(ctx, streamUrl, targetFile, File("${targetFile.absolutePath}.tmp"))
+    }
+
+    private suspend fun resolveExistingCachedFile(
+        mediaItem: MediaItem,
+        mediaCacheManager: MediaCacheManager
+    ): File? {
+        mediaCacheManager.getCachedFile(mediaItem.itemId)?.let { return it }
+        val legacyPath = mediaItem.localCachePath ?: return null
+        val existing = File(legacyPath)
+        return if (existing.exists() && existing.length() > 0) existing else null
+    }
+
+    private suspend fun downloadToManagedCache(
+        ctx: BufferingContext,
+        streamUrl: String,
+        targetFile: File,
+        tempFile: File
+    ): Result {
+        val mediaItem = ctx.mediaItem
+        ctx.mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.DOWNLOADING)
+
+        return try {
+            val connection = openStreamConnection(streamUrl)
+            val preWriteFailure = validateConnectionAndCapacity(ctx, connection)
+            if (preWriteFailure != null) {
+                return preWriteFailure
+            }
+
+            val streamFailure = streamToTempFile(ctx, connection, tempFile, connection.contentLengthLong)
+            if (streamFailure != null) {
+                return streamFailure
+            }
+
+            finalizeBufferedFile(ctx, tempFile, targetFile)
             Result.success()
         } catch (e: Exception) {
-            if (targetFile.exists()) {
-                targetFile.delete()
+            Log.e(TAG, "Buffering error for ${mediaItem.fileName}", e)
+            if (tempFile.exists()) {
+                tempFile.delete()
             }
-            mediaItemDao.updateDownloadStatus(itemId, "FAILED", 0.0f)
+            failBuffering(ctx, "Buffering error for ${mediaItem.fileName}: ${e.message}")
+        }
+    }
+
+    private fun openStreamConnection(streamUrl: String): HttpURLConnection {
+        return (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            requestMethod = "GET"
+            connect()
+        }
+    }
+
+    private suspend fun validateConnectionAndCapacity(
+        ctx: BufferingContext,
+        connection: HttpURLConnection
+    ): Result? {
+        if (connection.responseCode !in HTTP_OK_START..HTTP_OK_END) {
+            return failBuffering(ctx, "HTTP error during buffering: ${connection.responseCode}")
+        }
+        val totalBytes = connection.contentLengthLong
+        return if (totalBytes > 0L && !ctx.mediaCacheManager.ensureCapacityForDownload(totalBytes)) {
+            failBuffering(ctx, INSUFFICIENT_CAPACITY_ERROR)
+        } else {
+            null
+        }
+    }
+
+    private suspend fun finalizeBufferedFile(ctx: BufferingContext, tempFile: File, targetFile: File) {
+        if (targetFile.exists()) {
+            targetFile.delete()
+        }
+        tempFile.renameTo(targetFile)
+
+        val finalLength = targetFile.length()
+        val itemId = ctx.mediaItem.itemId
+        ctx.mediaCacheManager.updateDownloadProgress(
+            itemId = itemId,
+            downloadedBytes = finalLength,
+            fileSize = finalLength,
+            state = DownloadState.CACHED
+        )
+        ctx.mediaItemDao.updateDownloadInfo(
+            itemId = itemId,
+            cachePath = targetFile.absolutePath,
+            status = "COMPLETED",
+            progress = 1.0f
+        )
+        ctx.mediaCacheManager.enforceStorageLimits()
+        publishJobEvent(JobExecutionState.SUCCEEDED, "Successfully buffered ${ctx.mediaItem.fileName}")
+    }
+
+    private suspend fun streamToTempFile(
+        ctx: BufferingContext,
+        connection: HttpURLConnection,
+        tempFile: File,
+        totalBytes: Long
+    ): Result? {
+        return connection.inputStream.use { input ->
+            FileOutputStream(tempFile).use { output ->
+                copyStreamToOutput(ctx, input, output, tempFile, totalBytes)
+            }
+        }
+    }
+
+    private suspend fun copyStreamToOutput(
+        ctx: BufferingContext,
+        input: java.io.InputStream,
+        output: FileOutputStream,
+        tempFile: File,
+        totalBytes: Long
+    ): Result? {
+        val itemId = ctx.mediaItem.itemId
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        var bytesRead: Int
+        var totalRead = 0L
+
+        while (input.read(buffer).also { bytesRead = it } != -1) {
+            if (isStopped) {
+                tempFile.delete()
+                ctx.mediaCacheManager.updateDownloadState(itemId, DownloadState.CANCELLED)
+                ctx.mediaItemDao.updateDownloadStatus(itemId, "CANCELLED", 0.0f)
+                return Result.failure()
+            }
+            output.write(buffer, 0, bytesRead)
+            totalRead += bytesRead
+
+            if (!hasCapacityDuringStream(ctx.mediaCacheManager, totalBytes, totalRead)) {
+                tempFile.delete()
+                return failBuffering(ctx, INSUFFICIENT_CAPACITY_ERROR)
+            }
+
+            reportBufferingProgress(ctx, totalRead, totalBytes)
+        }
+        return null
+    }
+
+    private suspend fun hasCapacityDuringStream(
+        mediaCacheManager: MediaCacheManager,
+        totalBytes: Long,
+        totalRead: Long
+    ): Boolean {
+        if (mediaCacheManager.isStorageSpaceAvailable()) {
+            return true
+        }
+        val remainingBytes = if (totalBytes > totalRead) totalBytes - totalRead else 0L
+        return mediaCacheManager.ensureCapacityForDownload(remainingBytes)
+    }
+
+    private suspend fun reportBufferingProgress(
+        ctx: BufferingContext,
+        totalRead: Long,
+        totalBytes: Long
+    ) {
+        val itemId = ctx.mediaItem.itemId
+        ctx.mediaCacheManager.updateDownloadProgress(
+            itemId = itemId,
+            downloadedBytes = totalRead,
+            fileSize = if (totalBytes > 0L) totalBytes else totalRead,
+            state = DownloadState.DOWNLOADING
+        )
+        if (totalBytes > 0L) {
+            val progress = (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            ctx.mediaItemDao.updateDownloadStatus(itemId, "DOWNLOADING", progress)
             JobStatusBus.publish(
                 JobStatusEvent(
                     contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
-                    state = JobExecutionState.FAILED,
+                    state = JobExecutionState.PROGRESS,
                     jobId = id.toString(),
-                    message = "Buffering error for ${mediaItem.fileName}: ${e.message}"
+                    progress = (progress * 100).toInt(),
+                    total = 100,
+                    message = "Buffering ${ctx.mediaItem.fileName} (${(progress * 100).toInt()}%)"
                 )
             )
-            Result.failure()
         }
+    }
+
+    private suspend fun failBuffering(ctx: BufferingContext, message: String): Result {
+        ctx.mediaCacheManager.updateDownloadState(ctx.mediaItem.itemId, DownloadState.FAILED, message)
+        ctx.mediaItemDao.updateDownloadStatus(ctx.mediaItem.itemId, "FAILED", 0.0f)
+        publishJobEvent(JobExecutionState.FAILED, message)
+        return Result.failure()
+    }
+
+    private fun publishJobEvent(state: JobExecutionState, message: String) {
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.OFFLINE_MEDIA_BUFFERING,
+                state = state,
+                jobId = id.toString(),
+                message = message
+            )
+        )
     }
 
     private suspend fun buildStreamUrl(db: AppDatabase, filePath: String): String? {

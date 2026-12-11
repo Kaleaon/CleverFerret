@@ -1,9 +1,11 @@
 package com.universalmedialibrary.services
 
+import android.util.Log
 import androidx.room.withTransaction
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
+import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.*
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngine
@@ -17,7 +19,8 @@ import javax.inject.Singleton
 /**
  * Service for importing book libraries from Calibre metadata.db files.
  * Routes discovered book files through [CatalogingPipelineEngine], stages records in
- * [MetadataStagingRepository], and emits tag ingestion events to [TagIndexingIngestionListener].
+ * [MetadataStagingRepository], persists Calibre tags into [UnifiedTagDao], and emits
+ * tag ingestion events to [TagIndexingIngestionListener].
  */
 @Singleton
 @Suppress("LongParameterList")
@@ -27,9 +30,10 @@ class CalibreImportService {
     private val mediaItemDao: MediaItemDao
     private val metadataDao: MetadataDao
     private val calibreReader: CalibreDatabaseReader
+    private val unifiedTagDao: UnifiedTagDao
     private val catalogingPipelineEngine: CatalogingPipelineEngine?
     private val metadataStagingRepository: MetadataStagingRepository?
-    private val tagIndexingListener: TagIndexingIngestionListener?
+    private val tagIndexingListener: TagIndexingIngestionListener
 
     @Inject
     constructor(
@@ -37,6 +41,7 @@ class CalibreImportService {
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
         calibreReader: CalibreDatabaseReader,
+        unifiedTagDao: UnifiedTagDao,
         catalogingPipelineEngine: CatalogingPipelineEngine,
         metadataStagingRepository: MetadataStagingRepository,
         tagIndexingListener: TagIndexingIngestionListener
@@ -45,6 +50,7 @@ class CalibreImportService {
         this.mediaItemDao = mediaItemDao
         this.metadataDao = metadataDao
         this.calibreReader = calibreReader
+        this.unifiedTagDao = unifiedTagDao
         this.catalogingPipelineEngine = catalogingPipelineEngine
         this.metadataStagingRepository = metadataStagingRepository
         this.tagIndexingListener = tagIndexingListener
@@ -54,15 +60,18 @@ class CalibreImportService {
         database: AppDatabase,
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
-        calibreReader: CalibreDatabaseReader
+        calibreReader: CalibreDatabaseReader,
+        unifiedTagDao: UnifiedTagDao,
+        tagIndexingListener: TagIndexingIngestionListener
     ) {
         this.database = database
         this.mediaItemDao = mediaItemDao
         this.metadataDao = metadataDao
         this.calibreReader = calibreReader
+        this.unifiedTagDao = unifiedTagDao
         this.catalogingPipelineEngine = null
         this.metadataStagingRepository = null
-        this.tagIndexingListener = null
+        this.tagIndexingListener = tagIndexingListener
     }
 
     private data class ImportedBookRecord(
@@ -73,6 +82,9 @@ class CalibreImportService {
     )
 
     companion object {
+        private const val TAG = "CalibreImportService"
+        const val MAX_TAG_LENGTH = 64
+        private val CONTROL_CHARS_REGEX = Regex("\\p{Cntrl}+")
         const val ACTION_IMPORT_CALIBRE = "com.universalmedialibrary.action.IMPORT_CALIBRE"
         const val EXTRA_LIBRARY_ID = "library_id"
         const val EXTRA_CALIBRE_PATH = "calibre_path"
@@ -107,17 +119,23 @@ class CalibreImportService {
             val importedRecords = mutableListOf<ImportedBookRecord>()
 
             database.withTransaction {
+                val affectedTagIds = mutableSetOf<Long>()
                 for ((fullPath, rawBook) in chunk) {
                     if (existingPathsSet.contains(fullPath)) {
                         continue // Skip duplicate
                     }
-                    val record = persistInitialCalibreBook(fullPath, rawBook, libraryId)
+                    val record = persistInitialCalibreBook(fullPath, rawBook, libraryId, affectedTagIds)
                     importedRecords.add(record)
+                }
+
+                for (tagId in affectedTagIds) {
+                    unifiedTagDao.recalculateUsageCount(tagId)
                 }
             }
 
             for (record in importedRecords) {
                 routeThroughPipelineAndStaging(record, libraryId)
+                notifyTagIndexingListener(record.mediaItem)
             }
 
             importedCount += chunk.size
@@ -128,7 +146,8 @@ class CalibreImportService {
     private suspend fun persistInitialCalibreBook(
         fullPath: String,
         rawBook: RawCalibreBook,
-        libraryId: Long
+        libraryId: Long,
+        affectedTagIds: MutableSet<Long>
     ): ImportedBookRecord {
         val file = File(fullPath)
         val isFileAvailable = file.exists()
@@ -182,7 +201,7 @@ class CalibreImportService {
             isVerified = false
         )
         metadataDao.insertMetadataCommon(metadataCommon)
-        persistBookRelations(newId, rawBook)
+        persistBookRelations(newId, rawBook, affectedTagIds)
 
         return ImportedBookRecord(
             file = file,
@@ -192,7 +211,11 @@ class CalibreImportService {
         )
     }
 
-    private suspend fun persistBookRelations(itemId: Long, rawBook: RawCalibreBook) {
+    private suspend fun persistBookRelations(
+        itemId: Long,
+        rawBook: RawCalibreBook,
+        affectedTagIds: MutableSet<Long>
+    ) {
         val metadataBook = MetadataBook(
             itemId = itemId,
             subtitle = null,
@@ -217,11 +240,7 @@ class CalibreImportService {
             metadataDao.updateBookWithSeries(itemId, seriesId)
         }
 
-        for (tagName in rawBook.tags) {
-            val genreId = metadataDao.findGenreByName(tagName)
-                ?: metadataDao.insertGenre(Genre(name = tagName))
-            metadataDao.insertItemGenre(ItemGenre(itemId = itemId, genreId = genreId))
-        }
+        persistCalibreTags(itemId, rawBook.tags, affectedTagIds)
     }
 
     private suspend fun routeThroughPipelineAndStaging(
@@ -241,10 +260,7 @@ class CalibreImportService {
 
         val stagedCandidateId = pipelineResult?.context?.stagedCandidateId
         val confidence = pipelineResult?.context?.confidenceScore ?: DEFAULT_CALIBRE_CONFIDENCE
-        val tagsString = record.rawBook.tags
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase(Locale.ROOT) }
+        val tagsString = sanitizeCalibreTags(record.rawBook.tags)
             .joinToString(", ")
             .takeIf { it.isNotBlank() }
 
@@ -265,13 +281,27 @@ class CalibreImportService {
                 tags = tagsString
             )
         }
+    }
 
-        val listener = tagIndexingListener
-        if (listener != null) {
-            if (record.rawBook.tags.isNotEmpty()) {
-                listener.onExternalTagsIngested(record.mediaItem, record.rawBook.tags)
-            } else {
-                listener.onMediaItemIngested(record.mediaItem)
+    internal fun sanitizeCalibreTags(rawTags: List<String>): List<String> {
+        return rawTags
+            .map { it.replace(CONTROL_CHARS_REGEX, " ").trim() }
+            .filter { it.isNotEmpty() }
+            .map { if (it.length > MAX_TAG_LENGTH) it.take(MAX_TAG_LENGTH).trim() else it }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+    }
+
+    private suspend fun persistCalibreTags(
+        itemId: Long,
+        rawTags: List<String>,
+        affectedTagIds: MutableSet<Long>
+    ) {
+        for (tagName in sanitizeCalibreTags(rawTags)) {
+            val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
+            if (tagId > 0L) {
+                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+                affectedTagIds.add(tagId)
             }
         }
     }
@@ -288,6 +318,14 @@ class CalibreImportService {
             coverImagePath = calibreCommon.coverImagePath ?: pipelineCommon.coverImagePath,
             language = calibreCommon.language ?: pipelineCommon.language
         )
+    }
+
+    private fun notifyTagIndexingListener(mediaItem: MediaItem) {
+        runCatching {
+            tagIndexingListener.onMediaItemIngested(mediaItem)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to notify tag indexing listener for item ${mediaItem.itemId}", error)
+        }
     }
 
     internal fun resolveFullPath(libraryRootPath: String, relativePath: String): String? {
