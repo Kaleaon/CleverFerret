@@ -99,7 +99,11 @@ fun ModernComicReaderScreen(
     LaunchedEffect(uri) {
         extractionState = ModernUiState.Loading
         val result = extractComicArchive(context, uri, extension)
+        val previousDir = extractedComic.cleanupDir
         extractedComic = result.extracted
+        if (previousDir != null && previousDir != result.extracted.cleanupDir) {
+            previousDir.deleteRecursively()
+        }
         extractionState = result.state
         if (result.extracted.imageFiles.isNotEmpty()) {
             comicReaderViewModel.initializeSessionForExtractedPages(
@@ -375,8 +379,14 @@ private fun extractCbrImages(context: Context, uri: Uri): ExtractedComic {
 }
 
 private fun copyToTempFile(context: Context, uri: Uri, suffix: String): File {
-    val input = context.contentResolver.openInputStream(uri) ?: throw IllegalArgumentException("No stream")
+    val input = if (uri.scheme.isNullOrBlank()) {
+        File(uri.path ?: uri.toString()).inputStream()
+    } else {
+        context.contentResolver.openInputStream(uri)
+    } ?: throw IllegalArgumentException("No stream")
     val tmp = File.createTempFile("cf_tmp_", suffix, context.cacheDir)
-    FileOutputStream(tmp).use { out -> input.copyTo(out) }
+    input.use { stream ->
+        FileOutputStream(tmp).use { out -> stream.copyTo(out) }
+    }
     return tmp
 }
