@@ -100,14 +100,20 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable(
-        route = "webfiction_story/{storyId}",
-        arguments = listOf(navArgument("storyId") { type = NavType.StringType })
+        route = "webfiction_story/{mediaId}",
+        arguments = listOf(
+            navArgument("mediaId") { type = NavType.StringType },
+            navArgument("mediaType") {
+                type = NavType.StringType
+                defaultValue = "webfiction"
+            }
+        )
     ) { backStackEntry ->
-        val storyId = backStackEntry.arguments?.getString("storyId").orEmpty()
-        LaunchedEffect(storyId) {
-            if (storyId.isNotBlank()) {
-                navController.navigate(MediaRoutes.readerRoute("webfiction", Uri.encode(storyId))) {
-                    popUpTo("webfiction_story/{storyId}") { inclusive = true }
+        val mediaId = backStackEntry.arguments?.getString("mediaId").orEmpty()
+        LaunchedEffect(mediaId) {
+            if (mediaId.isNotBlank()) {
+                navController.navigate(MediaRoutes.readerRoute("webfiction", Uri.encode(mediaId))) {
+                    popUpTo("webfiction_story/{mediaId}") { inclusive = true }
                     launchSingleTop = true
                 }
             } else {

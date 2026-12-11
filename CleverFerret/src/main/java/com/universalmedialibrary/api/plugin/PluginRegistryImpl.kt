@@ -322,12 +322,21 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
     /**
      * Aggregate search across all enabled metadata providers
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun searchAllProviders(query: MetadataQuery): List<MetadataSearchResult> {
         val providers = query.mediaType?.let { getProvidersForMediaType(it) }
             ?: getMetadataProviders()
         
         return providers.flatMap { provider ->
-            provider.search(query).getOrElse { emptyList() }
+            try {
+                provider.search(query).getOrElse { emptyList() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("PluginRegistryImpl", "Metadata provider '${provider.id}' threw during search", e)
+                scope.launch { _events.emit(PluginEvent.PluginError(provider.id, e)) }
+                emptyList()
+            }
         }.sortedByDescending { it.relevanceScore }
     }
     
@@ -351,6 +360,7 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
 /**
  * Aggregated metadata service that uses all enabled plugins
  */
+@Suppress("TooGenericExceptionCaught")
 class AggregatedMetadataService(
     private val registry: PluginRegistryImpl
 ) {
@@ -370,7 +380,14 @@ class AggregatedMetadataService(
         }
         
         return providers.flatMap { provider ->
-            provider.search(query).getOrElse { emptyList() }
+            try {
+                provider.search(query).getOrElse { emptyList() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("AggregatedMetadataService", "Provider '${provider.id}' threw during search", e)
+                emptyList()
+            }
         }.distinctBy { "${it.providerId}:${it.id}" }
             .sortedByDescending { it.relevanceScore }
     }
@@ -386,7 +403,14 @@ class AggregatedMetadataService(
         val provider = registry.getMetadataProviders()
             .find { it.id == providerId } ?: return null
         
-        return provider.fetchDetails(id, mediaType).getOrNull()
+        return try {
+            provider.fetchDetails(id, mediaType).getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("AggregatedMetadataService", "Provider '$providerId' threw during fetchDetails", e)
+            null
+        }
     }
     
     /**
@@ -400,7 +424,14 @@ class AggregatedMetadataService(
         val provider = registry.getMetadataProviders()
             .find { it.id == providerId } ?: return null
         
-        return provider.fetchCoverArt(id, size).getOrNull()
+        return try {
+            provider.fetchCoverArt(id, size).getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("AggregatedMetadataService", "Provider '$providerId' threw during fetchCoverArt", e)
+            null
+        }
     }
     
     /**
@@ -410,11 +441,20 @@ class AggregatedMetadataService(
         basedOn: List<Pair<String, String>>,  // List of (id, providerId) pairs
         limit: Int = 20
     ): List<MetadataSearchResult> {
+        if (basedOn.isEmpty()) return emptyList()
+        val perProviderLimit = (limit / basedOn.size).coerceAtLeast(1)
         return basedOn.flatMap { (id, providerId) ->
             val provider = registry.getMetadataProviders()
                 .find { it.id == providerId }
-            provider?.fetchRecommendations(id, limit / basedOn.size)?.getOrElse { emptyList() }
-                ?: emptyList()
+            try {
+                provider?.fetchRecommendations(id, perProviderLimit)?.getOrElse { emptyList() }
+                    ?: emptyList()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("AggregatedMetadataService", "Provider '$providerId' threw during getRecommendations", e)
+                emptyList()
+            }
         }.distinctBy { "${it.providerId}:${it.id}" }
             .take(limit)
     }

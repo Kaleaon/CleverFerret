@@ -1,5 +1,25 @@
 package com.universalmedialibrary.workers
 
+import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.entity.DownloadState
+import com.universalmedialibrary.services.cache.MediaCacheManager
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,5 +102,77 @@ class MediaDownloadWorkerTest {
         // Empty file
         val emptyFile = tempFolder.newFile("empty.bin")
         assertFalse(MediaDownloadWorker.isNonMediaPayload(emptyFile))
+    }
+
+    @Test
+    fun `doWork invokes ensureCapacityForDownload before writing temp file and fails when capacity denied`() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val okHttpClient = mockk<OkHttpClient>(relaxed = true)
+
+        val targetFile = File(tempFolder.root, "media_10.mp4")
+        val inputData = workDataOf(
+            MediaDownloadWorker.KEY_ITEM_ID to 10L,
+            MediaDownloadWorker.KEY_REMOTE_URI to "jellyfin://1/10",
+            MediaDownloadWorker.KEY_DOWNLOAD_URL to "http://localhost/media/10",
+            MediaDownloadWorker.KEY_LOCAL_PATH to targetFile.absolutePath,
+            MediaDownloadWorker.KEY_ESTIMATED_BYTES to 2048L
+        )
+        every { params.inputData } returns inputData
+        coEvery { mediaCacheManager.ensureCapacityForDownload(2048L) } returns false
+
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient)
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Failure)
+        assertFalse(File("${targetFile.absolutePath}.tmp").exists())
+        assertFalse(targetFile.exists())
+        coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(2048L) }
+        coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(10L, DownloadState.FAILED, any()) }
+    }
+
+    @Test
+    fun `doWork rechecks ensureCapacityForDownload with Content-Length before writing temp file`() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val okHttpClient = mockk<OkHttpClient>(relaxed = true)
+        val call = mockk<Call>(relaxed = true)
+
+        val targetFile = File(tempFolder.root, "media_11.mp4")
+        val inputData = workDataOf(
+            MediaDownloadWorker.KEY_ITEM_ID to 11L,
+            MediaDownloadWorker.KEY_REMOTE_URI to "jellyfin://1/11",
+            MediaDownloadWorker.KEY_DOWNLOAD_URL to "http://localhost/media/11",
+            MediaDownloadWorker.KEY_LOCAL_PATH to targetFile.absolutePath
+        )
+        every { params.inputData } returns inputData
+        coEvery { mediaCacheManager.ensureCapacityForDownload(0L) } returns true
+        coEvery { mediaCacheManager.ensureCapacityForDownload(12L) } returns false
+
+        val payload = byteArrayOf(0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6D, 0x70, 0x34, 0x32)
+        val response = Response.Builder()
+            .request(Request.Builder().url("http://localhost/media/11").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .header("Content-Type", "video/mp4")
+            .body(payload.toResponseBody("video/mp4".toMediaType()))
+            .build()
+        every { okHttpClient.newCall(any()) } returns call
+        every { call.execute() } returns response
+
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient)
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Failure)
+        assertFalse(File("${targetFile.absolutePath}.tmp").exists())
+        assertFalse(targetFile.exists())
+        coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(0L) }
+        coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(12L) }
+        coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(11L, DownloadState.FAILED, any()) }
     }
 }
