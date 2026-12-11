@@ -12,7 +12,7 @@ import androidx.room.PrimaryKey
 data class RemoteSyncMutation(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val serverType: String, // "PLEX", "JELLYFIN", "EMBY"
+    val serverType: String, // "PLEX", "JELLYFIN", "EMBY", "CALIBRE"
     val serverId: Long,
     val targetItemId: String,
     val mutationType: String, // "PROGRESS", "RATING"

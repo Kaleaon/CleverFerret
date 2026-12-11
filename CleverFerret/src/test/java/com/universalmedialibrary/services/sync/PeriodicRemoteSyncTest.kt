@@ -27,6 +27,7 @@ import com.universalmedialibrary.jobs.JobStatusBus
 import com.universalmedialibrary.jobs.JobStatusEvent
 import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
+import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinApi
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
@@ -323,6 +324,7 @@ class PeriodicRemoteSyncTest {
             credentialManager = credentialManager,
             jellyfinIntegrationService = jellyfinIntegration,
             embyIntegrationService = mockk<EmbyIntegrationService>(relaxed = true),
+            calibreIntegrationService = mockk<CalibreIntegrationService>(relaxed = true),
             plexSyncService = plexSyncService
         )
     }

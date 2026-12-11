@@ -18,6 +18,7 @@ import com.universalmedialibrary.jobs.JobContractType
 import com.universalmedialibrary.jobs.JobExecutionState
 import com.universalmedialibrary.jobs.JobStatusBus
 import com.universalmedialibrary.jobs.JobStatusEvent
+import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
 import com.universalmedialibrary.services.plex.PlexApi
@@ -45,6 +46,7 @@ class RemoteSyncWorker @AssistedInject constructor(
     private val credentialManager: ServerCredentialManager,
     private val jellyfinIntegrationService: JellyfinIntegrationService,
     private val embyIntegrationService: EmbyIntegrationService,
+    private val calibreIntegrationService: CalibreIntegrationService,
     private val plexSyncService: PlexSyncService
 ) : CoroutineWorker(appContext, params) {
 
@@ -57,6 +59,12 @@ class RemoteSyncWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "RemoteSyncWorker"
         const val MAX_RETRIES = 3
+        private const val SERVER_TYPE_CALIBRE = "CALIBRE"
+        private const val MUTATION_TYPE_PROGRESS = "PROGRESS"
+        private const val MUTATION_TYPE_RATING = "RATING"
+        private const val STATUS_COMPLETED = "COMPLETED"
+        private const val STATUS_FAILED = "FAILED"
+        private const val STATUS_PENDING = "PENDING"
         const val TAG_REMOTE_SYNC = "remote_sync_worker"
         const val TAG_PERIODIC_REMOTE_SYNC = "periodic_remote_sync"
         const val MIN_SYNC_INTERVAL_MINUTES = 15L
@@ -206,13 +214,19 @@ class RemoteSyncWorker @AssistedInject constructor(
 
             val success = processMutation(mutation)
             if (success) {
+                remoteSyncMutationDao.updateStatus(
+                    id = mutation.id,
+                    status = STATUS_COMPLETED,
+                    retryCount = mutation.retryCount,
+                    lastAttemptAt = System.currentTimeMillis()
+                )
                 remoteSyncMutationDao.deleteById(mutation.id)
                 succeededCount++
                 Log.i(TAG, "Mutation ${mutation.id} (${mutation.serverType} ${mutation.mutationType}) completed successfully.")
             } else {
                 failedCount++
                 val newRetryCount = mutation.retryCount + 1
-                val newStatus = if (newRetryCount >= MAX_RETRIES) "FAILED" else "PENDING"
+                val newStatus = if (newRetryCount >= MAX_RETRIES) STATUS_FAILED else STATUS_PENDING
                 remoteSyncMutationDao.updateStatus(
                     id = mutation.id,
                     status = newStatus,
@@ -232,6 +246,10 @@ class RemoteSyncWorker @AssistedInject constructor(
 
     private suspend fun processMutation(mutation: RemoteSyncMutation): Boolean {
         return try {
+            if (mutation.serverType.equals(SERVER_TYPE_CALIBRE, ignoreCase = true)) {
+                return processCalibreMutation(mutation)
+            }
+
             val credentials = credentialManager.getCredentials(mutation.serverType, mutation.serverId)
                 ?: run {
                     Log.w(TAG, "No credentials found for ${mutation.serverType} server ${mutation.serverId}")
@@ -374,6 +392,41 @@ class RemoteSyncWorker @AssistedInject constructor(
             }
             else -> false
         }
+    }
+
+    private suspend fun processCalibreMutation(mutation: RemoteSyncMutation): Boolean {
+        return when (mutation.mutationType.uppercase()) {
+            MUTATION_TYPE_PROGRESS -> {
+                val progress = parseCalibreProgress(mutation.payloadJson)
+                calibreIntegrationService.syncReadingProgressToCalibre(
+                    bookId = mutation.targetItemId,
+                    progress = progress
+                )
+            }
+            MUTATION_TYPE_RATING -> {
+                val rating = parseJsonFloat(mutation.payloadJson, "rating")
+                calibreIntegrationService.syncRatingToCalibre(
+                    bookId = mutation.targetItemId,
+                    rating = rating
+                )
+            }
+            else -> {
+                Log.w(TAG, "Unsupported Calibre mutation type: ${mutation.mutationType}")
+                false
+            }
+        }
+    }
+
+    private fun parseCalibreProgress(json: String): Float {
+        val rawProgress = parseJsonFloatOrNull(json, "progress")
+            ?: parseJsonFloatOrNull(json, "percentage")
+            ?: 0f
+        return rawProgress.coerceIn(0f, 1f)
+    }
+
+    private fun parseJsonFloatOrNull(json: String, key: String): Float? {
+        val regex = "\"$key\":\\s*([0-9.]+)".toRegex()
+        return regex.find(json)?.groupValues?.get(1)?.toFloatOrNull()
     }
 
     private suspend fun getJellyfinUserId(serverId: Long): String {
