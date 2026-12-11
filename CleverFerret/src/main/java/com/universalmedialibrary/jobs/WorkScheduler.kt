@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.universalmedialibrary.services.manga.updates.MangaUpdateWorker
+import com.universalmedialibrary.services.sync.RemoteSyncWorker
 import com.universalmedialibrary.services.sync.SyncWorker
 import com.universalmedialibrary.workers.AutoScanWorker
 import com.universalmedialibrary.workers.ImportPlanWorker
@@ -22,6 +23,21 @@ object WorkScheduler {
     private const val CLOUD_SYNC_WORK_NAME = "cloud_sync"
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
+    private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
+    private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
+
+    const val MIN_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.MIN_SYNC_INTERVAL_MINUTES
+    const val DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.DEFAULT_SYNC_INTERVAL_MINUTES
+
+    val remoteServerSyncContract = JobContract(
+        type = JobContractType.REMOTE_SERVER_SYNC,
+        uniqueName = REMOTE_SYNC_PERIODIC_WORK_NAME,
+        trigger = JobTrigger.PERIODIC,
+        tags = setOf(
+            RemoteSyncWorker.TAG_REMOTE_SYNC,
+            RemoteSyncWorker.TAG_PERIODIC_REMOTE_SYNC
+        )
+    )
 
     val podcastAutoDownloadContract = JobContract(
         type = JobContractType.PODCAST_AUTO_DOWNLOAD,
@@ -278,20 +294,63 @@ object WorkScheduler {
         )
     }
 
-    fun scheduleRemoteSyncWorker(context: Context) {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        val request = OneTimeWorkRequestBuilder<com.universalmedialibrary.services.sync.RemoteSyncWorker>()
-            .setConstraints(constraints)
-            .addTag("remote_sync_worker")
-            .build()
+    fun scheduleRemoteSyncWorker(context: Context, wifiOnly: Boolean = false) {
+        val request = RemoteSyncWorker.buildOneTimeWorkRequest(wifiOnly = wifiOnly)
 
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "remote_sync_worker",
+            REMOTE_SYNC_ONE_OFF_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             request
+        )
+
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "One-off remote server sync scheduled"
+            )
+        )
+    }
+
+    fun schedulePeriodicRemoteSync(
+        context: Context,
+        intervalMinutes: Long = DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES,
+        wifiOnly: Boolean = false,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
+    ) {
+        val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES)
+        val request = RemoteSyncWorker.buildPeriodicWorkRequest(
+            intervalMinutes = effectiveIntervalMinutes,
+            wifiOnly = wifiOnly
+        )
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            remoteServerSyncContract.uniqueName,
+            policy,
+            request
+        )
+
+        val networkLabel = if (wifiOnly) "Wi-Fi only" else "any network"
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "Periodic remote server sync scheduled every $effectiveIntervalMinutes min ($networkLabel)"
+            )
+        )
+    }
+
+    fun cancelPeriodicRemoteSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(remoteServerSyncContract.uniqueName)
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.REMOTE_SERVER_SYNC,
+                state = JobExecutionState.CANCELLED,
+                jobId = remoteServerSyncContract.uniqueName,
+                message = "Periodic remote server sync cancelled"
+            )
         )
     }
 }

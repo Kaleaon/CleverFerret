@@ -2,11 +2,14 @@ package com.universalmedialibrary
 
 import android.app.Application
 import android.util.Log
+import androidx.work.ExistingPeriodicWorkPolicy
 import cat.ereza.customactivityoncrash.config.CaocConfig
 import com.universalmedialibrary.data.migration.AppUpgradeManager
 import com.universalmedialibrary.data.migration.BackupRestorationManager
 import com.universalmedialibrary.data.migration.UpgradeStatus
+import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.debug.DebugReportingService
+import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ambient.ThemedCollections
 import com.universalmedialibrary.utils.CrashReporter
 import com.universalmedialibrary.utils.CrashActivity
@@ -15,6 +18,7 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -51,6 +55,9 @@ class CleverFerretApplication : Application() {
     @Inject
     lateinit var crashReporter: CrashReporter
 
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -72,6 +79,25 @@ class CleverFerretApplication : Application() {
         // CRITICAL: Check for app upgrades and protect user data
         applicationScope.launch {
             handleAppUpgrade()
+            initializePeriodicRemoteSync()
+        }
+    }
+
+    private suspend fun initializePeriodicRemoteSync() {
+        try {
+            val enabled = settingsRepository.remoteSyncEnabledFlow.first()
+            if (enabled) {
+                val intervalMinutes = settingsRepository.remoteSyncIntervalMinutesFlow.first()
+                val wifiOnly = settingsRepository.remoteSyncWifiOnlyFlow.first()
+                WorkScheduler.schedulePeriodicRemoteSync(
+                    context = this,
+                    intervalMinutes = intervalMinutes,
+                    wifiOnly = wifiOnly,
+                    policy = ExistingPeriodicWorkPolicy.KEEP
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize periodic remote server sync", e)
         }
     }
     
