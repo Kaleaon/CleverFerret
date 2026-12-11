@@ -144,12 +144,17 @@ class MetadataStagingRepository {
      */
     suspend fun approveCandidate(candidateId: Long): Boolean = withContext(ioDispatcher) {
         val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId) ?: return@withContext false
-        val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)
+        val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
+        val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)?.takeIf { it.isVerified }
 
-        val updatedMetadata = buildApprovedMetadata(candidate, existing)
+        val updatedMetadata = buildApprovedMetadata(
+            candidate = candidate,
+            existing = existing,
+            fallbackTitle = mediaItem?.fileName ?: "Untitled Item"
+        )
         metadataDao.insertMetadataCommon(updatedMetadata)
 
-        val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
+        // Mark media item as having metadata
         if (mediaItem != null && !mediaItem.hasMetadata) {
             mediaItemDao.updateMediaItem(mediaItem.copy(hasMetadata = true))
         }
@@ -169,11 +174,12 @@ class MetadataStagingRepository {
 
     private fun buildApprovedMetadata(
         candidate: StagedMetadataCandidate,
-        existing: MetadataCommon?
+        existing: MetadataCommon?,
+        fallbackTitle: String
     ): MetadataCommon {
         val base = existing ?: MetadataCommon(
             itemId = candidate.itemId,
-            title = candidate.title ?: "Untitled Item"
+            title = fallbackTitle
         )
         val withIdentity = base.copy(
             title = candidate.title ?: base.title,

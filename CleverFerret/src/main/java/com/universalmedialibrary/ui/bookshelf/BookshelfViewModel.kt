@@ -124,17 +124,31 @@ class BookshelfViewModel @Inject constructor(
                 
                 val itemIds = mediaItems.map { it.itemId }
                 
-                // Batch fetch all metadata at once
+                // Batch fetch verified metadata at once
                 val metadataMap = metadataDao.getMetadataCommonBatch(itemIds)
+                    .filter { it.isVerified }
                     .associateBy { it.itemId }
-                val bookMetadataMap = metadataDao.getMetadataBookBatch(itemIds)
-                    .associateBy { it.itemId }
+                val verifiedItemIds = metadataMap.keys.toList()
+                val bookMetadataMap = if (verifiedItemIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    metadataDao.getMetadataBookBatch(verifiedItemIds)
+                        .associateBy { it.itemId }
+                }
                 
-                // Batch fetch authors and series
-                val authorsMap = metadataDao.getAuthorsBatch(itemIds)
-                    .groupBy({ it.itemId }, { it.name })
-                val seriesMap = metadataDao.getSeriesBatch(itemIds)
-                    .associateBy({ it.itemId }, { it.name })
+                // Batch fetch authors and series only for verified items
+                val authorsMap = if (verifiedItemIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    metadataDao.getAuthorsBatch(verifiedItemIds)
+                        .groupBy({ it.itemId }, { it.name })
+                }
+                val seriesMap = if (verifiedItemIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    metadataDao.getSeriesBatch(verifiedItemIds)
+                        .associateBy({ it.itemId }, { it.name })
+                }
                 
                 // Convert MediaItems to BookDetails using pre-fetched data
                 val bookDetailsList = mediaItems.map { mediaItem ->

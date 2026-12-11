@@ -83,6 +83,7 @@ class EnhancedSearchService @Inject constructor(
 
             val metadataByItem: Map<Long, MetadataCommon> = if (localMediaItems.isNotEmpty()) {
                 metadataDao.getMetadataCommonBatch(localMediaItems.map { it.itemId })
+                    .filter { it.isVerified }
                     .associateBy { it.itemId }
             } else {
                 emptyMap()
@@ -149,6 +150,7 @@ class EnhancedSearchService @Inject constructor(
 
             val metadataByItem: Map<Long, MetadataCommon> = if (mediaItems.isNotEmpty()) {
                 metadataDao.getMetadataCommonBatch(mediaItems.map { it.itemId })
+                    .filter { it.isVerified }
                     .associateBy { it.itemId }
             } else {
                 emptyMap()

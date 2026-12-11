@@ -2,7 +2,6 @@ package com.universalmedialibrary.services.pipeline.processors
 
 import android.util.Log
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
@@ -23,39 +22,34 @@ import javax.inject.Singleton
 /**
  * Stage 4 Processor: Staging / Persistence
  *
- * Enforces mandatory candidate staging for all automated metadata ingestions.
- * Newly generated metadata records are persisted with `isVerified = false` and routed
- * to [MetadataStagingRepository] as pending candidates for manual user verification.
- * Direct persistence with `isVerified = true` is prohibited.
+ * Enforces strict staging isolation for all automated metadata ingestions.
+ * Newly generated metadata records are never written to primary metadata tables;
+ * they are routed exclusively to [MetadataStagingRepository] as pending candidates
+ * for explicit user review and verification.
  */
 @Singleton
 class StagingPersistenceProcessor : MetadataPipelineProcessor {
 
     private val mediaItemDao: MediaItemDao
-    private val metadataDao: MetadataDao
     private val metadataStagingRepository: MetadataStagingRepository
     private val unifiedTagDao: UnifiedTagDao?
 
     @Inject
     constructor(
         mediaItemDao: MediaItemDao,
-        metadataDao: MetadataDao,
         metadataStagingRepository: MetadataStagingRepository,
         unifiedTagDao: UnifiedTagDao
     ) {
         this.mediaItemDao = mediaItemDao
-        this.metadataDao = metadataDao
         this.metadataStagingRepository = metadataStagingRepository
         this.unifiedTagDao = unifiedTagDao
     }
 
     constructor(
         mediaItemDao: MediaItemDao,
-        metadataDao: MetadataDao,
         metadataStagingRepository: MetadataStagingRepository
     ) {
         this.mediaItemDao = mediaItemDao
-        this.metadataDao = metadataDao
         this.metadataStagingRepository = metadataStagingRepository
         this.unifiedTagDao = null
     }
@@ -116,18 +110,12 @@ class StagingPersistenceProcessor : MetadataPipelineProcessor {
             isVerified = false
         )
 
-        metadataDao.insertMetadataCommon(commonToStage)
-        context.bookMetadata?.let { metadataDao.insertMetadataBook(it.copy(itemId = itemId)) }
-        context.musicTrackMetadata?.let { metadataDao.insertMetadataMusicTrack(it.copy(itemId = itemId)) }
-        context.movieMetadata?.let { metadataDao.insertMetadataMovie(it.copy(itemId = itemId)) }
-
         val normalizedTags = PipelineTagNormalizer.normalize(
             context.normalizedTags + context.tags + context.genres
         )
         val combinedTags = PipelineTagNormalizer.normalizePreservingCase(context.tags + context.genres)
         val stagedTags = if (combinedTags.isNotEmpty()) combinedTags else normalizedTags
         val stagedTagsString = stagedTags.takeIf { it.isNotEmpty() }?.joinToString(", ")
-
         val candidateId = metadataStagingRepository.stageMetadataCommon(
             itemId = itemId,
             metadata = commonToStage,

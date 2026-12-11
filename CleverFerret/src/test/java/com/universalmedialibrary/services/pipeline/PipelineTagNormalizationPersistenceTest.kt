@@ -7,7 +7,6 @@ import com.universalmedialibrary.api.plugin.MetadataProviderPlugin
 import com.universalmedialibrary.api.plugin.MetadataSearchResult
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
@@ -175,7 +174,6 @@ class PipelineTagNormalizationPersistenceTest {
         itemTagsDb.add(ItemTag(id = 1L, itemId = 500L, tagId = 1L, appliedBy = 99L))
 
         val mediaItemDao = mockk<MediaItemDao>()
-        val metadataDao = mockk<MetadataDao>()
         val metadataStagingRepository = mockk<MetadataStagingRepository>()
         val unifiedTagDao = createInMemoryTagDao(tagsDb, itemTagsDb) { nextTagId++ }
 
@@ -190,12 +188,10 @@ class PipelineTagNormalizationPersistenceTest {
             mediaType = "DOCUMENT"
         )
 
-        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
         coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 901L
 
         val processor = StagingPersistenceProcessor(
             mediaItemDao,
-            metadataDao,
             metadataStagingRepository,
             unifiedTagDao
         )
@@ -242,7 +238,6 @@ class PipelineTagNormalizationPersistenceTest {
     @Test
     fun `test Stage 4 records warning and succeeds when tag persistence fails`() = runBlocking {
         val mediaItemDao = mockk<MediaItemDao>()
-        val metadataDao = mockk<MetadataDao>()
         val metadataStagingRepository = mockk<MetadataStagingRepository>()
         val unifiedTagDao = mockk<UnifiedTagDao>()
 
@@ -257,14 +252,12 @@ class PipelineTagNormalizationPersistenceTest {
             mediaType = "BOOK"
         )
 
-        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
         coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 902L
         coEvery { unifiedTagDao.getTagsForItemSync(501L) } returns emptyList()
         coEvery { unifiedTagDao.findOrCreateTag(any(), any(), any()) } throws RuntimeException("SQLite busy")
 
         val processor = StagingPersistenceProcessor(
             mediaItemDao,
-            metadataDao,
             metadataStagingRepository,
             unifiedTagDao
         )

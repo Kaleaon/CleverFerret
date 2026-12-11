@@ -336,7 +336,7 @@ interface MetadataDao {
      * @param itemIds List of item IDs to fetch metadata for
      * @return List of MetadataCommon objects
      */
-    @Query("SELECT * FROM metadata_common WHERE itemId IN (:itemIds)")
+    @Query("SELECT * FROM metadata_common WHERE itemId IN (:itemIds) AND isVerified = 1")
     suspend fun getMetadataCommonBatch(itemIds: List<Long>): List<MetadataCommon>
     
     /**
@@ -345,7 +345,11 @@ interface MetadataDao {
      * @param itemIds List of item IDs to fetch book metadata for
      * @return List of MetadataBook objects
      */
-    @Query("SELECT * FROM metadata_book WHERE itemId IN (:itemIds)")
+    @Query("""
+        SELECT mb.* FROM metadata_book mb
+        INNER JOIN metadata_common mc ON mb.itemId = mc.itemId
+        WHERE mb.itemId IN (:itemIds) AND mc.isVerified = 1
+    """)
     suspend fun getMetadataBookBatch(itemIds: List<Long>): List<MetadataBook>
     
     /**

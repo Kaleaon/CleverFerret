@@ -75,7 +75,7 @@ class PipelineTagPropagationTest {
                     RawExtractionProcessor(metadataExtractionService, null, formatTagExtractor),
                     SchemaNormalizationProcessor(),
                     RemoteEnrichmentProcessor(pluginRegistry),
-                    StagingPersistenceProcessor(harness.mediaItemDao, harness.metadataDao, harness.stagingRepository)
+                    StagingPersistenceProcessor(harness.mediaItemDao, harness.stagingRepository)
                 )
             )
 
@@ -129,7 +129,6 @@ class PipelineTagPropagationTest {
         coEvery { mediaItemDao.getMediaItemById(ITEM_ID_BOOK) } returns savedItem
         coEvery { mediaItemDao.updateMediaItem(any()) } returns Unit
         coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-        coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
         coEvery { metadataDao.getMetadataCommonByItemId(ITEM_ID_BOOK) } returns null
 
         val candidateSlot = slot<StagedMetadataCandidate>()
@@ -172,7 +171,6 @@ class PipelineTagPropagationTest {
             val metadataExtractionService = mockk<MetadataExtractionService>()
             val pluginRegistry = mockk<PluginRegistry>()
             val mediaItemDao = mockk<MediaItemDao>()
-            val metadataDao = mockk<MetadataDao>()
             val stagingRepository = mockk<MetadataStagingRepository>()
 
             val raw = RawMetadata(
@@ -188,8 +186,6 @@ class PipelineTagPropagationTest {
             coEvery { pluginRegistry.getMetadataProviders() } returns emptyList()
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns null
             coEvery { mediaItemDao.insertMediaItem(any()) } returns ITEM_ID_AUDIO
-            coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-            coEvery { metadataDao.insertMetadataMusicTrack(any()) } returns Unit
 
             val stagedTagsSlot = slot<String>()
             coEvery {
@@ -207,7 +203,7 @@ class PipelineTagPropagationTest {
                     RawExtractionProcessor(metadataExtractionService),
                     SchemaNormalizationProcessor(),
                     RemoteEnrichmentProcessor(pluginRegistry),
-                    StagingPersistenceProcessor(mediaItemDao, metadataDao, stagingRepository)
+                    StagingPersistenceProcessor(mediaItemDao, stagingRepository)
                 )
             )
 
@@ -227,7 +223,6 @@ class PipelineTagPropagationTest {
             val metadataExtractionService = mockk<MetadataExtractionService>()
             val pluginRegistry = mockk<PluginRegistry>()
             val mediaItemDao = mockk<MediaItemDao>()
-            val metadataDao = mockk<MetadataDao>()
             val stagingRepository = mockk<MetadataStagingRepository>()
 
             coEvery { metadataExtractionService.extractRawMetadata(file, "DOCUMENT", null) } returns RawMetadata(
@@ -237,8 +232,6 @@ class PipelineTagPropagationTest {
             coEvery { pluginRegistry.getMetadataProviders() } returns emptyList()
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns null
             coEvery { mediaItemDao.insertMediaItem(any()) } returns ITEM_ID_AUDIO
-            coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-            coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
             coEvery {
                 stagingRepository.stageMetadataCommon(eq(ITEM_ID_AUDIO), any(), any(), any(), isNull())
             } returns CANDIDATE_ID_AUDIO
@@ -248,7 +241,7 @@ class PipelineTagPropagationTest {
                     RawExtractionProcessor(metadataExtractionService),
                     SchemaNormalizationProcessor(),
                     RemoteEnrichmentProcessor(pluginRegistry),
-                    StagingPersistenceProcessor(mediaItemDao, metadataDao, stagingRepository)
+                    StagingPersistenceProcessor(mediaItemDao, stagingRepository)
                 )
             )
 

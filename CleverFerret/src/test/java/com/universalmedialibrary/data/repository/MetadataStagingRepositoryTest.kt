@@ -251,6 +251,78 @@ class MetadataStagingRepositoryTest {
         assertThat(remaining.first().itemId).isEqualTo(2L)
     }
 
+    @Test
+    fun `stage then discard leaves primary metadata empty without residual unverified rows`() = runTest {
+        val item = MediaItem(
+            itemId = 400L,
+            libraryId = 1L,
+            filePath = "/path/pending_book.epub",
+            fileName = "pending_book.epub",
+            fileExtension = "epub",
+            fileSize = 1024L,
+            mediaType = "BOOK",
+            hasMetadata = false
+        )
+        mediaItemDao.insertMediaItem(item)
+
+        val candidateId = repository.stageMetadataCommon(
+            itemId = 400L,
+            metadata = MetadataCommon(itemId = 400L, title = "Wrong Scraped Match", isVerified = false),
+            source = "WEB_SCRAPER",
+            confidenceScore = 0.60f
+        )
+
+        // Primary metadata must not exist prior to approval
+        assertThat(metadataDao.getMetadataCommonByItemId(400L)).isNull()
+
+        repository.discardCandidate(candidateId)
+
+        // Candidate is purged and primary metadata remains empty
+        assertThat(repository.getPendingCandidates()).isEmpty()
+        assertThat(metadataDao.getMetadataCommonByItemId(400L)).isNull()
+        assertThat(mediaItemDao.getMediaItemById(400L)?.hasMetadata).isFalse()
+    }
+
+    @Test
+    fun `approveCandidate ignores unverified legacy metadata and persists verified candidate`() = runTest {
+        val item = MediaItem(
+            itemId = 401L,
+            libraryId = 1L,
+            filePath = "/path/legacy_book.epub",
+            fileName = "legacy_book.epub",
+            fileExtension = "epub",
+            fileSize = 2048L,
+            mediaType = "BOOK",
+            hasMetadata = false
+        )
+        mediaItemDao.insertMediaItem(item)
+        metadataDao.insertMetadataCommon(
+            MetadataCommon(
+                itemId = 401L,
+                title = "Dirty Unverified Title",
+                summary = "Dirty Unverified Summary",
+                isVerified = false
+            )
+        )
+
+        val candidateId = stagedDao.insertCandidate(
+            StagedMetadataCandidate(
+                itemId = 401L,
+                title = "Verified Clean Title",
+                summary = null,
+                source = "USER_REVIEW"
+            )
+        )
+
+        val approved = repository.approveCandidate(candidateId)
+        assertThat(approved).isTrue()
+
+        val persisted = metadataDao.getMetadataCommonByItemId(401L)
+        assertThat(persisted?.title).isEqualTo("Verified Clean Title")
+        assertThat(persisted?.summary).isNull()
+        assertThat(persisted?.isVerified).isTrue()
+    }
+
     // --- Fake DAOs ---
 
     private class FakeStagedMetadataCandidateDao : StagedMetadataCandidateDao {

@@ -2,7 +2,6 @@ package com.universalmedialibrary.services.tagging
 
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
@@ -206,7 +205,6 @@ class CentralizedTagConsolidationTest {
         val extractionService = mock<MetadataExtractionService>()
         val pluginRegistry = mock<PluginRegistry>()
         val mediaItemDao = mock<MediaItemDao>()
-        val metadataDao = mock<MetadataDao>()
         val stagingRepo = mock<MetadataStagingRepository>()
 
         val samples = listOf(
@@ -247,7 +245,7 @@ class CentralizedTagConsolidationTest {
                 RawExtractionProcessor(extractionService),
                 SchemaNormalizationProcessor(),
                 RemoteEnrichmentProcessor(pluginRegistry),
-                StagingPersistenceProcessor(mediaItemDao, metadataDao, stagingRepo, mockUnifiedTagDao)
+                StagingPersistenceProcessor(mediaItemDao, stagingRepo, mockUnifiedTagDao)
             )
         )
 
