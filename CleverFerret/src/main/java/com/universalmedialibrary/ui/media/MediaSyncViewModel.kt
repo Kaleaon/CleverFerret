@@ -69,7 +69,9 @@ class MediaSyncViewModel @Inject constructor(
                     )
                 }
                 .onFailure { error ->
-                    val errorMsg = "Failed to add server: ${error.message}"
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Unable to reach server. Check your connection and server details."
+                    val errorMsg = "Failed to add server: $detail"
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         errorMessage = errorMsg,
@@ -85,6 +87,17 @@ class MediaSyncViewModel @Inject constructor(
     fun syncAllServers() {
         viewModelScope.launch {
             plexSyncService.syncAllServers()
+                .onFailure { error ->
+                    if (_uiState.value.errorMessage == null) {
+                        val detail = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Unable to sync servers while offline."
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = detail,
+                            errorType = classifySyncError(error)
+                        )
+                    }
+                }
         }
     }
 
@@ -102,7 +115,23 @@ class MediaSyncViewModel @Inject constructor(
      */
     fun syncServer(server: PlexServer) {
         viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, errorType = null)
             plexSyncService.syncServer(server)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        successMessage = "Synced ${server.name}"
+                    )
+                }
+                .onFailure { error ->
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Unable to reach ${server.name}. Check your network connection."
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        errorMessage = "Failed to sync ${server.name}: $detail",
+                        errorType = classifySyncError(error)
+                    )
+                }
         }
     }
 

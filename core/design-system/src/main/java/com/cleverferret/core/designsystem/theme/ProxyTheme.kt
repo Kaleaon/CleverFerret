@@ -4,7 +4,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,32 @@ internal fun parseHexColor(hexString: String?): Color {
     } catch (_: Exception) {
         Color.Unspecified
     }
+}
+
+/**
+ * Pre-parses all hex color entries in a [KthemeThemeAdapterV1.SemanticTheme] into a [Color] map
+ * so draw-phase lookups never parse hex strings.
+ */
+internal fun buildParsedSemanticColorMap(
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme?
+): Map<String, Color> {
+    if (semanticTheme == null) return emptyMap()
+    val size = semanticTheme.passthroughRoles.size + semanticTheme.semanticColors.size
+    if (size == 0) return emptyMap()
+    val map = HashMap<String, Color>(size)
+    for ((token, hex) in semanticTheme.passthroughRoles) {
+        val parsed = parseHexColor(hex)
+        if (parsed != Color.Unspecified) {
+            map[token] = parsed
+        }
+    }
+    for ((token, hex) in semanticTheme.semanticColors) {
+        val parsed = parseHexColor(hex)
+        if (parsed != Color.Unspecified) {
+            map[token] = parsed
+        }
+    }
+    return map
 }
 
 /**
@@ -115,8 +140,24 @@ class ProxyTheme(
 
         fun fromProviders(
             colorSchemeProvider: () -> ColorScheme,
-            semanticThemeProvider: () -> KthemeThemeAdapterV1.SemanticTheme? = { null }
+            semanticThemeProvider: () -> KthemeThemeAdapterV1.SemanticTheme? = { null },
+            parsedSemanticColorsProvider: (() -> Map<String, Color>)? = null
         ): ProxyTheme {
+            val resolveParsedMap: () -> Map<String, Color> = if (parsedSemanticColorsProvider != null) {
+                parsedSemanticColorsProvider
+            } else {
+                var cachedTheme: KthemeThemeAdapterV1.SemanticTheme? = null
+                var cachedMap: Map<String, Color> = emptyMap()
+                val provider: () -> Map<String, Color> = {
+                    val sem = semanticThemeProvider()
+                    if (sem !== cachedTheme) {
+                        cachedTheme = sem
+                        cachedMap = buildParsedSemanticColorMap(sem)
+                    }
+                    cachedMap
+                }
+                provider
+            }
             return ProxyTheme(
                 primary = { colorSchemeProvider().primary },
                 onPrimary = { colorSchemeProvider().onPrimary },
@@ -154,13 +195,7 @@ class ProxyTheme(
                 scrim = { colorSchemeProvider().scrim },
                 semanticColorProvider = { roleToken ->
                     {
-                        val sem = semanticThemeProvider()
-                        if (sem != null) {
-                            val hex = sem.semanticColors[roleToken] ?: sem.passthroughRoles[roleToken]
-                            if (hex != null) parseHexColor(hex) else Color.Unspecified
-                        } else {
-                            Color.Unspecified
-                        }
+                        resolveParsedMap()[roleToken] ?: Color.Unspecified
                     }
                 }
             )
@@ -179,10 +214,20 @@ class SnapshotThemeProxy(
 ) {
     var colorScheme by mutableStateOf(initialColorScheme)
     var semanticTheme by mutableStateOf<KthemeThemeAdapterV1.SemanticTheme?>(initialSemanticTheme)
+    private var parsedSemanticColors by mutableStateOf(buildParsedSemanticColorMap(initialSemanticTheme))
+    private var lastParsedTheme: KthemeThemeAdapterV1.SemanticTheme? = initialSemanticTheme
 
     val proxyTheme: ProxyTheme = ProxyTheme.fromProviders(
         colorSchemeProvider = { colorScheme },
-        semanticThemeProvider = { semanticTheme }
+        semanticThemeProvider = { semanticTheme },
+        parsedSemanticColorsProvider = {
+            val current = semanticTheme
+            if (current !== lastParsedTheme) {
+                lastParsedTheme = current
+                parsedSemanticColors = buildParsedSemanticColorMap(current)
+            }
+            parsedSemanticColors
+        }
     )
 
     fun update(
@@ -194,12 +239,15 @@ class SnapshotThemeProxy(
         }
         if (semanticTheme != newSemanticTheme) {
             semanticTheme = newSemanticTheme
+            lastParsedTheme = newSemanticTheme
+            parsedSemanticColors = buildParsedSemanticColorMap(newSemanticTheme)
         }
     }
 }
 
 /**
- * Remembers a stable [SnapshotThemeProxy] and updates its underlying snapshot state on recomposition.
+ * Remembers a stable [SnapshotThemeProxy] and updates its underlying snapshot state synchronously
+ * so child composables receive updated theme tokens on the first pass.
  */
 @Composable
 fun rememberSnapshotThemeProxy(
@@ -207,9 +255,7 @@ fun rememberSnapshotThemeProxy(
     semanticTheme: KthemeThemeAdapterV1.SemanticTheme? = null
 ): SnapshotThemeProxy {
     val proxy = remember { SnapshotThemeProxy(colorScheme, semanticTheme) }
-    SideEffect {
-        proxy.update(colorScheme, semanticTheme)
-    }
+    proxy.update(colorScheme, semanticTheme)
     return proxy
 }
 
