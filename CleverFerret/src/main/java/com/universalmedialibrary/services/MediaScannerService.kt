@@ -22,8 +22,6 @@ import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.LibraryScanSettingsDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.UnifiedTagDao
-import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.data.local.entity.*
 import com.universalmedialibrary.services.audio.WaveformGenerator
@@ -43,7 +41,6 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -73,7 +70,6 @@ class MediaScannerService : Service() {
     @Inject lateinit var metadataStagingRepository: MetadataStagingRepository
     @Inject lateinit var waveformGenerator: WaveformGenerator
     @Inject lateinit var catalogingPipelineEngine: CatalogingPipelineEngine
-    @Inject lateinit var unifiedTagDao: UnifiedTagDao
     @Inject lateinit var tagIndexingListener: TagIndexingIngestionListener
     @Inject lateinit var pluginRegistry: PluginRegistry
 
@@ -434,7 +430,6 @@ data class ScanProgress(
                     }
                 }
 
-                val musicInfo = if (mediaType == "MUSIC") extractMusicTrackInfo(file) else null
                 val coverPath = if (mediaType == "MUSIC") extractAndStoreAlbumArt(file) else null
 
                 // Create media item
@@ -477,7 +472,8 @@ data class ScanProgress(
                 val pipelineResult = catalogingPipelineEngine.execute(
                     file = file,
                     mediaType = mediaType,
-                    libraryId = library.libraryId
+                    libraryId = library.libraryId,
+                    existingMediaItem = newItem
                 )
 
                 val processedItem = pipelineResult.context.mediaItem ?: newItem
@@ -547,26 +543,6 @@ data class ScanProgress(
         )
 
         metadataDao.insertMetadataMusicTrack(metadata)
-    }
-
-
-
-    internal suspend fun indexGenresToCentralStorage(itemId: Long, rawGenre: String) {
-        val delimiters = charArrayOf(',', '/', ';', '|', '\n')
-        val genres = rawGenre.split(*delimiters)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { if (it.length > 64) it.take(64).trim() else it }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase(Locale.getDefault()) }
-
-        for (genreName in genres) {
-            val tagId = unifiedTagDao.findOrCreateTag(genreName, TagType.AUTO_GENERATED)
-            if (tagId > 0) {
-                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
-                unifiedTagDao.recalculateUsageCount(tagId)
-            }
-        }
     }
 
     internal data class MusicTrackInfo(

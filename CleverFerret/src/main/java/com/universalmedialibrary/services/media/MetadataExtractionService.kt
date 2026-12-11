@@ -15,7 +15,15 @@ import com.universalmedialibrary.utils.media.AudioMetadataUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.apache.tika.metadata.Metadata
+import org.apache.tika.parser.AutoDetectParser
+import org.apache.tika.parser.ParseContext
+import org.apache.tika.sax.BodyContentHandler
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 import java.io.File
+import java.io.FileInputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -118,7 +126,8 @@ class MetadataExtractionService @Inject constructor(
                 trackNumber = meta.trackNumber,
                 format = file.extension.uppercase(),
                 confidenceScore = if (meta.artist != null && meta.album != null) 0.90f else 0.75f,
-                source = "FFMPEG_TAG_EXTRACTION"
+                source = "FFMPEG_TAG_EXTRACTION",
+                genres = listOfNotNull(meta.genre?.takeIf { it.isNotBlank() })
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(
@@ -138,6 +147,7 @@ class MetadataExtractionService @Inject constructor(
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }
             val resolution = if (width != null && height != null) "${width}x${height}" else null
 
             com.universalmedialibrary.services.pipeline.RawMetadata(
@@ -146,7 +156,8 @@ class MetadataExtractionService @Inject constructor(
                 resolution = resolution,
                 format = file.extension.uppercase(),
                 confidenceScore = 0.80f,
-                source = "VIDEO_HEADER_EXTRACTION"
+                source = "VIDEO_HEADER_EXTRACTION",
+                genres = listOfNotNull(genre)
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(
@@ -161,12 +172,106 @@ class MetadataExtractionService @Inject constructor(
     }
 
     private fun extractBookRawMetadata(file: File, extension: String): com.universalmedialibrary.services.pipeline.RawMetadata {
+        val embeddedTags = extractEmbeddedBookTags(file, extension)
         return com.universalmedialibrary.services.pipeline.RawMetadata(
             title = file.nameWithoutExtension,
             format = extension.uppercase(),
             confidenceScore = 0.70f,
-            source = "BOOK_FILE_EXTRACTION"
+            source = "BOOK_FILE_EXTRACTION",
+            tags = embeddedTags
         )
+    }
+
+    private fun extractEmbeddedBookTags(file: File, extension: String): List<String> {
+        if (!file.exists() || !file.canRead()) return emptyList()
+        return when (extension.lowercase()) {
+            "epub" -> extractEpubEmbeddedTags(file)
+            "pdf" -> extractPdfEmbeddedTags(file)
+            "cbz" -> extractComicEmbeddedTags(file)
+            else -> emptyList()
+        }
+    }
+
+    private fun extractEpubEmbeddedTags(file: File): List<String> {
+        val tags = mutableListOf<String>()
+        try {
+            ZipFile(file).use { zip ->
+                val opfEntry = findEpubOpfEntry(zip) ?: return emptyList()
+                val opfContent = zip.getInputStream(opfEntry).bufferedReader().readText()
+                val opfDoc = Jsoup.parse(opfContent, "", Parser.xmlParser())
+                opfDoc.select("dc|subject, dc\\:subject, subject")
+                    .map { it.text().trim() }
+                    .filter { it.isNotEmpty() }
+                    .let { tags.addAll(it) }
+                opfDoc.select("meta[property=calibre:tags], meta[name=calibre:user_metadata:tags]")
+                    .mapNotNull {
+                        it.attr("content").takeIf(String::isNotBlank)
+                            ?: it.text().takeIf(String::isNotBlank)
+                    }
+                    .let { tags.addAll(it) }
+            }
+        } catch (e: Exception) {
+            Log.w("MetadataExtractionService", "EPUB tag extraction failed for ${file.name}", e)
+        }
+        return tags
+    }
+
+    private fun findEpubOpfEntry(zip: ZipFile): ZipEntry? {
+        val containerEntry = zip.getEntry("META-INF/container.xml")
+        val opfPath = containerEntry?.let { readOpfPathFromContainer(zip, it) }
+        if (!opfPath.isNullOrEmpty()) {
+            zip.getEntry(opfPath)?.let { return it }
+        }
+        return zip.entries().asSequence().firstOrNull { it.name.endsWith(".opf", ignoreCase = true) }
+    }
+
+    private fun readOpfPathFromContainer(zip: ZipFile, containerEntry: ZipEntry): String? {
+        return try {
+            val containerContent = zip.getInputStream(containerEntry).bufferedReader().readText()
+            val containerDoc = Jsoup.parse(containerContent, "", Parser.xmlParser())
+            containerDoc.select("rootfile").attr("full-path").takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            Log.w("MetadataExtractionService", "Failed reading EPUB container.xml", e)
+            null
+        }
+    }
+
+    private fun extractPdfEmbeddedTags(file: File): List<String> {
+        val tags = mutableListOf<String>()
+        try {
+            val metadata = Metadata()
+            val parser = AutoDetectParser()
+            FileInputStream(file).use { fis ->
+                parser.parse(fis, BodyContentHandler(-1), metadata, ParseContext())
+            }
+            listOf("subject", "keywords", "dc:subject", "pdf:docinfo:keywords", "meta:keyword")
+                .mapNotNull { key -> metadata.get(key)?.takeIf { it.isNotBlank() } }
+                .let { tags.addAll(it) }
+        } catch (e: Exception) {
+            Log.w("MetadataExtractionService", "PDF tag extraction failed for ${file.name}", e)
+        }
+        return tags
+    }
+
+    private fun extractComicEmbeddedTags(file: File): List<String> {
+        val tags = mutableListOf<String>()
+        try {
+            ZipFile(file).use { zip ->
+                val comicInfoEntry = zip.entries().asSequence().firstOrNull {
+                    it.name.equals("ComicInfo.xml", ignoreCase = true) ||
+                        it.name.endsWith("/ComicInfo.xml", ignoreCase = true)
+                } ?: return emptyList()
+                val xmlContent = zip.getInputStream(comicInfoEntry).bufferedReader().readText()
+                val doc = Jsoup.parse(xmlContent, "", Parser.xmlParser())
+                doc.select("Genre, Tags")
+                    .map { it.text().trim() }
+                    .filter { it.isNotEmpty() }
+                    .let { tags.addAll(it) }
+            }
+        } catch (e: Exception) {
+            Log.w("MetadataExtractionService", "Comic tag extraction failed for ${file.name}", e)
+        }
+        return tags
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.universalmedialibrary.services.tagging
 
+import com.universalmedialibrary.api.plugin.PluginRegistry
+import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
@@ -7,13 +10,23 @@ import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.data.local.entity.UnifiedTag
 import com.universalmedialibrary.data.music.MusicTag
 import com.universalmedialibrary.data.music.MusicTagRepository
+import com.universalmedialibrary.data.repository.MetadataStagingRepository
+import com.universalmedialibrary.services.media.MetadataExtractionService
+import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngineImpl
+import com.universalmedialibrary.services.pipeline.RawMetadata
+import com.universalmedialibrary.services.pipeline.processors.RawExtractionProcessor
+import com.universalmedialibrary.services.pipeline.processors.RemoteEnrichmentProcessor
+import com.universalmedialibrary.services.pipeline.processors.SchemaNormalizationProcessor
+import com.universalmedialibrary.services.pipeline.processors.StagingPersistenceProcessor
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
@@ -22,6 +35,9 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
 
 class CentralizedTagConsolidationTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val tagsDb = mutableMapOf<Long, UnifiedTag>()
     private val itemTagsDb = mutableListOf<ItemTag>()
@@ -88,6 +104,11 @@ class CentralizedTagConsolidationTest {
                 val targetItemId = invocation.getArgument<Long>(0)
                 val assignedTagIds = itemTagsDb.filter { it.itemId == targetItemId }.map { it.tagId }
                 tagsDb.values.filter { it.tagId in assignedTagIds }
+            }
+
+            onBlocking { getItemIdsForTag(any()) } doAnswer { invocation ->
+                val targetTagId = invocation.getArgument<Long>(0)
+                itemTagsDb.filter { it.tagId == targetTagId }.map { it.itemId }
             }
         }
 
@@ -178,5 +199,89 @@ class CentralizedTagConsolidationTest {
         assertTrue(matchingItems.any { it.mediaType == "MUSIC" })
         assertTrue(matchingItems.any { it.mediaType == "WEBFICTION" })
         assertTrue(matchingItems.none { it.mediaType == "MOVIE" })
+    }
+
+    @Test
+    fun `test cataloging pipeline consolidates normalized tags across books music comics movies and documents`() = runBlocking {
+        val extractionService = mock<MetadataExtractionService>()
+        val pluginRegistry = mock<PluginRegistry>()
+        val mediaItemDao = mock<MediaItemDao>()
+        val metadataDao = mock<MetadataDao>()
+        val stagingRepo = mock<MetadataStagingRepository>()
+
+        val samples = listOf(
+            createSample(
+                "compilers.epub", "BOOK", 201L, 1L,
+                RawMetadata(title = "Compilers", tags = listOf("computer science, Programming"))
+            ),
+            createSample(
+                "systems_paper.pdf", "DOCUMENT", 202L, 1L,
+                RawMetadata(title = "Systems Paper", tags = listOf("  COMPUTER SCIENCE ; Distributed Systems "))
+            ),
+            createSample(
+                "synth_study.mp3", "MUSIC", 203L, 2L,
+                RawMetadata(title = "Synth Study", genres = listOf("Electronic / Computer Science"))
+            ),
+            createSample(
+                "cyber_comic.cbz", "COMIC", 204L, 3L,
+                RawMetadata(title = "Cyber Comic", tags = listOf("Sci-Fi; computer science"))
+            ),
+            createSample(
+                "tech_doc.mkv", "MOVIE", 205L, 4L,
+                RawMetadata(title = "Tech Documentary", genres = listOf("Documentary | Computer Science"))
+            )
+        )
+
+        extractionService.stub {
+            for ((item, file, raw) in samples) {
+                onBlocking { extractRawMetadata(file, item.mediaType, null) } doReturn raw
+            }
+        }
+        pluginRegistry.stub { on { getMetadataProviders() } doReturn emptyList() }
+        stagingRepo.stub {
+            onBlocking { stageMetadataCommon(any(), any(), any(), any(), anyOrNull()) } doReturn 1L
+        }
+
+        val engine = CatalogingPipelineEngineImpl(
+            listOf(
+                RawExtractionProcessor(extractionService),
+                SchemaNormalizationProcessor(),
+                RemoteEnrichmentProcessor(pluginRegistry),
+                StagingPersistenceProcessor(mediaItemDao, metadataDao, stagingRepo, mockUnifiedTagDao)
+            )
+        )
+
+        for ((item, file, _) in samples) {
+            val result = engine.execute(file, item.mediaType, item.libraryId, existingMediaItem = item)
+            assertTrue(result.isSuccess)
+            assertTrue(result.isStaged)
+            assertTrue(result.context.normalizedTags.contains("Computer Science"))
+        }
+
+        val csTag = mockUnifiedTagDao.getTagByName("Computer Science")
+        assertNotNull(csTag)
+        assertEquals(TagType.AUTO_GENERATED, csTag?.type)
+        assertEquals(5, csTag?.usageCount)
+        assertEquals(setOf(201L, 202L, 203L, 204L, 205L), mockUnifiedTagDao.getItemIdsForTag(csTag!!.tagId).toSet())
+    }
+
+    private fun createSample(
+        fileName: String,
+        mediaType: String,
+        itemId: Long,
+        libraryId: Long,
+        raw: RawMetadata
+    ): Triple<MediaItem, java.io.File, RawMetadata> {
+        val file = tempFolder.newFile(fileName)
+        val item = MediaItem(
+            itemId = itemId,
+            libraryId = libraryId,
+            filePath = file.absolutePath,
+            fileName = file.name,
+            fileExtension = file.extension,
+            mediaType = mediaType,
+            fileSize = 100L
+        )
+        return Triple(item, file, raw)
     }
 }

@@ -9,6 +9,7 @@ import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineTagNormalizer
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -60,6 +61,7 @@ class RemoteEnrichmentProcessor @Inject constructor(
 
         var enrichedCommon = common
         var enrichedBook = context.bookMetadata
+        var enrichedTags = context.normalizedTags
         val enrichments = context.pluginEnrichments.toMutableMap()
         var updatedSource = context.metadataSource
         var confidenceBoost = 0f
@@ -77,6 +79,7 @@ class RemoteEnrichmentProcessor @Inject constructor(
 
                     enrichedCommon = applyCommonEnrichment(enrichedCommon, searchResult, details)
                     enrichedBook = applyBookEnrichment(enrichedBook, details)
+                    enrichedTags = applyTagEnrichment(enrichedTags, details)
 
                     enrichments[provider.id] = searchResult.id
                     updatedSource = "$updatedSource + ${provider.name}"
@@ -95,6 +98,7 @@ class RemoteEnrichmentProcessor @Inject constructor(
         return context.copy(
             normalizedCommon = enrichedCommon,
             bookMetadata = enrichedBook,
+            normalizedTags = enrichedTags,
             pluginEnrichments = enrichments,
             confidenceScore = updatedConfidence,
             metadataSource = updatedSource
@@ -140,6 +144,16 @@ class RemoteEnrichmentProcessor @Inject constructor(
             updated = updated.copy(publisher = details.publisher)
         }
         return updated
+    }
+
+    private fun applyTagEnrichment(
+        existingTags: List<String>,
+        details: MediaMetadata?
+    ): List<String> {
+        if (details == null || (details.genres.isEmpty() && details.tags.isEmpty())) {
+            return existingTags
+        }
+        return PipelineTagNormalizer.normalize(existingTags + details.genres + details.tags)
     }
 
     private fun mapToPluginMediaType(mediaTypeStr: String): PluginMediaType {

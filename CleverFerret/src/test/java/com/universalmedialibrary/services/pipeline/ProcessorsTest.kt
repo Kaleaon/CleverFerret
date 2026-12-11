@@ -7,7 +7,11 @@ import com.universalmedialibrary.api.plugin.MediaMetadata
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
+import com.universalmedialibrary.data.local.dao.UnifiedTagDao
+import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.TagType
+import com.universalmedialibrary.data.local.entity.UnifiedTag
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.media.MetadataExtractionService
 import com.universalmedialibrary.services.pipeline.processors.RawExtractionProcessor
@@ -145,8 +149,14 @@ class ProcessorsTest {
         val mediaItemDao = mockk<MediaItemDao>()
         val metadataDao = mockk<MetadataDao>()
         val metadataStagingRepository = mockk<MetadataStagingRepository>()
+        val unifiedTagDao = mockk<UnifiedTagDao>()
 
-        val processor = StagingPersistenceProcessor(mediaItemDao, metadataDao, metadataStagingRepository)
+        val processor = StagingPersistenceProcessor(
+            mediaItemDao,
+            metadataDao,
+            metadataStagingRepository,
+            unifiedTagDao
+        )
 
         val file = tempFolder.newFile("low_confidence.epub")
         val dummyMediaItem = MediaItem(itemId = 300L, libraryId = 1L, filePath = file.absolutePath, fileName = file.name, fileExtension = "epub", fileSize = 100L, mediaType = "BOOK")
@@ -178,8 +188,14 @@ class ProcessorsTest {
             val mediaItemDao = mockk<MediaItemDao>()
             val metadataDao = mockk<MetadataDao>()
             val metadataStagingRepository = mockk<MetadataStagingRepository>()
+            val unifiedTagDao = mockk<UnifiedTagDao>()
 
-            val processor = StagingPersistenceProcessor(mediaItemDao, metadataDao, metadataStagingRepository)
+            val processor = StagingPersistenceProcessor(
+                mediaItemDao,
+                metadataDao,
+                metadataStagingRepository,
+                unifiedTagDao
+            )
 
             val file = tempFolder.newFile("high_confidence.epub")
             val dummyMediaItem = MediaItem(
@@ -222,4 +238,191 @@ class ProcessorsTest {
                 )
             }
         }
+
+    @Test
+    fun `test Stage 2 SchemaNormalizationProcessor normalizes and deduplicates multi-valued tags`() = runBlocking {
+        val processor = SchemaNormalizationProcessor()
+        val file = tempFolder.newFile("algorithms.pdf")
+        val raw = RawMetadata(
+            title = "Introduction to Algorithms",
+            tags = listOf("  computer   science , ALGORITHMS ; data structures "),
+            genres = listOf("Computer Science / textbook | algorithms"),
+            rawAttributes = mapOf("keywords" to "sci-fi, SCI-FI")
+        )
+
+        val context = CatalogingPipelineContext(
+            file = file,
+            mediaType = "DOCUMENT",
+            libraryId = 1L,
+            rawMetadata = raw
+        )
+
+        val result = processor.process(context)
+
+        assertEquals(
+            listOf("Computer Science", "Algorithms", "Data Structures", "Textbook", "Sci-Fi"),
+            result.normalizedTags
+        )
+    }
+
+    @Test
+    fun `test Stage 3 RemoteEnrichmentProcessor merges remote genres and tags into normalizedTags`() = runBlocking {
+        val pluginRegistry = mockk<PluginRegistry>()
+        val provider = mockk<MetadataProviderPlugin>()
+
+        coEvery { provider.id } returns "openlibrary"
+        coEvery { provider.name } returns "OpenLibrary"
+        coEvery { provider.supportedMediaTypes } returns setOf(PluginMediaType.BOOK)
+
+        val searchResult = MetadataSearchResult(
+            id = "ol_42",
+            providerId = "openlibrary",
+            title = "Dune",
+            mediaType = PluginMediaType.BOOK
+        )
+        val details = MediaMetadata(
+            id = "ol_42",
+            providerId = "openlibrary",
+            title = "Dune",
+            genres = listOf("sci-fi", "SPACE OPERA"),
+            tags = listOf("desert planet, classic / sci-fi"),
+            mediaType = PluginMediaType.BOOK
+        )
+
+        coEvery { provider.search(any()) } returns Result.success(listOf(searchResult))
+        coEvery { provider.fetchDetails("ol_42", PluginMediaType.BOOK) } returns Result.success(details)
+        coEvery { pluginRegistry.getMetadataProviders() } returns listOf(provider)
+
+        val schemaProcessor = SchemaNormalizationProcessor()
+        val remoteProcessor = RemoteEnrichmentProcessor(pluginRegistry)
+
+        val file = tempFolder.newFile("Dune.epub")
+        val initial = CatalogingPipelineContext(
+            file = file,
+            mediaType = "BOOK",
+            libraryId = 1L,
+            rawMetadata = RawMetadata(title = "Dune", tags = listOf("Sci-Fi"))
+        )
+        val normalized = schemaProcessor.process(initial)
+        val enriched = remoteProcessor.process(normalized)
+
+        assertEquals(
+            listOf("Sci-Fi", "Space Opera", "Desert Planet", "Classic"),
+            enriched.normalizedTags
+        )
+    }
+
+    @Test
+    fun `test Stage 4 StagingPersistenceProcessor persists auto-generated tags and preserves user edits`() = runBlocking {
+        val mediaItemDao = mockk<MediaItemDao>()
+        val metadataDao = mockk<MetadataDao>()
+        val metadataStagingRepository = mockk<MetadataStagingRepository>()
+        val unifiedTagDao = mockk<UnifiedTagDao>()
+
+        val processor = StagingPersistenceProcessor(
+            mediaItemDao,
+            metadataDao,
+            metadataStagingRepository,
+            unifiedTagDao
+        )
+
+        val file = tempFolder.newFile("computer_science.epub")
+        val item = MediaItem(
+            itemId = 400L,
+            libraryId = 1L,
+            filePath = file.absolutePath,
+            fileName = file.name,
+            fileExtension = "epub",
+            fileSize = 100L,
+            mediaType = "BOOK"
+        )
+        val existingUserTag = UnifiedTag(
+            tagId = 10L,
+            name = "Computer Science",
+            type = TagType.USER_DEFINED,
+            color = "#123456"
+        )
+
+        coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns item
+        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 901L
+        coEvery { unifiedTagDao.getTagsForItemSync(400L) } returns listOf(existingUserTag)
+        coEvery { unifiedTagDao.findOrCreateTag("Algorithms", TagType.AUTO_GENERATED) } returns 20L
+        coEvery { unifiedTagDao.addTagToItem(any()) } returns Unit
+        coEvery { unifiedTagDao.recalculateUsageCount(20L) } returns Unit
+
+        val context = CatalogingPipelineContext(
+            file = file,
+            mediaType = "BOOK",
+            libraryId = 1L,
+            normalizedTags = listOf("computer science", "Algorithms")
+        )
+
+        val result = processor.process(context)
+
+        assertTrue(result.isStaged)
+        assertEquals(PipelineStatus.STAGED, result.status)
+        assertTrue(result.warnings.isEmpty())
+        coVerify {
+            metadataStagingRepository.stageMetadataCommon(
+                eq(400L),
+                any(),
+                any(),
+                any(),
+                eq("Computer Science, Algorithms")
+            )
+        }
+        // Existing user tag on item must not be overwritten or re-added
+        coVerify(exactly = 0) { unifiedTagDao.findOrCreateTag("Computer Science", any(), any()) }
+        coVerify(exactly = 1) { unifiedTagDao.findOrCreateTag("Algorithms", TagType.AUTO_GENERATED) }
+        coVerify(exactly = 1) { unifiedTagDao.addTagToItem(match<ItemTag> { it.itemId == 400L && it.tagId == 20L }) }
+        coVerify(exactly = 1) { unifiedTagDao.recalculateUsageCount(20L) }
+    }
+
+    @Test
+    fun `test Stage 4 StagingPersistenceProcessor records warning without failing on tag DAO error`() = runBlocking {
+        val mediaItemDao = mockk<MediaItemDao>()
+        val metadataDao = mockk<MetadataDao>()
+        val metadataStagingRepository = mockk<MetadataStagingRepository>()
+        val unifiedTagDao = mockk<UnifiedTagDao>()
+
+        val processor = StagingPersistenceProcessor(
+            mediaItemDao,
+            metadataDao,
+            metadataStagingRepository,
+            unifiedTagDao
+        )
+
+        val file = tempFolder.newFile("broken_tags.pdf")
+        val item = MediaItem(
+            itemId = 401L,
+            libraryId = 1L,
+            filePath = file.absolutePath,
+            fileName = file.name,
+            fileExtension = "pdf",
+            fileSize = 100L,
+            mediaType = "DOCUMENT"
+        )
+
+        coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns item
+        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 902L
+        coEvery { unifiedTagDao.getTagsForItemSync(401L) } returns emptyList()
+        coEvery { unifiedTagDao.findOrCreateTag(any(), any(), any()) } throws RuntimeException("DB locked")
+
+        val context = CatalogingPipelineContext(
+            file = file,
+            mediaType = "DOCUMENT",
+            libraryId = 1L,
+            normalizedTags = listOf("Computer Science")
+        )
+
+        val result = processor.process(context)
+
+        assertTrue(result.isStaged)
+        assertEquals(PipelineStatus.STAGED, result.status)
+        assertEquals(902L, result.stagedCandidateId)
+        assertEquals(1, result.warnings.size)
+        assertTrue(result.warnings.first().contains("Computer Science"))
+    }
 }
