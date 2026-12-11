@@ -2,6 +2,8 @@ package com.universalmedialibrary.ui.media
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -72,7 +74,11 @@ class MediaSyncScreenTest {
     }
 
     @Test
-    fun syncAllActionTriggersPlexSyncService() {
+    fun syncAllActionTriggersPlexSyncServiceAndRendersLiveStatus() {
+        coEvery { plexSyncService.syncAllServers() } coAnswers {
+            syncStatusFlow.value = PlexSyncStatus.Syncing("Syncing libraries...")
+            Result.success(Unit)
+        }
         val viewModel = MediaSyncViewModel(plexSyncService)
 
         composeTestRule.setContent {
@@ -86,6 +92,7 @@ class MediaSyncScreenTest {
         composeTestRule.waitForIdle()
 
         coVerify(exactly = 1) { plexSyncService.syncAllServers() }
+        composeTestRule.onNodeWithText("Syncing libraries...").assertIsDisplayed()
     }
 
     @Test
@@ -114,6 +121,25 @@ class MediaSyncScreenTest {
     }
 
     @Test
+    fun offlineSyncErrorDisplaysInformativeErrorAndRetryAction() {
+        syncStatusFlow.value = PlexSyncStatus.Error("Unable to resolve host: device offline")
+        val viewModel = MediaSyncViewModel(plexSyncService)
+
+        composeTestRule.setContent {
+            MediaSyncScreen(
+                onBackClick = {},
+                viewModel = viewModel
+            )
+        }
+
+        composeTestRule
+            .onAllNodesWithText("Unable to resolve host: device offline")
+            .onFirst()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Retry").assertIsDisplayed()
+    }
+
+    @Test
     fun displaysConnectedServersAndErrorDiagnostics() {
         serversFlow.value = listOf(
             PlexServer(
@@ -139,7 +165,10 @@ class MediaSyncScreenTest {
 
         composeTestRule.onNodeWithText("Living Room Plex").assertIsDisplayed()
         composeTestRule.onNodeWithText("10.0.0.12:$DEFAULT_PLEX_PORT").assertIsDisplayed()
-        composeTestRule.onNodeWithText("401 Unauthorized: token expired").assertIsDisplayed()
+        composeTestRule
+            .onAllNodesWithText("401 Unauthorized: token expired")
+            .onFirst()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText("Re-authenticate").assertIsDisplayed()
     }
 

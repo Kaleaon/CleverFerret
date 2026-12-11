@@ -40,6 +40,7 @@ fun MediaSyncScreen(
     val servers by viewModel.servers.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val liveRegionManager = LocalLiveRegionManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     // Show add server dialog
     if (uiState.showAddServerDialog) {
@@ -65,6 +66,7 @@ fun MediaSyncScreen(
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { errorMsg ->
             liveRegionManager.announceAssertive("Error: $errorMsg")
+            snackbarHostState.showSnackbar(errorMsg)
             viewModel.clearMessages()
         }
     }
@@ -72,17 +74,21 @@ fun MediaSyncScreen(
     LaunchedEffect(uiState.successMessage) {
         uiState.successMessage?.let { successMsg ->
             liveRegionManager.announcePolite(successMsg)
+            snackbarHostState.showSnackbar(successMsg)
             viewModel.clearMessages()
         }
     }
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         text = "Plex Sync",
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -107,7 +113,13 @@ fun MediaSyncScreen(
                             contentDescription = "Add Server"
                         )
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                )
             )
         }
     ) { paddingValues ->
