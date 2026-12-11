@@ -6,6 +6,7 @@ import com.universalmedialibrary.api.plugin.MetadataProviderPlugin
 import com.universalmedialibrary.api.plugin.MetadataSearchResult
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.media.MetadataExtractionService
@@ -35,6 +36,7 @@ class CatalogingPipelineEngineTest {
     private val pluginRegistry = mockk<PluginRegistry>()
     private val mediaItemDao = mockk<MediaItemDao>()
     private val metadataStagingRepository = mockk<MetadataStagingRepository>()
+    private val unifiedTagDao = mockk<UnifiedTagDao>(relaxed = true)
 
     private lateinit var rawExtractionProcessor: RawExtractionProcessor
     private lateinit var schemaNormalizationProcessor: SchemaNormalizationProcessor
@@ -47,7 +49,11 @@ class CatalogingPipelineEngineTest {
         rawExtractionProcessor = RawExtractionProcessor(metadataExtractionService)
         schemaNormalizationProcessor = SchemaNormalizationProcessor()
         remoteEnrichmentProcessor = RemoteEnrichmentProcessor(pluginRegistry)
-        stagingPersistenceProcessor = StagingPersistenceProcessor(mediaItemDao, metadataStagingRepository)
+        stagingPersistenceProcessor = StagingPersistenceProcessor(
+            mediaItemDao,
+            metadataStagingRepository,
+            unifiedTagDao
+        )
 
         val processors = listOf(
             rawExtractionProcessor,

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,9 +55,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.universalmedialibrary.services.reader.AnnotationExportFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+
+private const val TEXT_PAGE_SCROLL_FRACTION = 0.85f
+private const val DEFAULT_TEXT_PAGE_SCROLL_PX = 600
 
 @Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,41 +73,31 @@ fun DocumentReaderScreen(
     onBack: () -> Unit,
     onExportAnnotations: (suspend (AnnotationExportFormat) -> String)? = null
 ) {
-    val context = LocalContext.current
     val uri = remember(uriString) { Uri.parse(uriString) }
     val extension = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
     val itemId = remember(uriString) { resolveDocumentItemId(uriString) }
     val documentTitle = remember(fileName) {
         fileName.substringBeforeLast('.').ifBlank { fileName.ifBlank { "Untitled Document" } }
     }
+    var onNextPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
+    var onPreviousPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
+    val registerPageNavigation: (() -> Unit, () -> Unit) -> Unit = remember(uriString, extension) {
+        { onNext, onPrevious ->
+            onNextPageAction = onNext
+            onPreviousPageAction = onPrevious
+        }
+    }
 
-    Scaffold(
+    UnifiedReaderScaffold(
+        onNextPage = { onNextPageAction() },
+        onPreviousPage = { onPreviousPageAction() },
         topBar = {
-            TopAppBar(
-                title = { Text(fileName) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    AnnotationExportMenuButton(
-                        context = context,
-                        bookTitle = documentTitle,
-                        onExport = { format ->
-                            if (onExportAnnotations != null) {
-                                onExportAnnotations(format)
-                            } else {
-                                val annotationService = resolveAnnotationService(context)
-                                annotationService?.exportAnnotations(
-                                    itemId = itemId,
-                                    bookTitle = documentTitle,
-                                    format = format
-                                ).orEmpty()
-                            }
-                        }
-                    )
-                }
+            DocumentReaderTopBar(
+                fileName = fileName,
+                documentTitle = documentTitle,
+                itemId = itemId,
+                onBack = onBack,
+                onExportAnnotations = onExportAnnotations
             )
         }
     ) { paddingValues ->
@@ -110,11 +106,23 @@ fun DocumentReaderScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-    when (extension) {
-                "pdf" -> PdfReaderView(uri)
-                "txt" -> TextReaderView(uri)
-                "html", "htm" -> HtmlReaderView(uri)
-            "docx" -> DocxReaderView(uri)
+            when (extension) {
+                "pdf" -> PdfReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "txt" -> TextReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "html", "htm" -> HtmlReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "docx" -> DocxReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
                 else -> UnsupportedDocumentView(
                     extension = extension,
                     uri = uri,
@@ -125,10 +133,104 @@ fun DocumentReaderScreen(
     }
 }
 
+@Suppress("FunctionNaming")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TextReaderView(uri: Uri) {
+private fun DocumentReaderTopBar(
+    fileName: String,
+    documentTitle: String,
+    itemId: Long,
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)?
+) {
     val context = LocalContext.current
+    TopAppBar(
+        title = { Text(fileName) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        },
+        actions = {
+            AnnotationExportMenuButton(
+                context = context,
+                bookTitle = documentTitle,
+                onExport = { format ->
+                    if (onExportAnnotations != null) {
+                        onExportAnnotations(format)
+                    } else {
+                        val annotationService = resolveAnnotationService(context)
+                        annotationService?.exportAnnotations(
+                            itemId = itemId,
+                            bookTitle = documentTitle,
+                            format = format
+                        ).orEmpty()
+                    }
+                }
+            )
+        }
+    )
+}
+
+internal fun calculateTextPageScrollStep(viewportSize: Int): Int {
+    return if (viewportSize > 0) {
+        (viewportSize * TEXT_PAGE_SCROLL_FRACTION).toInt().coerceAtLeast(1)
+    } else {
+        DEFAULT_TEXT_PAGE_SCROLL_PX
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun RegisterScrollPageNavigation(
+    scrollState: ScrollState,
+    coroutineScope: CoroutineScope,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit
+) {
+    val scrollNextPage: () -> Unit = {
+        if (scrollState.value < scrollState.maxValue) {
+            val step = calculateTextPageScrollStep(scrollState.viewportSize)
+            val target = (scrollState.value + step).coerceAtMost(scrollState.maxValue)
+            coroutineScope.launch { scrollState.animateScrollTo(target) }
+        }
+    }
+    val scrollPreviousPage: () -> Unit = {
+        if (scrollState.value > 0) {
+            val step = calculateTextPageScrollStep(scrollState.viewportSize)
+            val target = (scrollState.value - step).coerceAtLeast(0)
+            coroutineScope.launch { scrollState.animateScrollTo(target) }
+        }
+    }
+    val latestScrollNext by rememberUpdatedState(scrollNextPage)
+    val latestScrollPrevious by rememberUpdatedState(scrollPreviousPage)
+
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestScrollNext() },
+            { latestScrollPrevious() }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun TextReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     var text by remember(uri) { mutableStateOf("") }
+
+    RegisterScrollPageNavigation(
+        scrollState = scrollState,
+        coroutineScope = coroutineScope,
+        onRegisterPageNavigation = onRegisterPageNavigation
+    )
 
     LaunchedEffect(uri) {
         text = try {
@@ -142,17 +244,32 @@ private fun TextReaderView(uri: Uri) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         Text(text = text)
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun HtmlReaderView(uri: Uri) {
+private fun HtmlReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     var webView by remember { mutableStateOf<android.webkit.WebView?>(null) }
-    
+
+    val latestWebView by rememberUpdatedState(webView)
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestWebView?.pageDown(false) },
+            { latestWebView?.pageUp(false) }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
+        }
+    }
+
     // Clean up WebView to prevent memory leaks
     DisposableEffect(Unit) {
         onDispose {
@@ -212,11 +329,23 @@ private fun UnsupportedDocumentView(
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun DocxReaderView(uri: Uri) {
+private fun DocxReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     // Minimal DOCX text extractor: unzip and parse word/document.xml, collecting <w:t> text nodes
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     var text by remember(uri) { mutableStateOf("Loading...") }
+
+    RegisterScrollPageNavigation(
+        scrollState = scrollState,
+        coroutineScope = coroutineScope,
+        onRegisterPageNavigation = onRegisterPageNavigation
+    )
 
     LaunchedEffect(uri) {
         text = try {
@@ -244,7 +373,7 @@ private fun DocxReaderView(uri: Uri) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         Text(text = text)
@@ -345,7 +474,10 @@ internal fun PdfErrorRecoveryCard(
 
 @Suppress("FunctionNaming", "LongMethod", "CyclomaticComplexMethod")
 @Composable
-internal fun PdfReaderView(uri: Uri) {
+internal fun PdfReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     val context = LocalContext.current
     var renderer by remember { mutableStateOf<PdfRenderer?>(null) }
     var pfd by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
@@ -469,6 +601,45 @@ internal fun PdfReaderView(uri: Uri) {
         }
     }
 
+    val goToNextPage: () -> Boolean = {
+        if (currentPageIndex < pageCount - 1) {
+            currentPageIndex += 1
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+            renderPage(currentPageIndex, renderScale)
+            true
+        } else {
+            false
+        }
+    }
+
+    val goToPreviousPage: () -> Boolean = {
+        if (currentPageIndex > 0) {
+            currentPageIndex -= 1
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+            renderPage(currentPageIndex, renderScale)
+            true
+        } else {
+            false
+        }
+    }
+
+    val latestGoToNextPage by rememberUpdatedState(goToNextPage)
+    val latestGoToPreviousPage by rememberUpdatedState(goToPreviousPage)
+
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestGoToNextPage() },
+            { latestGoToPreviousPage() }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Top controls - always visible
         AnimatedVisibility(
@@ -490,15 +661,7 @@ internal fun PdfReaderView(uri: Uri) {
                 ) {
                     // Previous page
                     IconButton(
-                        onClick = {
-                            if (currentPageIndex > 0) {
-                                currentPageIndex -= 1
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                renderPage(currentPageIndex, renderScale)
-                            }
-                        },
+                        onClick = { goToPreviousPage() },
                         enabled = currentPageIndex > 0
                     ) { 
                         Icon(
@@ -522,15 +685,7 @@ internal fun PdfReaderView(uri: Uri) {
 
                     // Next page
                     IconButton(
-                        onClick = {
-                            if (currentPageIndex < pageCount - 1) {
-                                currentPageIndex += 1
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                renderPage(currentPageIndex, renderScale)
-                            }
-                        },
+                        onClick = { goToNextPage() },
                         enabled = currentPageIndex < pageCount - 1
                     ) { 
                         Icon(
@@ -550,26 +705,8 @@ internal fun PdfReaderView(uri: Uri) {
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .readerKeyController(
-                    onNextPage = {
-                        if (currentPageIndex < pageCount - 1) {
-                            currentPageIndex += 1
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                            renderPage(currentPageIndex, renderScale)
-                            true
-                        } else false
-                    },
-                    onPreviousPage = {
-                        if (currentPageIndex > 0) {
-                            currentPageIndex -= 1
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                            renderPage(currentPageIndex, renderScale)
-                            true
-                        } else false
-                    },
+                    onNextPage = goToNextPage,
+                    onPreviousPage = goToPreviousPage,
                     onToggleUI = {
                         showControls = !showControls
                         true

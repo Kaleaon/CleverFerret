@@ -262,6 +262,7 @@ open class PlexSyncAdapter @Inject constructor(
         server: PlexServer,
         chunkSize: Int = 250
     ) {
+        var cacheCapacityExhausted = false
         for (chunk in plexMetadata.chunked(chunkSize.coerceAtLeast(1))) {
             val chunkPaths = chunk.map { "plex://${server.machineIdentifier}/${it.ratingKey}" }
             val existingPathsSet = mediaItemDao.getExistingFilePaths(chunkPaths).toSet()
@@ -288,12 +289,21 @@ open class PlexSyncAdapter @Inject constructor(
                         )
                         val insertedId = mediaItemDao.insertMediaItem(mediaItem)
                         val downloadUrl = PlexUrlUtils.buildMediaStreamPartUrl(server, metadata.ratingKey)
-                        downloadScheduler?.scheduleDownload(
-                            itemId = insertedId,
-                            remoteUri = path,
-                            downloadUrl = downloadUrl,
-                            fileName = metadata.title
-                        )
+                        if (!cacheCapacityExhausted && downloadScheduler != null) {
+                            val scheduled = downloadScheduler.scheduleDownload(
+                                itemId = insertedId,
+                                remoteUri = path,
+                                downloadUrl = downloadUrl,
+                                fileName = metadata.title
+                            )
+                            if (!scheduled) {
+                                cacheCapacityExhausted = true
+                                Log.w(
+                                    TAG,
+                                    "Cache capacity exhausted during Plex sync; deferring remaining downloads"
+                                )
+                            }
+                        }
                     } else {
                         val existingItem = mediaItemDao.getItemByPath(path)
                         if (existingItem != null && existingItem.thumbnailPath != thumbUrl) {

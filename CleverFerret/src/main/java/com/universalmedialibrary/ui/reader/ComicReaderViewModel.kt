@@ -3,6 +3,7 @@ package com.universalmedialibrary.ui.reader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,8 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.ComicPanelData
 import com.universalmedialibrary.data.local.entity.ComicReadingSession
 import com.universalmedialibrary.data.local.entity.ComicTranslation
+import com.universalmedialibrary.data.preferences.ComicPreferences
+import com.universalmedialibrary.data.preferences.ReadiumPreferencesStore
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.ai.GeminiTTSService
 import com.universalmedialibrary.services.comic.*
@@ -20,8 +23,11 @@ import com.universalmedialibrary.ui.viewer.common.ReadingMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -42,17 +48,25 @@ import javax.inject.Inject
  * All powered by a single Gemini API - no ML Kit, no OpenCV!
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class ComicReaderViewModel @Inject constructor(
     private val geminiComicService: GeminiComicService,
     private val comicDataService: ComicDataService,
     private val geminiTTSService: GeminiTTSService,
     private val comicPanelDao: ComicPanelDao,
     private val readingProgressRepository: ReadingProgressRepository,
-    private val mediaItemDao: MediaItemDao
+    private val mediaItemDao: MediaItemDao,
+    private val preferencesStore: ReadiumPreferencesStore
 ) : ViewModel() {
-    
+
     private val _uiState = MutableStateFlow(ComicReaderUiState())
     val uiState: StateFlow<ComicReaderUiState> = _uiState.asStateFlow()
+
+    val defaultComicPreferences: StateFlow<ComicPreferences> = preferencesStore.comicPreferences.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(PREFS_SUBSCRIPTION_TIMEOUT_MS),
+        initialValue = ComicPreferences()
+    )
     
     private var comicPages = mutableListOf<String>()
     private var currentComicId = 0L
@@ -84,49 +98,49 @@ class ComicReaderViewModel @Inject constructor(
                 // Extract pages
                 comicPages = extractPages(comicPath)
                 
-                // Load or create reading session
+                // Load or create reading session using stored preferences as defaults
+                val defaultPrefs = preferencesStore.comicPreferences.first()
                 var session = comicPanelDao.getReadingSession(comicId) ?: ComicReadingSession(
                     comicId = comicId,
                     comicFilePath = comicPath,
                     comicTitle = File(comicPath).nameWithoutExtension,
-                    totalPages = comicPages.size
+                    totalPages = comicPages.size,
+                    readingMode = defaultPrefs.readingMode.name,
+                    isRightToLeft = defaultPrefs.readingDirection == ReadingDirection.RIGHT_TO_LEFT,
+                    readingDirection = defaultPrefs.readingDirection.name
                 )
                 
-                // Update session totalPages to match actual comicPages.size
-                session = session.copy(totalPages = comicPages.size)
-                
-                // Guard against empty comicPages list
+                // Update session totalPages when pages were extracted directly
+                if (comicPages.isNotEmpty()) {
+                    session = session.copy(totalPages = comicPages.size)
+                }
+
+                // Restore reading direction and mode from persisted session
+                val loadedDirection = resolveDirectionFromSession(session)
+                val loadedMode = resolveModeFromSession(session)
+
+                // Guard against empty comicPages list (e.g. content:// URIs extracted by UI layer)
                 if (comicPages.isEmpty()) {
-                    Log.w("ComicReaderViewModel", "Comic has no pages: $comicPath")
-                    
-                    // Ensure session exists in database with zero pages
+                    Log.w("ComicReaderViewModel", "Comic has no directly extracted pages: $comicPath")
+
+                    // Ensure session exists in database without discarding saved progress or preferences
                     comicPanelDao.insertReadingSession(session)
-                    
+
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         comicTitle = session.comicTitle,
-                        totalPages = 0,
-                        currentPage = 0,
+                        totalPages = session.totalPages,
+                        currentPage = session.currentPage,
+                        readingDirection = loadedDirection,
+                        readingMode = loadedMode,
                         readingSession = session,
                         error = "Comic contains no readable pages"
                     )
                     return@launch
                 }
-                
+
                 // Ensure session exists in database before updates
                 comicPanelDao.insertReadingSession(session)
-                
-                // Restore reading direction and mode
-                val loadedDirection = when {
-                    session.readingDirection == "RIGHT_TO_LEFT" || session.isRightToLeft -> ReadingDirection.RIGHT_TO_LEFT
-                    session.readingDirection == "VERTICAL" -> ReadingDirection.VERTICAL
-                    else -> ReadingDirection.LEFT_TO_RIGHT
-                }
-                val loadedMode = when (session.readingMode) {
-                    "WEBTOON", "CONTINUOUS_VERTICAL" -> ReadingMode.WEBTOON
-                    "CONTINUOUS_HORIZONTAL" -> ReadingMode.CONTINUOUS_HORIZONTAL
-                    else -> ReadingMode.PAGE_BY_PAGE
-                }
 
                 // Try to import existing panel data
                 comicDataService.importPanelDataFromFile(comicId, comicPath)
@@ -142,7 +156,8 @@ class ComicReaderViewModel @Inject constructor(
                     currentPage = currentPage,
                     readingDirection = loadedDirection,
                     readingMode = loadedMode,
-                    readingSession = session
+                    readingSession = session,
+                    isSessionRestored = true
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -426,20 +441,76 @@ class ComicReaderViewModel @Inject constructor(
     }
     
     /**
+     * Initialize reading session state for pages extracted by ModernComicReaderScreen.
+     */
+    fun initializeSessionForExtractedPages(
+        comicId: Long,
+        comicPath: String,
+        comicTitle: String,
+        pagePaths: List<String>
+    ) {
+        viewModelScope.launch {
+            currentComicId = comicId
+            comicPages = pagePaths.toMutableList()
+            currentItemId = runCatching {
+                mediaItemDao.getMediaItemByFilePath(comicPath)?.itemId
+                    ?: mediaItemDao.getItemByPath(comicPath)?.itemId
+            }.getOrNull()
+
+            val defaultPrefs = preferencesStore.comicPreferences.first()
+            val existingSession = comicPanelDao.getReadingSession(comicId)
+            val session = (existingSession ?: ComicReadingSession(
+                comicId = comicId,
+                comicFilePath = comicPath,
+                comicTitle = comicTitle,
+                totalPages = pagePaths.size,
+                readingMode = defaultPrefs.readingMode.name,
+                isRightToLeft = defaultPrefs.readingDirection == ReadingDirection.RIGHT_TO_LEFT,
+                readingDirection = defaultPrefs.readingDirection.name
+            )).copy(totalPages = pagePaths.size)
+
+            comicPanelDao.insertReadingSession(session)
+
+            val loadedDirection = resolveDirectionFromSession(session)
+            val loadedMode = resolveModeFromSession(session)
+            val restoredPage = if (pagePaths.isNotEmpty()) {
+                session.currentPage.coerceIn(0, pagePaths.size - 1)
+            } else {
+                0
+            }
+
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                comicTitle = comicTitle,
+                totalPages = pagePaths.size,
+                currentPage = restoredPage,
+                currentPagePath = pagePaths.getOrNull(restoredPage),
+                readingDirection = loadedDirection,
+                readingMode = loadedMode,
+                readingSession = session,
+                isSessionRestored = true,
+                error = null
+            )
+        }
+    }
+
+    /**
      * Set reading direction (LEFT_TO_RIGHT, RIGHT_TO_LEFT, VERTICAL)
      */
     fun setReadingDirection(direction: ReadingDirection) {
+        val isRtl = direction == ReadingDirection.RIGHT_TO_LEFT
+        val updatedSession = _uiState.value.readingSession?.copy(
+            readingDirection = direction.name,
+            isRightToLeft = isRtl
+        )
+        _uiState.value = _uiState.value.copy(
+            readingDirection = direction,
+            readingSession = updatedSession
+        )
         viewModelScope.launch {
-            val isRtl = direction == ReadingDirection.RIGHT_TO_LEFT
-            comicPanelDao.updateReadingDirection(currentComicId, direction.name, isRtl)
-            val updatedSession = _uiState.value.readingSession?.copy(
-                readingDirection = direction.name,
-                isRightToLeft = isRtl
-            )
-            _uiState.value = _uiState.value.copy(
-                readingDirection = direction,
-                readingSession = updatedSession
-            )
+            if (currentComicId != 0L) {
+                comicPanelDao.updateReadingDirection(currentComicId, direction.name, isRtl)
+            }
         }
     }
 
@@ -447,13 +518,15 @@ class ComicReaderViewModel @Inject constructor(
      * Toggle reading mode
      */
     fun setReadingMode(mode: ReadingMode) {
+        val updatedSession = _uiState.value.readingSession?.copy(readingMode = mode.name)
+        _uiState.value = _uiState.value.copy(
+            readingMode = mode,
+            readingSession = updatedSession
+        )
         viewModelScope.launch {
-            comicPanelDao.updateReadingMode(currentComicId, mode.name)
-            val updatedSession = _uiState.value.readingSession?.copy(readingMode = mode.name)
-            _uiState.value = _uiState.value.copy(
-                readingMode = mode,
-                readingSession = updatedSession
-            )
+            if (currentComicId != 0L) {
+                comicPanelDao.updateReadingMode(currentComicId, mode.name)
+            }
         }
     }
 
@@ -466,8 +539,56 @@ class ComicReaderViewModel @Inject constructor(
         setReadingMode(modeEnum)
     }
 
+    /**
+     * Persist current mode and direction as global comic defaults.
+     */
+    fun saveComicPreferencesAsDefault(mode: ReadingMode, direction: ReadingDirection) {
+        viewModelScope.launch {
+            val currentDefaults = defaultComicPreferences.value
+            preferencesStore.saveComicPreferences(
+                currentDefaults.copy(
+                    readingMode = mode,
+                    readingDirection = direction
+                )
+            )
+        }
+    }
+
     fun reportProgress(page: Int, panel: Int = 0) {
-        updateReadingProgress(page, panel)
+        val total = _uiState.value.totalPages
+        val safePage = if (total > 0) page.coerceIn(0, total - 1) else 0
+        val updatedSession = _uiState.value.readingSession?.copy(
+            currentPage = safePage,
+            currentPanel = panel
+        )
+        _uiState.value = _uiState.value.copy(
+            currentPage = safePage,
+            currentPagePath = comicPages.getOrNull(safePage) ?: _uiState.value.currentPagePath,
+            currentPanel = panel,
+            readingSession = updatedSession
+        )
+        updateReadingProgress(safePage, panel)
+    }
+
+    private fun resolveDirectionFromSession(session: ComicReadingSession): ReadingDirection = when {
+        session.readingDirection == "RIGHT_TO_LEFT" || session.isRightToLeft -> ReadingDirection.RIGHT_TO_LEFT
+        session.readingDirection == "VERTICAL" -> ReadingDirection.VERTICAL
+        else -> ReadingDirection.LEFT_TO_RIGHT
+    }
+
+    private fun resolveModeFromSession(session: ComicReadingSession): ReadingMode = when (session.readingMode) {
+        "WEBTOON", "CONTINUOUS_VERTICAL" -> ReadingMode.WEBTOON
+        "CONTINUOUS_HORIZONTAL" -> ReadingMode.CONTINUOUS_HORIZONTAL
+        else -> ReadingMode.PAGE_BY_PAGE
+    }
+
+    fun syncPageCount(totalPages: Int) {
+        if (totalPages > 0 && _uiState.value.totalPages != totalPages) {
+            _uiState.value = _uiState.value.copy(
+                totalPages = totalPages,
+                readingSession = _uiState.value.readingSession?.copy(totalPages = totalPages)
+            )
+        }
     }
     
     /**
@@ -515,11 +636,27 @@ class ComicReaderViewModel @Inject constructor(
     
     // Helper methods
     
+    private fun resolveLocalComicPath(comicPath: String): String =
+        if (comicPath.startsWith("file://")) Uri.parse(comicPath).path ?: comicPath else comicPath
+
+    private fun extractDirectoryImages(file: File): List<String> {
+        if (!file.isDirectory) return emptyList()
+        val supportedExtensions = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
+        return file.listFiles()
+            ?.filter { it.extension.lowercase() in supportedExtensions }
+            ?.sortedBy { it.name }
+            ?.map { it.absolutePath }
+            .orEmpty()
+    }
+
     private suspend fun extractPages(comicPath: String): MutableList<String> {
         return withContext(Dispatchers.IO) {
-            val file = File(comicPath)
+            val file = File(resolveLocalComicPath(comicPath))
             val pages = mutableListOf<String>()
-            
+            if (!file.exists()) {
+                return@withContext pages
+            }
+
             when (file.extension.lowercase()) {
                 "cbz", "zip" -> {
                     // Extract ZIP/CBZ
@@ -573,15 +710,7 @@ class ComicReaderViewModel @Inject constructor(
                         }
                     archive.close()
                 }
-                else -> {
-                    // Directory of images
-                    if (file.isDirectory) {
-                        file.listFiles()
-                            ?.filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp") }
-                            ?.sortedBy { it.name }
-                            ?.forEach { pages.add(it.absolutePath) }
-                    }
-                }
+                else -> pages.addAll(extractDirectoryImages(file))
             }
             
             pages
@@ -622,6 +751,10 @@ class ComicReaderViewModel @Inject constructor(
             tempDirectories.clear()
         }
     }
+
+    companion object {
+        private const val PREFS_SUBSCRIPTION_TIMEOUT_MS = 5000L
+    }
 }
 
 // UI State
@@ -633,6 +766,7 @@ data class ComicReaderUiState(
     val totalPages: Int = 0,
     val currentPagePath: String? = null,
     val currentPanel: Int = 0,
+    val isSessionRestored: Boolean = false,
     
     // Direction & Mode settings
     val readingDirection: ReadingDirection = ReadingDirection.LEFT_TO_RIGHT,
