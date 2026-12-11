@@ -156,7 +156,8 @@ object ServicesModule {
         mediaItemDao: MediaItemDao,
         database: AppDatabase,
         calibreImportService: CalibreImportService,
-        opdsClient: OPDSClient
+        opdsClient: OPDSClient,
+        calibreSqliteBridge: com.universalmedialibrary.services.integration.calibre.CalibreSqliteBridge
     ): com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService {
         // CalibreIntegrationService(context, apiKeyRepository)
         return com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService(
@@ -166,7 +167,8 @@ object ServicesModule {
             mediaItemDao = mediaItemDao,
             database = database,
             calibreImportService = calibreImportService,
-            opdsClient = opdsClient
+            opdsClient = opdsClient,
+            calibreSqliteBridge = calibreSqliteBridge
         )
     }
 

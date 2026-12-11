@@ -88,6 +88,7 @@ class CalibreSyncWorker @AssistedInject constructor(
         private const val TAG = "CalibreSyncWorker"
         const val UNIQUE_WORK_NAME = "calibre_library_sync"
         const val TAG_CALIBRE_SYNC = "calibre_library_sync"
+        const val DEFAULT_INTERVAL_HOURS = 6L
         private const val MAX_RETRY_ATTEMPTS = 3
     }
 }
