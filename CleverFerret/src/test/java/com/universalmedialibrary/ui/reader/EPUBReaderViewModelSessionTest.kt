@@ -2,6 +2,7 @@ package com.universalmedialibrary.ui.reader
 
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.EpubReaderState
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.services.reader.AnnotationService
 import com.universalmedialibrary.testing.MainDispatcherRule
 import io.mockk.coEvery
@@ -190,6 +191,39 @@ class EPUBReaderViewModelSessionTest {
                 startProgress = any(),
                 endProgress = any(),
                 date = any()
+            )
+        }
+    }
+
+    @Test
+    fun exportAnnotations_delegatesToAnnotationServiceWithBookMetadata() = runTest {
+        readerStateFlow.value = EpubReaderState(
+            bookTitle = "Frankenstein",
+            bookAuthor = "Mary Shelley",
+            isLoaded = true,
+            currentChapter = 0,
+            totalChapters = TOTAL_CHAPTERS_COUNT
+        )
+        advanceUntilIdle()
+        viewModel.currentItemId = TEST_ITEM_ID_A
+        coEvery {
+            annotationService.exportAnnotations(
+                itemId = TEST_ITEM_ID_A,
+                bookTitle = "Frankenstein",
+                bookAuthor = "Mary Shelley",
+                format = AnnotationExportFormat.MARKDOWN
+            )
+        } returns "# Frankenstein\n"
+
+        val result = viewModel.exportAnnotations(AnnotationExportFormat.MARKDOWN)
+
+        assertEquals("# Frankenstein\n", result)
+        coVerify(exactly = 1) {
+            annotationService.exportAnnotations(
+                itemId = TEST_ITEM_ID_A,
+                bookTitle = "Frankenstein",
+                bookAuthor = "Mary Shelley",
+                format = AnnotationExportFormat.MARKDOWN
             )
         }
     }

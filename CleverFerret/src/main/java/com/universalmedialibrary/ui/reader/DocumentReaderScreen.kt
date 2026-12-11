@@ -53,20 +53,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentReaderScreen(
     uriString: String,
     fileName: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)? = null
 ) {
     val context = LocalContext.current
     val uri = remember(uriString) { Uri.parse(uriString) }
     val extension = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
+    val itemId = remember(uriString) { resolveDocumentItemId(uriString) }
+    val documentTitle = remember(fileName) {
+        fileName.substringBeforeLast('.').ifBlank { fileName.ifBlank { "Untitled Document" } }
+    }
 
     Scaffold(
         topBar = {
@@ -76,6 +83,24 @@ fun DocumentReaderScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    AnnotationExportMenuButton(
+                        context = context,
+                        bookTitle = documentTitle,
+                        onExport = { format ->
+                            if (onExportAnnotations != null) {
+                                onExportAnnotations(format)
+                            } else {
+                                val annotationService = resolveAnnotationService(context)
+                                annotationService?.exportAnnotations(
+                                    itemId = itemId,
+                                    bookTitle = documentTitle,
+                                    format = format
+                                ).orEmpty()
+                            }
+                        }
+                    )
                 }
             )
         }
