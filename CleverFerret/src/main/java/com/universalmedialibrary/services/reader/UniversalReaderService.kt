@@ -3,7 +3,9 @@ package com.universalmedialibrary.services.reader
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.ReadingProgressDao
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubProgress
@@ -39,6 +41,7 @@ class EnhancedUniversalReaderService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val readerEngineFactory: ReaderEngineFactory,
     private val readingProgressDao: ReadingProgressDao,
+    private val mediaProgressDao: MediaProgressDao,
     private val readingAnalyticsService: ReadingAnalyticsService
 ) {
 
@@ -257,38 +260,72 @@ class EnhancedUniversalReaderService @Inject constructor(
     private suspend fun saveReadingProgress(locator: Locator): Float? {
         if (currentBookId <= 0) return null
 
-        try {
-            val locatorJson = gson.toJson(locator)
-            val totalPages = locator.locations["totalPages"] as? Int ?: 0
-            val currentPage = (locator.locations["pageNumber"] as? Int)
-                ?: (locator.locations["chapterIndex"] as? Int ?: 0) + 1
+        return withContext(Dispatchers.IO) {
+            try {
+                val locatorJson = gson.toJson(locator)
+                val totalPages = (locator.locations["totalPages"] as? Number)?.toInt() ?: 0
+                val chapterIndex = (locator.locations["chapterIndex"] as? Number)?.toInt()
+                val currentPage = (locator.locations["pageNumber"] as? Number)?.toInt()
+                    ?: ((chapterIndex ?: 0) + 1)
+                val currentChapter = chapterIndex?.plus(1) ?: 0
 
-            val progressPercentage = if (totalPages > 0) {
-                (currentPage.toFloat() / totalPages.toFloat())
-            } else 0f
+                val fallbackProgression = (locator.locations["progression"] as? Number)?.toFloat() ?: 0f
+                val progressPercentage = when {
+                    totalPages > 0 -> (currentPage.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+                    fallbackProgression > 0f -> fallbackProgression.coerceIn(0f, 1f)
+                    else -> 0f
+                }
 
-            // Use upsert to insert or update progress
-            val timestamp = System.currentTimeMillis()
-            val progress = ReadingProgress(
-                itemId = currentBookId,
-                currentPage = currentPage,
-                percentage = progressPercentage,
-                locator = locatorJson,
-                lastUpdate = timestamp,
-                lastModified = timestamp
-            )
+                val timestamp = System.currentTimeMillis()
+                val isCompleted = (totalPages > 0 && currentPage >= totalPages) ||
+                    progressPercentage >= COMPLETION_THRESHOLD
 
-            readingProgressDao.upsert(progress)
+                val mediaProgress = MediaProgress(
+                    mediaItemId = currentBookId.toString(),
+                    mediaType = resolveMediaType(currentFormat),
+                    currentPage = currentPage,
+                    totalPages = totalPages,
+                    currentChapter = currentChapter,
+                    percentage = progressPercentage,
+                    isCompleted = isCompleted,
+                    lastUpdated = timestamp
+                )
+                mediaProgressDao.upsertProgress(mediaProgress)
 
-            return progressPercentage
-        } catch (e: SQLiteConstraintException) {
-            // Foreign key constraint failed - media item doesn't exist in database
-            // This can happen when opening files directly without adding to library
-            return null
-        } catch (e: Exception) {
-            // Failed to save progress, continue reading
-            return null
+                // Keep legacy ReadingProgress table updated for backwards compatibility
+                try {
+                    val progress = ReadingProgress(
+                        itemId = currentBookId,
+                        currentPage = currentPage,
+                        currentChapter = currentChapter.coerceAtLeast(1),
+                        percentage = progressPercentage,
+                        isCompleted = isCompleted,
+                        locator = locatorJson,
+                        lastUpdate = timestamp,
+                        lastModified = timestamp
+                    )
+                    readingProgressDao.upsert(progress)
+                } catch (_: SQLiteConstraintException) {
+                    // Foreign key constraint failed - media item may not exist in media_items
+                }
+
+                progressPercentage
+            } catch (_: Exception) {
+                // Failed to save progress, continue reading
+                null
+            }
         }
+    }
+
+    private fun resolveMediaType(format: BookFormat): String = when (format) {
+        BookFormat.CBZ, BookFormat.CBR, BookFormat.CBT, BookFormat.CB7 -> MEDIA_TYPE_COMIC
+        else -> MEDIA_TYPE_BOOK
+    }
+
+    companion object {
+        private const val MEDIA_TYPE_BOOK = "BOOK"
+        private const val MEDIA_TYPE_COMIC = "COMIC"
+        private const val COMPLETION_THRESHOLD = 0.99f
     }
 }
 

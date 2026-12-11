@@ -79,6 +79,11 @@ object DatabaseModule {
         return database.readingProgressDao()
     }
 
+    @Provides
+    fun provideMediaProgressDao(database: AppDatabase): MediaProgressDao {
+        return database.mediaProgressDao()
+    }
+
     // Plex DAOs
     @Provides
     fun providePlexServerDao(database: AppDatabase): PlexServerDao {

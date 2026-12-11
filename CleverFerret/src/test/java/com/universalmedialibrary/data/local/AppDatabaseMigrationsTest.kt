@@ -158,4 +158,23 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("ALTER TABLE `reading_progress` ADD COLUMN `sequenceNumber`") }).isTrue()
         assertThat(executedSql.any { it.contains("ALTER TABLE `reading_progress` ADD COLUMN `vectorClock`") }).isTrue()
     }
+
+    @Test
+    fun `migration 50_51 creates media_progress table, indexes, and legacy backfills`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_50_51.migrate(database)
+
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_lastUpdated") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_isCompleted") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_isCompleted_lastUpdated") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_media_progress_mediaType") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `reading_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `audiobooks`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `podcast_episodes`") }).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `downloaded_stories`") }).isTrue()
+    }
 }
