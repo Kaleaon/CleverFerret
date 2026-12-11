@@ -3,6 +3,7 @@ package com.universalmedialibrary.ui.reader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -92,41 +93,37 @@ class ComicReaderViewModel @Inject constructor(
                     totalPages = comicPages.size
                 )
                 
-                // Update session totalPages to match actual comicPages.size
-                session = session.copy(totalPages = comicPages.size)
-                
-                // Guard against empty comicPages list
+                // Update session totalPages when pages were extracted directly
+                if (comicPages.isNotEmpty()) {
+                    session = session.copy(totalPages = comicPages.size)
+                }
+
+                // Restore reading direction and mode from persisted session
+                val loadedDirection = resolveReadingDirection(session)
+                val loadedMode = resolveReadingMode(session)
+
+                // Guard against empty comicPages list (e.g. content:// URIs extracted by UI layer)
                 if (comicPages.isEmpty()) {
-                    Log.w("ComicReaderViewModel", "Comic has no pages: $comicPath")
-                    
-                    // Ensure session exists in database with zero pages
+                    Log.w("ComicReaderViewModel", "Comic has no directly extracted pages: $comicPath")
+
+                    // Ensure session exists in database without discarding saved progress or preferences
                     comicPanelDao.insertReadingSession(session)
-                    
+
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         comicTitle = session.comicTitle,
-                        totalPages = 0,
-                        currentPage = 0,
+                        totalPages = session.totalPages,
+                        currentPage = session.currentPage,
+                        readingDirection = loadedDirection,
+                        readingMode = loadedMode,
                         readingSession = session,
                         error = "Comic contains no readable pages"
                     )
                     return@launch
                 }
-                
+
                 // Ensure session exists in database before updates
                 comicPanelDao.insertReadingSession(session)
-                
-                // Restore reading direction and mode
-                val loadedDirection = when {
-                    session.readingDirection == "RIGHT_TO_LEFT" || session.isRightToLeft -> ReadingDirection.RIGHT_TO_LEFT
-                    session.readingDirection == "VERTICAL" -> ReadingDirection.VERTICAL
-                    else -> ReadingDirection.LEFT_TO_RIGHT
-                }
-                val loadedMode = when (session.readingMode) {
-                    "WEBTOON", "CONTINUOUS_VERTICAL" -> ReadingMode.WEBTOON
-                    "CONTINUOUS_HORIZONTAL" -> ReadingMode.CONTINUOUS_HORIZONTAL
-                    else -> ReadingMode.PAGE_BY_PAGE
-                }
 
                 // Try to import existing panel data
                 comicDataService.importPanelDataFromFile(comicId, comicPath)
@@ -469,6 +466,15 @@ class ComicReaderViewModel @Inject constructor(
     fun reportProgress(page: Int, panel: Int = 0) {
         updateReadingProgress(page, panel)
     }
+
+    fun syncPageCount(totalPages: Int) {
+        if (totalPages > 0 && _uiState.value.totalPages != totalPages) {
+            _uiState.value = _uiState.value.copy(
+                totalPages = totalPages,
+                readingSession = _uiState.value.readingSession?.copy(totalPages = totalPages)
+            )
+        }
+    }
     
     /**
      * Navigate to next panel
@@ -515,11 +521,39 @@ class ComicReaderViewModel @Inject constructor(
     
     // Helper methods
     
+    private fun resolveReadingDirection(session: ComicReadingSession): ReadingDirection = when {
+        session.readingDirection == "RIGHT_TO_LEFT" || session.isRightToLeft -> ReadingDirection.RIGHT_TO_LEFT
+        session.readingDirection == "VERTICAL" -> ReadingDirection.VERTICAL
+        else -> ReadingDirection.LEFT_TO_RIGHT
+    }
+
+    private fun resolveReadingMode(session: ComicReadingSession): ReadingMode = when (session.readingMode) {
+        "WEBTOON", "CONTINUOUS_VERTICAL" -> ReadingMode.WEBTOON
+        "CONTINUOUS_HORIZONTAL" -> ReadingMode.CONTINUOUS_HORIZONTAL
+        else -> ReadingMode.PAGE_BY_PAGE
+    }
+
+    private fun resolveLocalComicPath(comicPath: String): String =
+        if (comicPath.startsWith("file://")) Uri.parse(comicPath).path ?: comicPath else comicPath
+
+    private fun extractDirectoryImages(file: File): List<String> {
+        if (!file.isDirectory) return emptyList()
+        val supportedExtensions = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
+        return file.listFiles()
+            ?.filter { it.extension.lowercase() in supportedExtensions }
+            ?.sortedBy { it.name }
+            ?.map { it.absolutePath }
+            .orEmpty()
+    }
+
     private suspend fun extractPages(comicPath: String): MutableList<String> {
         return withContext(Dispatchers.IO) {
-            val file = File(comicPath)
+            val file = File(resolveLocalComicPath(comicPath))
             val pages = mutableListOf<String>()
-            
+            if (!file.exists()) {
+                return@withContext pages
+            }
+
             when (file.extension.lowercase()) {
                 "cbz", "zip" -> {
                     // Extract ZIP/CBZ
@@ -573,15 +607,7 @@ class ComicReaderViewModel @Inject constructor(
                         }
                     archive.close()
                 }
-                else -> {
-                    // Directory of images
-                    if (file.isDirectory) {
-                        file.listFiles()
-                            ?.filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp") }
-                            ?.sortedBy { it.name }
-                            ?.forEach { pages.add(it.absolutePath) }
-                    }
-                }
+                else -> pages.addAll(extractDirectoryImages(file))
             }
             
             pages
