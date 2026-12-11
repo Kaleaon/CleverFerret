@@ -219,9 +219,9 @@
     "note": "Already redirects",
     "replacement": "MediaRoutes.WEB_FICTION"
   },
-  "webfiction_story/{storyId}": {
+  "webfiction_story/{mediaId}": {
     "kind": "remap",
-    "note": "Legacy view model reads mediaId, which this route does not supply",
+    "note": "Legacy route supplies mediaId and default mediaType=webfiction for ReaderViewModel",
     "replacement": "MediaRoutes.readerRoute(\"webfiction\", id)"
   }
 }

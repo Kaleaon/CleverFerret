@@ -99,9 +99,17 @@ fun NavGraphBuilder.legacyContentRoutes(
         }
     }
     
-    composable("webfiction_story/{storyId}") { backStackEntry ->
-        val storyId = backStackEntry.arguments?.getString("storyId") ?: ""
-        val viewModel: ReaderViewModel = hiltViewModel()
+    composable(
+        route = "webfiction_story/{mediaId}",
+        arguments = listOf(
+            navArgument("mediaId") { type = NavType.StringType },
+            navArgument("mediaType") {
+                type = NavType.StringType
+                defaultValue = "webfiction"
+            }
+        )
+    ) { backStackEntry ->
+        val viewModel: ReaderViewModel = hiltViewModel(backStackEntry)
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         
         MediaReaderScreen(
