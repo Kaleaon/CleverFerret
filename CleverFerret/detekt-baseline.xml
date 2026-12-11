@@ -276,7 +276,6 @@
     <ID>CyclomaticComplexMethod:UniversalSearchEngine.kt$UniversalSearchEngine$private suspend fun searchMediaItems( textQuery: String, mediaTypes: List&lt;String&gt;, tagIds: List&lt;Long&gt;, filters: UniversalSearchFilters, sortBy: UniversalSortBy, sortDescending: Boolean, limit: Int, offset: Int ): List&lt;EngineSearchResult&gt;</ID>
     <ID>CyclomaticComplexMethod:UniversalTagSiteHelpers.kt$internal fun categorizeRoyalRoadTag(tagName: String): TagCategory</ID>
     <ID>CyclomaticComplexMethod:UserLibraryBackupService.kt$UserLibraryBackupService$suspend fun restoreFromBackup( backupPath: String, mergeMode: Boolean = true ): RestoreResult</ID>
-    <ID>CyclomaticComplexMethod:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:VisualizerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualizerScreen( onBack: () -&gt; Unit, onNavigateToPresets: () -&gt; Unit = {}, viewModel: VisualizerViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:VisualizerViewModel.kt$VisualizerViewModel$fun initialize()</ID>
     <ID>CyclomaticComplexMethod:WaveformGenerator.kt$WaveformGenerator$suspend fun generate( file: File, durationMsHint: Long? = null, maxSamples: Int = DEFAULT_TARGET_SAMPLES, frameDurationMs: Int = DEFAULT_FRAME_DURATION_MS ): WaveformResult?</ID>
@@ -1795,25 +1794,15 @@
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@Composable private fun EditTagDialog( tag: UnifiedTag, categories: List&lt;TagCategory&gt;, currentCategoryIds: List&lt;Long&gt;, onDismiss: () -&gt; Unit, onSave: (UnifiedTag, List&lt;Long&gt;) -&gt; Unit )</ID>
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@Composable private fun TagRow( tag: UnifiedTag, onEdit: () -&gt; Unit, onDelete: () -&gt; Unit, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalTagManagerScreen( navController: NavController, viewModel: UniversalTagManagerViewModel = hiltViewModel() )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun EnhancedVideoControls( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun ErrorOverlay( error: String, onRetry: () -&gt; Unit, onSwitchPlayer: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun ExoPlayerView( playerView: PlayerView?, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun PlayerInfoOverlay( playerState: UniversalPlayerState, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun SystemPlayerView( videoUri: Uri, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun VLCPlayerView( vlcVideoLayout: Any?, // VLCVideoLayout?, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalVideoPlayerScreen( videoUri: Uri, viewModel: UniversalVideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:UpdateItem.kt$@Composable internal fun UpdateItem( update: WebFictionUpdate, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UrlImportDialog.kt$@Composable internal fun UrlImportDialog( url: String, onUrlChange: (String) -&gt; Unit, onDismiss: () -&gt; Unit, onImport: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UserFeedback.kt$@Composable fun UserFeedbackSnackbarHost( hostState: SnackbarHostState, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VerticalIndicator.kt$@Composable internal fun VerticalIndicator( icon: androidx.compose.ui.graphics.vector.ImageVector, level: Float )</ID>
     <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun BottomControlsBar( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
-    <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun EnhancedVideoControls( playerState: com.universalmedialibrary.ui.player.UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun TopControlsBar( title: String, currentChapter: String?, onBack: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit )</ID>
     <ID>FunctionNaming:VideoLibraryScreen.kt$@Composable private fun VideoCard( video: VideoItem, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:VideoLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VideoLibraryScreen( navController: NavController, viewModel: VideoLibraryViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:VideoPlayerBottomBar.kt$@Composable internal fun VideoPlayerBottomBar( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:VideoPlayerScreen.kt$@Composable fun VideoPlayerScreen( videoId: Long, onBack: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:VideoPlayerTopBar.kt$@Composable internal fun VideoPlayerTopBar( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VisualControls.kt$@Composable private fun BrightnessControl( brightness: Float, onBrightnessChange: (Float) -&gt; Unit )</ID>
     <ID>FunctionNaming:VisualControls.kt$@Composable private fun ColorTemperatureControl( temperature: Float, onTemperatureChange: (Float) -&gt; Unit )</ID>
@@ -2625,8 +2614,6 @@
     <ID>LongMethod:UniversalTagManagerScreen.kt$@Composable private fun TagRow( tag: UnifiedTag, onEdit: () -&gt; Unit, onDelete: () -&gt; Unit, onClick: () -&gt; Unit )</ID>
     <ID>LongMethod:UniversalTagManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalTagManagerScreen( navController: NavController, viewModel: UniversalTagManagerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:UniversalTagSiteHelpers2.kt$internal suspend fun browseScribbleHubByTags(criteria: StorySearchCriteria): Result&lt;StorySearchResult&gt;</ID>
-    <ID>LongMethod:UniversalVideoPlayerScreen.kt$@Composable private fun EnhancedVideoControls( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:UniversalVideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalVideoPlayerScreen( videoUri: Uri, viewModel: UniversalVideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:UpdateItem.kt$@Composable internal fun UpdateItem( update: WebFictionUpdate, onClick: () -&gt; Unit )</ID>
     <ID>LongMethod:UserLibraryBackupService.kt$UserLibraryBackupService$suspend fun restoreFromBackup( backupPath: String, mergeMode: Boolean = true ): RestoreResult</ID>
     <ID>LongMethod:VideoControlsComponents.kt$@Composable fun BottomControlsBar( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
@@ -2634,7 +2621,6 @@
     <ID>LongMethod:VideoLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VideoLibraryScreen( navController: NavController, viewModel: VideoLibraryViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:VideoLibraryViewModel.kt$VideoLibraryViewModel$fun scanVideos()</ID>
     <ID>LongMethod:VideoPlayerBottomBar.kt$@Composable internal fun VideoPlayerBottomBar( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:VideoPlayerTopBar.kt$@Composable internal fun VideoPlayerTopBar( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:VisualControls.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualControlsPanel( visualSettings: VisualSettings, onSettingsChanged: (VisualSettings) -&gt; Unit, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:VisualizerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualizerScreen( onBack: () -&gt; Unit, onNavigateToPresets: () -&gt; Unit = {}, viewModel: VisualizerViewModel = hiltViewModel() )</ID>
@@ -2959,9 +2945,7 @@
     <ID>LongParameterList:UniversalTagBrowserScreen.kt$( category: TagCategory, tags: List&lt;WebFictionTag&gt;, selectedTags: List&lt;String&gt;, isExpanded: Boolean, onToggleExpand: () -&gt; Unit, onTagToggle: (String) -&gt; Unit )</ID>
     <ID>LongParameterList:UniversalTagBrowserViewModel.kt$UniversalTagBrowserViewModel$( throwable: Throwable, fallbackTitle: String, fallbackRating: String?, mediaType: String?, tags: List&lt;String&gt;, retry: () -&gt; Unit )</ID>
     <ID>LongParameterList:UniversalTagSearchModule.kt$UniversalTagSearchModule$( smartCollectionEngine: SmartCollectionEngine, tagRepository: TagRepository, tagHierarchyDao: TagHierarchyDao, smartCollectionDao: SmartCollectionDao, mediaItemDao: MediaItemDao, metadataDao: MetadataDao )</ID>
-    <ID>LongParameterList:UniversalVideoPlayerScreen.kt$( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoControlsComponents.kt$( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
-    <ID>LongParameterList:VideoControlsComponents.kt$( playerState: com.universalmedialibrary.ui.player.UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoControlsComponents.kt$( title: String, currentChapter: String?, onBack: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit )</ID>
     <ID>LongParameterList:VideoPlayerBottomBar.kt$( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoPlayerTopBar.kt$( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
@@ -5736,11 +5720,6 @@
     <ID>MagicNumber:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$5</ID>
     <ID>MagicNumber:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$6</ID>
     <ID>MagicNumber:UniversalTagSiteHelpers2.kt$50</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$0.5f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$0.75f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$1.25f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$1.5f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$3</ID>
     <ID>MagicNumber:UserLibraryBackupService.kt$UserLibraryBackupService$1024</ID>
     <ID>MagicNumber:UtilityIcons.kt$10.0f</ID>
     <ID>MagicNumber:UtilityIcons.kt$10.34f</ID>
@@ -5842,12 +5821,7 @@
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$512</ID>
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$65535</ID>
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$8</ID>
-    <ID>MagicNumber:VideoControlsComponents.kt$10_000</ID>
     <ID>MagicNumber:VideoLibraryScreen.kt$60</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$0.8f</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$10000</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$10000L</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$3000</ID>
     <ID>MagicNumber:VideoPlayerWidget.kt$VideoPlayerWidget.Companion$63</ID>
     <ID>MagicNumber:VisualControls.kt$0xFF263238</ID>
     <ID>MagicNumber:VisualControls.kt$0xFF3E2723</ID>
@@ -6373,7 +6347,6 @@
     <ID>MaxLineLength:UniversalSearchAndDiscoveryScreen.kt$navController?.navigate(MediaRoutes.mediaDetailRoute(item.mediaItem.mediaType, item.mediaItem.itemId.toString()))</ID>
     <ID>MaxLineLength:UniversalSearchViewModel.kt$UniversalSearchViewModel$mediaTypes = if (typeFilter != "ALL" &amp;&amp; typeFilter != "WEB_FICTION" &amp;&amp; typeFilter != "TAGS") listOf(typeFilter) else emptyList()</ID>
     <ID>MaxLineLength:UniversalTagExplorerScreen.kt$text = "${uiState.totalCount} tags ${uiState.selectedMediaType?.let { "• ${mediaTypeLabel(it)}" } ?: ""}".trim()</ID>
-    <ID>MaxLineLength:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$safeInvoke(vlcPlayer, "attachViews", arrayOf(layoutClass, Any::class.java, Boolean::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!), layout, null, false, false)</ID>
     <ID>MaxLineLength:VisualizerScreen.kt$text = "CleverFerret needs microphone permission to analyze your current audio playback and render live visualizations. We never record or store your audio."</ID>
     <ID>MaxLineLength:WebFictionService.kt$WebFictionService$ingestionPipeline</ID>
     <ID>MaxLineLength:WebFictionUrlHelpers.kt$"Unsupported site. Use AO3, FanFiction.Net, Royal Road, WebNovel, Wattpad, Scribble Hub, FimFiction, or supported adult-source domains."</ID>
@@ -6600,7 +6573,6 @@
     <ID>ReturnCount:loadFileItems.kt$internal fun loadFileItems(directory: File, settings: FileBrowserSettings): List&lt;FileItem&gt;</ID>
     <ID>SpreadOperator:MediaFormatTagExtractor.kt$MediaFormatTagExtractor$(*DELIMITERS)</ID>
     <ID>SpreadOperator:MediaScannerService.kt$MediaScannerService$(*delimiters)</ID>
-    <ID>SpreadOperator:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$(method, *paramTypes)</ID>
     <ID>SwallowedException:AILibraryBrowserService.kt$AILibraryBrowserService$e: Exception</ID>
     <ID>SwallowedException:AIReadingProgressService.kt$AIReadingProgressService$e: Exception</ID>
     <ID>SwallowedException:AO3Adapter.kt$AO3Adapter$e: Exception</ID>
@@ -6785,7 +6757,6 @@
     <ID>SwallowedException:UniversalSearchEngine.kt$UniversalSearchEngine$e: Exception</ID>
     <ID>SwallowedException:UniversalTagManagerScreen.kt$e: Exception</ID>
     <ID>SwallowedException:UniversalTagSiteHelpers.kt$e: Exception</ID>
-    <ID>SwallowedException:UniversalVideoPlayerScreen.kt$e: Exception</ID>
     <ID>SwallowedException:UserLibraryBackupService.kt$UserLibraryBackupService$e: Exception</ID>
     <ID>SwallowedException:VisualizerPreset.kt$VisualizerPresetManager$e: Exception</ID>
     <ID>SwallowedException:WebDavClient.kt$WebDavClient$e: Exception</ID>
@@ -7160,11 +7131,8 @@
     <ID>TooGenericExceptionCaught:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalTagSiteHelpers.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalTagSiteHelpers2.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UniversalVideoPlayerScreen.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UserLibraryBackupService.kt$UserLibraryBackupService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VideoLibraryViewModel.kt$VideoLibraryViewModel$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:VideoPlayerViewModel.kt$VideoPlayerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VisualizerPreset.kt$VisualizerPresetManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WaveformGenerator.kt$WaveformGenerator$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WebComicScraperService.kt$WebComicScraperService$e: Exception</ID>
@@ -7481,12 +7449,8 @@
     <ID>UnusedParameter:UniversalTagManager.kt$UniversalTagManager$mediaType: String</ID>
     <ID>UnusedParameter:UniversalTagSiteHelpers.kt$criteria: StorySearchCriteria</ID>
     <ID>UnusedParameter:UniversalTagSiteHelpers2.kt$criteria: StorySearchCriteria</ID>
-    <ID>UnusedParameter:UniversalVideoPlayerScreen.kt$onAudioTrackChange: (Int) -&gt; Unit</ID>
-    <ID>UnusedParameter:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$uri: Uri</ID>
     <ID>UnusedParameter:UserLibraryBackupService.kt$UserLibraryBackupService$mergeMode: Boolean = true</ID>
     <ID>UnusedParameter:VideoControlsComponents.kt$onChapters: (() -&gt; Unit)? = null</ID>
-    <ID>UnusedParameter:VideoControlsComponents.kt$onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit</ID>
-    <ID>UnusedParameter:VideoPlayerScreen.kt$videoId: Long</ID>
     <ID>UnusedParameter:WebContentSection.kt$uiState: SettingsUiState</ID>
     <ID>UnusedParameter:WebContentSection.kt$viewModel: SettingsViewModel</ID>
     <ID>UnusedParameter:WebFictionExtractors.kt$story: WebFictionStory</ID>
@@ -11106,10 +11070,6 @@
     <ID>WildcardImport:UniversalTagManagerViewModel.kt$import kotlinx.coroutines.flow.*</ID>
     <ID>WildcardImport:UniversalTagSearchModule.kt$import com.universalmedialibrary.data.local.dao.*</ID>
     <ID>WildcardImport:UniversalTagSearchModule.kt$import com.universalmedialibrary.services.search.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.foundation.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.foundation.layout.*</ID>
@@ -11155,10 +11115,6 @@
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import com.universalmedialibrary.ui.media.theme.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.foundation.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.foundation.gestures.*</ID>
