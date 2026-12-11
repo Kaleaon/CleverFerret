@@ -58,6 +58,11 @@ class SettingsRepository @Inject constructor(
         val AUTO_SCAN_INTERVAL_HOURS = stringPreferencesKey("auto_scan_interval_hours")
         val AUTO_SCAN_WIFI_ONLY = booleanPreferencesKey("auto_scan_wifi_only")
 
+        // Remote server periodic sync (WorkManager-driven)
+        val REMOTE_SYNC_ENABLED = booleanPreferencesKey("remote_sync_enabled")
+        val REMOTE_SYNC_INTERVAL_MINUTES = stringPreferencesKey("remote_sync_interval_minutes")
+        val REMOTE_SYNC_WIFI_ONLY = booleanPreferencesKey("remote_sync_wifi_only")
+
         // Metadata
         val AUTO_FETCH_METADATA = booleanPreferencesKey("auto_fetch_metadata")
         val PREFER_EMBEDDED_METADATA = booleanPreferencesKey("prefer_embedded_metadata")
@@ -214,6 +219,22 @@ class SettingsRepository @Inject constructor(
 
     val autoScanWifiOnlyFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.AUTO_SCAN_WIFI_ONLY] ?: true
+    }
+
+    // ===== Remote server periodic sync =====
+    val remoteSyncEnabledFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_ENABLED] ?: true
+    }
+
+    val remoteSyncIntervalMinutesFlow: Flow<Long> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_INTERVAL_MINUTES]
+            ?.toLongOrNull()
+            ?.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES)
+            ?: DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES
+    }
+
+    val remoteSyncWifiOnlyFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_WIFI_ONLY] ?: false
     }
 
     // ===== Metadata =====
@@ -374,6 +395,26 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    // ===== Remote server periodic sync setters =====
+    suspend fun setRemoteSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRemoteSyncIntervalMinutes(intervalMinutes: Long) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_INTERVAL_MINUTES] =
+                intervalMinutes.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES).toString()
+        }
+    }
+
+    suspend fun setRemoteSyncWifiOnly(wifiOnly: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_WIFI_ONLY] = wifiOnly
+        }
+    }
+
     // ===== Metadata setters =====
     suspend fun setAutoFetchMetadata(enabled: Boolean) {
         context.dataStore.edit { preferences ->
@@ -475,6 +516,11 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.IMPORT_SORTER_DUPLICATE_STRATEGY] = strategy
         }
+    }
+
+    companion object {
+        const val MIN_REMOTE_SYNC_INTERVAL_MINUTES = 15L
+        const val DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES = 60L
     }
 }
 

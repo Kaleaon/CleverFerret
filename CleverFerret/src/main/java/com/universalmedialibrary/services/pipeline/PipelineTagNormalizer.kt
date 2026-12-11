@@ -55,6 +55,24 @@ object PipelineTagNormalizer {
             .toList()
     }
 
+    /**
+     * Splits delimited entries, trims whitespace, filters blanks, restricts each tag
+     * to [MAX_TAG_LENGTH] characters, and deduplicates case-insensitively while
+     * preserving the first-seen casing.
+     */
+    fun normalizePreservingCase(rawTags: Iterable<String?>): List<String> {
+        return rawTags
+            .asSequence()
+            .filterNotNull()
+            .flatMap { it.split(',', ';', '|').asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { truncateTag(it) }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .toList()
+    }
+
     private fun truncateTag(tag: String): String {
         return if (tag.length > MAX_TAG_LENGTH) {
             tag.take(MAX_TAG_LENGTH).trim()

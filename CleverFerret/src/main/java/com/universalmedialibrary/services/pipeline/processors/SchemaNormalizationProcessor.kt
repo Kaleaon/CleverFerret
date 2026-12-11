@@ -44,8 +44,10 @@ class SchemaNormalizationProcessor @Inject constructor() : MetadataPipelineProce
         val common = buildCommonMetadata(itemId, normalizedTitle, sortTitle, raw, context)
         val (bookMeta, musicMeta, movieMeta) = buildTypeSpecificMetadata(itemId, context.mediaType, raw, file)
         val normalizedTags = PipelineTagNormalizer.normalize(
-            context.normalizedTags + PipelineTagNormalizer.extractTagCandidates(raw)
+            context.normalizedTags + context.tags + PipelineTagNormalizer.extractTagCandidates(raw)
         )
+        val normalizedGenres = PipelineTagNormalizer.normalizePreservingCase(context.genres + raw.genres)
+        val accumulatedTags = PipelineTagNormalizer.normalizePreservingCase(context.tags + raw.tags + raw.genres)
 
         val confidenceBonus = calculateCompletenessBonus(normalizedTitle, raw)
         val updatedConfidence = (context.confidenceScore + confidenceBonus).coerceIn(0f, 1.0f)
@@ -56,6 +58,8 @@ class SchemaNormalizationProcessor @Inject constructor() : MetadataPipelineProce
             musicTrackMetadata = musicMeta,
             movieMetadata = movieMeta,
             normalizedTags = normalizedTags,
+            tags = accumulatedTags,
+            genres = normalizedGenres,
             confidenceScore = updatedConfidence
         )
     }

@@ -202,7 +202,9 @@ class CalibreSafSyncTest {
             database = testDb,
             mediaItemDao = mockMediaItemDao,
             metadataDao = mockMetadataDao,
-            calibreReader = calibreReader
+            calibreReader = calibreReader,
+            unifiedTagDao = mockk(relaxed = true),
+            tagIndexingListener = mockk(relaxed = true)
         )
 
         var progressCalls = 0
@@ -249,7 +251,9 @@ class CalibreSafSyncTest {
                 database = testDb,
                 mediaItemDao = mediaItemDao,
                 metadataDao = metadataDao,
-                calibreReader = calibreReader
+                calibreReader = calibreReader,
+                unifiedTagDao = testDb.unifiedTagDao(),
+                tagIndexingListener = mockk(relaxed = true)
             )
 
             val service = CalibreIntegrationService(

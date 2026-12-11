@@ -29,12 +29,36 @@ import javax.inject.Singleton
  * Direct persistence with `isVerified = true` is prohibited.
  */
 @Singleton
-class StagingPersistenceProcessor @Inject constructor(
-    private val mediaItemDao: MediaItemDao,
-    private val metadataDao: MetadataDao,
-    private val metadataStagingRepository: MetadataStagingRepository,
-    private val unifiedTagDao: UnifiedTagDao
-) : MetadataPipelineProcessor {
+class StagingPersistenceProcessor : MetadataPipelineProcessor {
+
+    private val mediaItemDao: MediaItemDao
+    private val metadataDao: MetadataDao
+    private val metadataStagingRepository: MetadataStagingRepository
+    private val unifiedTagDao: UnifiedTagDao?
+
+    @Inject
+    constructor(
+        mediaItemDao: MediaItemDao,
+        metadataDao: MetadataDao,
+        metadataStagingRepository: MetadataStagingRepository,
+        unifiedTagDao: UnifiedTagDao
+    ) {
+        this.mediaItemDao = mediaItemDao
+        this.metadataDao = metadataDao
+        this.metadataStagingRepository = metadataStagingRepository
+        this.unifiedTagDao = unifiedTagDao
+    }
+
+    constructor(
+        mediaItemDao: MediaItemDao,
+        metadataDao: MetadataDao,
+        metadataStagingRepository: MetadataStagingRepository
+    ) {
+        this.mediaItemDao = mediaItemDao
+        this.metadataDao = metadataDao
+        this.metadataStagingRepository = metadataStagingRepository
+        this.unifiedTagDao = null
+    }
 
     override val stage: PipelineStage = PipelineStage.STAGING_PERSISTENCE
     override val name: String = "StagingPersistenceProcessor"
@@ -97,8 +121,12 @@ class StagingPersistenceProcessor @Inject constructor(
         context.musicTrackMetadata?.let { metadataDao.insertMetadataMusicTrack(it.copy(itemId = itemId)) }
         context.movieMetadata?.let { metadataDao.insertMetadataMovie(it.copy(itemId = itemId)) }
 
-        val normalizedTags = PipelineTagNormalizer.normalize(context.normalizedTags)
-        val stagedTagsString = normalizedTags.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        val normalizedTags = PipelineTagNormalizer.normalize(
+            context.normalizedTags + context.tags + context.genres
+        )
+        val combinedTags = PipelineTagNormalizer.normalizePreservingCase(context.tags + context.genres)
+        val stagedTags = if (combinedTags.isNotEmpty()) combinedTags else normalizedTags
+        val stagedTagsString = stagedTags.takeIf { it.isNotEmpty() }?.joinToString(", ")
 
         val candidateId = metadataStagingRepository.stageMetadataCommon(
             itemId = itemId,
@@ -114,6 +142,7 @@ class StagingPersistenceProcessor @Inject constructor(
             mediaItem = mediaItem,
             normalizedCommon = commonToStage,
             normalizedTags = normalizedTags,
+            tags = combinedTags,
             warnings = context.warnings + tagWarnings,
             status = PipelineStatus.STAGED,
             isStaged = true,
@@ -126,12 +155,13 @@ class StagingPersistenceProcessor @Inject constructor(
         itemId: Long,
         tags: List<String>
     ): List<String> {
+        val tagDao = unifiedTagDao ?: return emptyList()
         if (tags.isEmpty()) return emptyList()
 
         return withContext(Dispatchers.IO) {
             val warnings = mutableListOf<String>()
             val existingTags = try {
-                unifiedTagDao.getTagsForItemSync(itemId)
+                tagDao.getTagsForItemSync(itemId)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load existing tags for item $itemId", e)
                 warnings.add("Failed to load existing tags for item $itemId: ${e.message ?: "Unknown error"}")
@@ -146,10 +176,10 @@ class StagingPersistenceProcessor @Inject constructor(
                     continue
                 }
                 try {
-                    val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
+                    val tagId = tagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
                     if (tagId > 0L && existingTagIds.add(tagId)) {
-                        unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
-                        unifiedTagDao.recalculateUsageCount(tagId)
+                        tagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+                        tagDao.recalculateUsageCount(tagId)
                         existingTagNames.add(tagName.lowercase(Locale.ROOT))
                     }
                 } catch (e: Exception) {

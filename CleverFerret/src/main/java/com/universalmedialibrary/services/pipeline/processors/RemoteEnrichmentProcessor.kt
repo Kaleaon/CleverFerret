@@ -40,12 +40,7 @@ class RemoteEnrichmentProcessor @Inject constructor(
         val common = context.normalizedCommon ?: return context
         val targetMediaType = mapToPluginMediaType(context.mediaType)
 
-        val providers = try {
-            pluginRegistry.getMetadataProviders().filter { targetMediaType in it.supportedMediaTypes }
-        } catch (_: Exception) {
-            emptyList()
-        }
-
+        val providers = getMatchingProviders(targetMediaType)
         if (providers.isEmpty()) return context
 
         val primaryCreator = context.rawMetadata?.creators?.firstOrNull()
@@ -61,8 +56,10 @@ class RemoteEnrichmentProcessor @Inject constructor(
 
         var enrichedCommon = common
         var enrichedBook = context.bookMetadata
-        var enrichedTags = context.normalizedTags
+        var enrichedNormalizedTags = context.normalizedTags
         val enrichments = context.pluginEnrichments.toMutableMap()
+        var enrichedTags = context.tags
+        var enrichedGenres = context.genres
         var updatedSource = context.metadataSource
         var confidenceBoost = 0f
 
@@ -79,13 +76,14 @@ class RemoteEnrichmentProcessor @Inject constructor(
 
                     enrichedCommon = applyCommonEnrichment(enrichedCommon, searchResult, details)
                     enrichedBook = applyBookEnrichment(enrichedBook, details)
-                    enrichedTags = applyTagEnrichment(enrichedTags, details)
+                    enrichedNormalizedTags = applyNormalizedTagEnrichment(enrichedNormalizedTags, details)
+                    val (mergedTags, mergedGenres) = applyTagEnrichment(enrichedTags, enrichedGenres, details)
+                    enrichedTags = mergedTags
+                    enrichedGenres = mergedGenres
 
                     enrichments[provider.id] = searchResult.id
                     updatedSource = "$updatedSource + ${provider.name}"
                     confidenceBoost += ENRICHMENT_CONFIDENCE_BOOST
-
-                    // Limit enrichment to first successful provider
                     break
                 }
             } catch (_: Exception) {
@@ -98,11 +96,32 @@ class RemoteEnrichmentProcessor @Inject constructor(
         return context.copy(
             normalizedCommon = enrichedCommon,
             bookMetadata = enrichedBook,
-            normalizedTags = enrichedTags,
-            pluginEnrichments = enrichments,
+            normalizedTags = enrichedNormalizedTags,
+            pluginEnrichments = enrichments.toMap(),
+            tags = enrichedTags,
+            genres = enrichedGenres,
             confidenceScore = updatedConfidence,
             metadataSource = updatedSource
         )
+    }
+
+    private fun getMatchingProviders(
+        targetMediaType: PluginMediaType
+    ) = try {
+        pluginRegistry.getMetadataProviders().filter { targetMediaType in it.supportedMediaTypes }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun applyTagEnrichment(
+        existingTags: List<String>,
+        existingGenres: List<String>,
+        details: MediaMetadata?
+    ): Pair<List<String>, List<String>> {
+        if (details == null) return existingTags to existingGenres
+        val mergedGenres = PipelineTagNormalizer.normalizePreservingCase(existingGenres + details.genres)
+        val mergedTags = PipelineTagNormalizer.normalizePreservingCase(existingTags + details.genres + details.tags)
+        return mergedTags to mergedGenres
     }
 
     private fun applyCommonEnrichment(
@@ -146,7 +165,7 @@ class RemoteEnrichmentProcessor @Inject constructor(
         return updated
     }
 
-    private fun applyTagEnrichment(
+    private fun applyNormalizedTagEnrichment(
         existingTags: List<String>,
         details: MediaMetadata?
     ): List<String> {

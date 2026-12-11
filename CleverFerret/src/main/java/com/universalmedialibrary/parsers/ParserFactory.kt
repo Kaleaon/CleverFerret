@@ -150,16 +150,16 @@ object ParserFactory {
             val creators = buildList {
                 metadata.author?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
-            val extractedTags = buildList {
-                addAll(metadata.keywords.filter { it.isNotBlank() })
-                metadata.subject?.takeIf { it.isNotBlank() }?.let { add(it) }
-                metadata.customProperties["tags"]?.takeIf { it.isNotBlank() }?.let { add(it) }
-                metadata.customProperties["keywords"]?.takeIf { it.isNotBlank() }?.let { add(it) }
-            }
-            val extractedGenres = buildList {
-                metadata.customProperties["genre"]?.takeIf { it.isNotBlank() }?.let { add(it) }
-                metadata.customProperties["genres"]?.takeIf { it.isNotBlank() }?.let { add(it) }
-            }
+            val tags = buildList {
+                addAll(metadata.keywords)
+                metadata.subject?.let { add(it) }
+                metadata.customProperties["tags"]?.let { add(it) }
+                metadata.customProperties["keywords"]?.let { add(it) }
+            }.map { it.trim() }.filter { it.isNotEmpty() }
+            val genres = buildList {
+                metadata.customProperties["genre"]?.let { add(it) }
+                metadata.customProperties["genres"]?.let { add(it) }
+            }.map { it.trim() }.filter { it.isNotEmpty() }
 
             com.universalmedialibrary.services.pipeline.RawMetadata(
                 title = metadata.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
@@ -178,8 +178,8 @@ object ParserFactory {
                     put("tableCount", normalizedDoc.extractedTables.size.toString())
                     putAll(metadata.customProperties)
                 },
-                tags = extractedTags,
-                genres = extractedGenres
+                tags = tags,
+                genres = genres
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(

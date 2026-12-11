@@ -15,6 +15,9 @@ interface AnnotationDao {
     @Query("SELECT * FROM text_annotations WHERE itemId = :itemId AND isDeleted = 0 ORDER BY chapterIndex, startOffset")
     fun getAnnotationsForBook(itemId: Long): Flow<List<TextAnnotation>>
 
+    @Query("SELECT * FROM text_annotations WHERE itemId = :itemId AND isDeleted = 0 ORDER BY chapterIndex, startOffset")
+    suspend fun getAnnotationsForBookSync(itemId: Long): List<TextAnnotation>
+
     @Query("SELECT * FROM text_annotations WHERE itemId = :itemId AND chapterIndex = :chapterIndex AND isDeleted = 0 ORDER BY startOffset")
     fun getAnnotationsForChapter(itemId: Long, chapterIndex: Int): Flow<List<TextAnnotation>>
 
