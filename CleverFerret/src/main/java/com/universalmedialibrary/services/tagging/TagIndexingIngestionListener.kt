@@ -15,6 +15,15 @@ interface TagIndexingIngestionListener {
     fun onMediaItemIngested(mediaItem: MediaItem)
 
     /**
+     * Non-blocking callback invoked when an external importer (e.g., Calibre) ingests a MediaItem
+     * along with externally-sourced tags that should be normalized and registered in the unified
+     * tag index alongside format-extracted tags.
+     */
+    fun onExternalTagsIngested(mediaItem: MediaItem, externalTags: List<String>) {
+        onMediaItemIngested(mediaItem)
+    }
+
+    /**
      * Directly processes and indexes tags for a specific media item.
      *
      * @param mediaItem The media item to index tags for

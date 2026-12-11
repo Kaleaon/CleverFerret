@@ -26,6 +26,9 @@ interface ExternalMediaEntityDao {
     @Query("SELECT * FROM external_media_entities WHERE providerId = :providerId AND externalId = :externalId LIMIT 1")
     suspend fun getByProviderAndExternalId(providerId: String, externalId: String): ExternalMediaEntity?
 
+    @Query("SELECT * FROM external_media_entities WHERE providerId = :providerId AND mediaItemId = :mediaItemId LIMIT 1")
+    suspend fun getByProviderAndMediaItemId(providerId: String, mediaItemId: Long): ExternalMediaEntity?
+
     @Query("SELECT * FROM external_media_entities WHERE providerId = :providerId")
     suspend fun getEntitiesByProvider(providerId: String): List<ExternalMediaEntity>
 

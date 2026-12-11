@@ -1,13 +1,16 @@
 package com.universalmedialibrary.data.repository
 
+import com.universalmedialibrary.data.local.dao.ExternalMediaEntityDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
+import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
 import com.universalmedialibrary.data.local.entity.TagType
+import com.universalmedialibrary.services.integration.calibre.CalibreSqliteBridge
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,13 +19,51 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class MetadataStagingRepository @Inject constructor(
-    private val stagedMetadataCandidateDao: StagedMetadataCandidateDao,
-    private val metadataDao: MetadataDao,
-    private val mediaItemDao: MediaItemDao,
-    private val unifiedTagDao: UnifiedTagDao,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
-) {
+@Suppress("LongParameterList")
+class MetadataStagingRepository {
+
+    private val stagedMetadataCandidateDao: StagedMetadataCandidateDao
+    private val metadataDao: MetadataDao
+    private val mediaItemDao: MediaItemDao
+    private val unifiedTagDao: UnifiedTagDao
+    private val ioDispatcher: CoroutineDispatcher
+    private val externalMediaEntityDao: ExternalMediaEntityDao?
+    private val calibreSqliteBridge: CalibreSqliteBridge?
+
+    @Inject
+    constructor(
+        stagedMetadataCandidateDao: StagedMetadataCandidateDao,
+        metadataDao: MetadataDao,
+        mediaItemDao: MediaItemDao,
+        unifiedTagDao: UnifiedTagDao,
+        ioDispatcher: CoroutineDispatcher,
+        externalMediaEntityDao: ExternalMediaEntityDao,
+        calibreSqliteBridge: CalibreSqliteBridge
+    ) {
+        this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
+        this.metadataDao = metadataDao
+        this.mediaItemDao = mediaItemDao
+        this.unifiedTagDao = unifiedTagDao
+        this.ioDispatcher = ioDispatcher
+        this.externalMediaEntityDao = externalMediaEntityDao
+        this.calibreSqliteBridge = calibreSqliteBridge
+    }
+
+    constructor(
+        stagedMetadataCandidateDao: StagedMetadataCandidateDao,
+        metadataDao: MetadataDao,
+        mediaItemDao: MediaItemDao,
+        unifiedTagDao: UnifiedTagDao,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) {
+        this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
+        this.metadataDao = metadataDao
+        this.mediaItemDao = mediaItemDao
+        this.unifiedTagDao = unifiedTagDao
+        this.ioDispatcher = ioDispatcher
+        this.externalMediaEntityDao = null
+        this.calibreSqliteBridge = null
+    }
 
     /**
      * Observe all pending staged candidates
@@ -105,74 +146,140 @@ class MetadataStagingRepository @Inject constructor(
         val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId) ?: return@withContext false
         val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)
 
-        val updatedMetadata = if (existing != null) {
-            existing.copy(
-                title = candidate.title ?: existing.title,
-                sortTitle = candidate.sortTitle ?: existing.sortTitle,
-                originalTitle = candidate.originalTitle ?: existing.originalTitle,
-                year = candidate.year ?: existing.year,
-                releaseDate = candidate.releaseDate ?: existing.releaseDate,
-                rating = candidate.rating ?: existing.rating,
-                summary = candidate.summary ?: existing.summary,
-                plot = candidate.plot ?: existing.plot,
-                tagline = candidate.tagline ?: existing.tagline,
-                coverImagePath = candidate.coverImagePath ?: existing.coverImagePath,
-                backdropImagePath = candidate.backdropImagePath ?: existing.backdropImagePath,
-                language = candidate.language ?: existing.language,
-                country = candidate.country ?: existing.country,
-                lastUpdated = System.currentTimeMillis(),
-                metadataSource = candidate.source,
-                isVerified = true
-            )
-        } else {
-            MetadataCommon(
-                itemId = candidate.itemId,
-                title = candidate.title ?: "Untitled Item",
-                sortTitle = candidate.sortTitle,
-                originalTitle = candidate.originalTitle,
-                year = candidate.year,
-                releaseDate = candidate.releaseDate,
-                rating = candidate.rating,
-                summary = candidate.summary,
-                plot = candidate.plot,
-                tagline = candidate.tagline,
-                coverImagePath = candidate.coverImagePath,
-                backdropImagePath = candidate.backdropImagePath,
-                language = candidate.language,
-                country = candidate.country,
-                lastUpdated = System.currentTimeMillis(),
-                metadataSource = candidate.source,
-                isVerified = true
-            )
-        }
-
+        val updatedMetadata = buildApprovedMetadata(candidate, existing)
         metadataDao.insertMetadataCommon(updatedMetadata)
 
-        // Mark media item as having metadata
         val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
         if (mediaItem != null && !mediaItem.hasMetadata) {
             mediaItemDao.updateMediaItem(mediaItem.copy(hasMetadata = true))
         }
 
-        // Parse and persist candidate tags
-        if (!candidate.tags.isNullOrBlank()) {
-            val parsedTags = candidate.tags
-                .split(',', ';', '|')
-                .map { it.trim().take(64) }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
+        val parsedTags = persistCandidateTags(candidate.itemId, candidate.tags)
 
-            for (tagName in parsedTags) {
-                val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.USER_DEFINED)
-                if (tagId > 0) {
-                    unifiedTagDao.addTagToItem(ItemTag(itemId = candidate.itemId, tagId = tagId))
-                    unifiedTagDao.recalculateUsageCount(tagId)
-                }
-            }
-        }
+        writeBackApprovedCalibreMetadata(
+            itemId = candidate.itemId,
+            updatedMetadata = updatedMetadata,
+            mediaItem = mediaItem,
+            approvedCandidateTags = parsedTags
+        )
 
         stagedMetadataCandidateDao.deleteCandidate(candidateId)
         true
+    }
+
+    private fun buildApprovedMetadata(
+        candidate: StagedMetadataCandidate,
+        existing: MetadataCommon?
+    ): MetadataCommon {
+        val base = existing ?: MetadataCommon(
+            itemId = candidate.itemId,
+            title = candidate.title ?: "Untitled Item"
+        )
+        val withIdentity = base.copy(
+            title = candidate.title ?: base.title,
+            sortTitle = candidate.sortTitle ?: base.sortTitle,
+            originalTitle = candidate.originalTitle ?: base.originalTitle,
+            year = candidate.year ?: base.year,
+            releaseDate = candidate.releaseDate ?: base.releaseDate,
+            rating = candidate.rating ?: base.rating
+        )
+        return applyCandidateDetails(withIdentity, candidate)
+    }
+
+    private fun applyCandidateDetails(
+        base: MetadataCommon,
+        candidate: StagedMetadataCandidate
+    ): MetadataCommon {
+        return base.copy(
+            summary = candidate.summary ?: base.summary,
+            plot = candidate.plot ?: base.plot,
+            tagline = candidate.tagline ?: base.tagline,
+            coverImagePath = candidate.coverImagePath ?: base.coverImagePath,
+            backdropImagePath = candidate.backdropImagePath ?: base.backdropImagePath,
+            language = candidate.language ?: base.language,
+            country = candidate.country ?: base.country,
+            lastUpdated = System.currentTimeMillis(),
+            metadataSource = candidate.source,
+            isVerified = true
+        )
+    }
+
+    private suspend fun persistCandidateTags(itemId: Long, rawTags: String?): List<String> {
+        val parsedTags = if (!rawTags.isNullOrBlank()) {
+            rawTags
+                .split(',', ';', '|')
+                .map { it.trim().take(MAX_TAG_LENGTH) }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+        } else {
+            emptyList()
+        }
+
+        for (tagName in parsedTags) {
+            val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.USER_DEFINED)
+            if (tagId > 0) {
+                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+                unifiedTagDao.recalculateUsageCount(tagId)
+            }
+        }
+        return parsedTags
+    }
+
+    private suspend fun writeBackApprovedCalibreMetadata(
+        itemId: Long,
+        updatedMetadata: MetadataCommon,
+        mediaItem: MediaItem?,
+        approvedCandidateTags: List<String>
+    ) {
+        val bridge = calibreSqliteBridge ?: return
+        val externalEntity = externalMediaEntityDao?.getByProviderAndMediaItemId(CALIBRE_PROVIDER_ID, itemId)
+        val calibreBookId = externalEntity?.externalId?.toLongOrNull()
+            ?: updatedMetadata.externalId?.toLongOrNull()
+            ?: return
+
+        val calibreDbPath = CalibreSqliteBridge.extractDbPathFromExtraMetadata(externalEntity?.extraMetadata)
+            ?: CalibreSqliteBridge.findNearestMetadataDb(mediaItem?.filePath)
+            ?: return
+
+        val localAuthors = metadataDao.getItemAuthors(itemId)
+            .ifEmpty { metadataDao.getAuthorsByItemId(itemId) }
+        val resolvedAuthors = localAuthors.ifEmpty {
+            externalEntity?.creator
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+        }
+
+        val itemTags = unifiedTagDao.getTagsForItemSync(itemId).map { it.name }
+        val resolvedTags = (approvedCandidateTags + itemTags)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+
+        bridge.updateBookMetadata(
+            dbPath = calibreDbPath,
+            calibreBookId = calibreBookId,
+            title = updatedMetadata.title,
+            authors = resolvedAuthors.takeIf { it.isNotEmpty() },
+            tags = resolvedTags.takeIf { it.isNotEmpty() || approvedCandidateTags.isNotEmpty() }
+        )
+
+        if (externalEntity != null) {
+            externalMediaEntityDao?.updateEntity(
+                externalEntity.copy(
+                    title = updatedMetadata.title,
+                    creator = resolvedAuthors.joinToString(", ").takeIf { it.isNotBlank() } ?: externalEntity.creator,
+                    tags = resolvedTags.joinToString(", ").takeIf { it.isNotBlank() } ?: externalEntity.tags,
+                    lastSyncedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    companion object {
+        private const val CALIBRE_PROVIDER_ID = "calibre"
+        private const val MAX_TAG_LENGTH = 64
     }
 
     /**

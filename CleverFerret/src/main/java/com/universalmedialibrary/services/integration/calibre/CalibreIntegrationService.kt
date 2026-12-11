@@ -48,7 +48,8 @@ class CalibreIntegrationService @Inject constructor(
     private val database: AppDatabase? = null,
     private val calibreImportService: CalibreImportService? = null,
     private val calibreReader: CalibreDatabaseReader = CalibreDatabaseReader(context),
-    private val opdsClient: OPDSClient = OPDSClient(OkHttpClient())
+    private val opdsClient: OPDSClient = OPDSClient(OkHttpClient()),
+    private val calibreSqliteBridge: CalibreSqliteBridge = CalibreSqliteBridge()
 ) : IntegrationProvider {
 
     private val externalMediaEntityDao: ExternalMediaEntityDao =
@@ -194,6 +195,7 @@ class CalibreIntegrationService @Inject constructor(
 
     private val connectedServers = mutableMapOf<String, CalibreConnection>()
     private val localLibraryPaths = mutableMapOf<String, String>()
+    private val bookDatabasePaths = mutableMapOf<String, String>()
 
     suspend fun connectToLocalLibrary(
         libraryName: String,
@@ -309,6 +311,17 @@ class CalibreIntegrationService @Inject constructor(
                     // Ignored if local reading progress table is unavailable
                 }
             }
+
+            val calibreBookId = bookId.toLongOrNull()
+            val targetDbPath = resolveDatabasePathForBook(bookId, entity)
+            if (calibreBookId != null && targetDbPath != null) {
+                val writeResult = calibreSqliteBridge.writeReadingProgress(
+                    dbPath = targetDbPath,
+                    calibreBookId = calibreBookId,
+                    progress = progress
+                )
+                return@withContext writeResult is CalibreWriteResult.Success
+            }
             true
         } catch (_: Exception) {
             false
@@ -317,6 +330,19 @@ class CalibreIntegrationService @Inject constructor(
 
     suspend fun syncReadingProgressFromCalibre(bookId: String): Float = withContext(Dispatchers.IO) {
         val entity = externalMediaEntityDao.getByProviderAndExternalId("calibre", bookId)
+        val calibreBookId = bookId.toLongOrNull()
+        val targetDbPath = resolveDatabasePathForBook(bookId, entity)
+        if (calibreBookId != null && targetDbPath != null) {
+            val externalProgress = calibreSqliteBridge.readReadingProgress(targetDbPath, calibreBookId)
+            if (externalProgress != null) {
+                externalMediaEntityDao.updateProgress(
+                    providerId = "calibre",
+                    externalId = bookId,
+                    progress = externalProgress
+                )
+                return@withContext externalProgress
+            }
+        }
         entity?.progress ?: 0.0f
     }
 
@@ -337,10 +363,91 @@ class CalibreIntegrationService @Inject constructor(
                 )
                 externalMediaEntityDao.updateEntity(updated)
             }
+
+            val calibreBookId = bookId.toLongOrNull()
+            val targetDbPath = resolveDatabasePathForBook(bookId, existing)
+            if (calibreBookId != null && targetDbPath != null) {
+                val authorsList = creator
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                val writeResult = calibreSqliteBridge.updateBookMetadata(
+                    dbPath = targetDbPath,
+                    calibreBookId = calibreBookId,
+                    title = title,
+                    authors = authorsList,
+                    tags = tags
+                )
+                return@withContext writeResult is CalibreWriteResult.Success
+            }
             true
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * Reconciles external modifications from all connected local Calibre libraries as well as
+     * previously synced local `metadata.db` files recorded in [ExternalMediaEntity.extraMetadata].
+     */
+    suspend fun reconcileLocalLibraries(): CalibreSyncResult = withContext(Dispatchers.IO) {
+        try {
+            val pathsToReconcile = linkedMapOf<String, String>()
+            for ((name, path) in localLibraryPaths) {
+                pathsToReconcile[path] = name
+            }
+
+            val existingEntities = externalMediaEntityDao.getEntitiesByProvider("calibre")
+            for (entity in existingEntities) {
+                val discoveredDbPath = CalibreSqliteBridge.extractDbPathFromExtraMetadata(entity.extraMetadata)
+                    ?: CalibreSqliteBridge.findNearestMetadataDb(entity.uri)
+                if (discoveredDbPath != null && File(discoveredDbPath).exists()) {
+                    pathsToReconcile.putIfAbsent(discoveredDbPath, "Calibre Local Library")
+                }
+            }
+
+            if (pathsToReconcile.isEmpty()) {
+                return@withContext CalibreSyncResult(true, 0)
+            }
+
+            var totalBooks = 0
+            for ((dbPath, libraryName) in pathsToReconcile) {
+                totalBooks += syncLocalLibrary(libraryName, dbPath)
+            }
+
+            _calibreState.value = _calibreState.value.copy(
+                lastSyncTime = System.currentTimeMillis()
+            )
+            _providerStatus.value = _providerStatus.value.copy(
+                itemCount = totalBooks,
+                lastSyncTime = System.currentTimeMillis()
+            )
+            CalibreSyncResult(true, totalBooks)
+        } catch (e: Exception) {
+            _calibreState.value = _calibreState.value.copy(
+                error = "Reconciliation failed: ${e.message}"
+            )
+            CalibreSyncResult(false, 0)
+        }
+    }
+
+    private fun resolveDatabasePathForBook(
+        bookId: String,
+        entity: ExternalMediaEntity?
+    ): String? {
+        val cachedPath = bookDatabasePaths[bookId]?.takeIf { File(it).exists() }
+        val extraPath = CalibreSqliteBridge.extractDbPathFromExtraMetadata(entity?.extraMetadata)
+            ?.takeIf { File(it).exists() }
+            ?.also { bookDatabasePaths[bookId] = it }
+        val nearestPath = CalibreSqliteBridge.findNearestMetadataDb(entity?.uri)
+            ?.also { bookDatabasePaths[bookId] = it }
+        val connectedPath = localLibraryPaths.values
+            .asSequence()
+            .mapNotNull { calibreSqliteBridge.resolveDatabaseFile(it) }
+            .firstOrNull { it.exists() }
+            ?.absolutePath
+
+        return cachedPath ?: extraPath ?: nearestPath ?: connectedPath
     }
 
     suspend fun syncLibraries(): CalibreSyncResult = withContext(Dispatchers.IO) {
@@ -407,10 +514,10 @@ class CalibreIntegrationService @Inject constructor(
         books.values.chunked(CHUNK_SIZE).forEach { chunk ->
             if (database != null) {
                 database.withTransaction {
-                    processLocalChunk(chunk, libraryRootPath, libraryId)
+                    processLocalChunk(chunk, libraryRootPath, libraryId, calibreDbPath)
                 }
             } else {
-                processLocalChunk(chunk, libraryRootPath, libraryId)
+                processLocalChunk(chunk, libraryRootPath, libraryId, calibreDbPath)
             }
         }
 
@@ -420,10 +527,12 @@ class CalibreIntegrationService @Inject constructor(
     private suspend fun processLocalChunk(
         chunk: List<RawCalibreBook>,
         libraryRootPath: String,
-        libraryId: Long
+        libraryId: Long,
+        calibreDbPath: String
     ) {
         val chunkEntities = chunk.map { rawBook ->
-            buildLocalEntity(rawBook, libraryRootPath, libraryId)
+            bookDatabasePaths[rawBook.id.toString()] = calibreDbPath
+            buildLocalEntity(rawBook, libraryRootPath, libraryId, calibreDbPath)
         }
 
         val insertedIds = externalMediaEntityDao.insertEntities(chunkEntities)
@@ -439,7 +548,8 @@ class CalibreIntegrationService @Inject constructor(
     private suspend fun buildLocalEntity(
         rawBook: RawCalibreBook,
         libraryRootPath: String,
-        libraryId: Long
+        libraryId: Long,
+        calibreDbPath: String
     ): ExternalMediaEntity {
         val resolvedPath = calibreImportService?.resolveFullPath(libraryRootPath, rawBook.path)
             ?: resolveLocalBookPath(libraryRootPath, rawBook.path)
@@ -451,6 +561,7 @@ class CalibreIntegrationService @Inject constructor(
 
         val fileUri = if (isFileAvailable) resolvedPath else null
         val existing = externalMediaEntityDao.getByProviderAndExternalId("calibre", rawBook.id.toString())
+        val externalProgress = calibreSqliteBridge.readReadingProgress(calibreDbPath, rawBook.id)
 
         return ExternalMediaEntity(
             id = existing?.id ?: 0L,
@@ -465,8 +576,9 @@ class CalibreIntegrationService @Inject constructor(
             coverUrl = null,
             summary = rawBook.comments,
             tags = rawBook.tags.joinToString(", ").takeIf { it.isNotBlank() },
-            progress = existing?.progress ?: 0f,
-            lastSyncedAt = System.currentTimeMillis()
+            progress = externalProgress ?: existing?.progress ?: 0f,
+            lastSyncedAt = System.currentTimeMillis(),
+            extraMetadata = CalibreSqliteBridge.encodeDbPathExtraMetadata(calibreDbPath)
         )
     }
 

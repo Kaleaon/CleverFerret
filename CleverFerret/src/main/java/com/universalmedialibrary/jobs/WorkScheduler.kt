@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import com.universalmedialibrary.services.manga.updates.MangaUpdateWorker
 import com.universalmedialibrary.services.sync.SyncWorker
 import com.universalmedialibrary.workers.AutoScanWorker
+import com.universalmedialibrary.workers.CalibreSyncWorker
 import com.universalmedialibrary.workers.ImportPlanWorker
 import com.universalmedialibrary.workers.OfflineBufferingWorker
 import com.universalmedialibrary.workers.PodcastAutoDownloadWorker
@@ -22,6 +23,15 @@ object WorkScheduler {
     private const val CLOUD_SYNC_WORK_NAME = "cloud_sync"
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
+    const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
+
+    val calibreLibrarySyncContract = JobContract(
+        type = JobContractType.CALIBRE_LIBRARY_SYNC,
+        uniqueName = CALIBRE_SYNC_WORK_NAME,
+        trigger = JobTrigger.PERIODIC,
+        intervalHours = CalibreSyncWorker.DEFAULT_INTERVAL_HOURS,
+        tags = setOf(CalibreSyncWorker.TAG_CALIBRE_SYNC)
+    )
 
     val podcastAutoDownloadContract = JobContract(
         type = JobContractType.PODCAST_AUTO_DOWNLOAD,
@@ -292,6 +302,51 @@ object WorkScheduler {
             "remote_sync_worker",
             ExistingWorkPolicy.REPLACE,
             request
+        )
+    }
+
+    fun schedulePeriodicCalibreSync(
+        context: Context,
+        intervalHours: Long = CalibreSyncWorker.DEFAULT_INTERVAL_HOURS,
+        requiresBatteryNotLow: Boolean = true
+    ) {
+        val constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(requiresBatteryNotLow)
+            .build()
+
+        val request = PeriodicWorkRequestBuilder<CalibreSyncWorker>(
+            intervalHours.coerceAtLeast(1L),
+            TimeUnit.HOURS
+        )
+            .setConstraints(constraints)
+            .addTag(CalibreSyncWorker.TAG_CALIBRE_SYNC)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            CALIBRE_SYNC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.CALIBRE_LIBRARY_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "Periodic Calibre library sync scheduled"
+            )
+        )
+    }
+
+    fun cancelPeriodicCalibreSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(CALIBRE_SYNC_WORK_NAME)
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.CALIBRE_LIBRARY_SYNC,
+                state = JobExecutionState.CANCELLED,
+                jobId = CALIBRE_SYNC_WORK_NAME,
+                message = "Periodic Calibre library sync cancelled"
+            )
         )
     }
 }

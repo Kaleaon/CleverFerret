@@ -5,34 +5,88 @@ import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.*
-import java.io.File
+import com.universalmedialibrary.data.repository.MetadataStagingRepository
+import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngine
+import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import com.universalmedialibrary.utils.computeMd5
+import java.io.File
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Service for importing book libraries from Calibre metadata.db files
+ * Service for importing book libraries from Calibre metadata.db files.
+ * Routes discovered book files through [CatalogingPipelineEngine], stages records in
+ * [MetadataStagingRepository], and emits tag ingestion events to [TagIndexingIngestionListener].
  */
 @Singleton
-class CalibreImportService @Inject constructor(
-    private val database: AppDatabase,
-    private val mediaItemDao: MediaItemDao,
-    private val metadataDao: MetadataDao,
+@Suppress("LongParameterList")
+class CalibreImportService {
+
+    private val database: AppDatabase
+    private val mediaItemDao: MediaItemDao
+    private val metadataDao: MetadataDao
     private val calibreReader: CalibreDatabaseReader
-) {
+    private val catalogingPipelineEngine: CatalogingPipelineEngine?
+    private val metadataStagingRepository: MetadataStagingRepository?
+    private val tagIndexingListener: TagIndexingIngestionListener?
+
+    @Inject
+    constructor(
+        database: AppDatabase,
+        mediaItemDao: MediaItemDao,
+        metadataDao: MetadataDao,
+        calibreReader: CalibreDatabaseReader,
+        catalogingPipelineEngine: CatalogingPipelineEngine,
+        metadataStagingRepository: MetadataStagingRepository,
+        tagIndexingListener: TagIndexingIngestionListener
+    ) {
+        this.database = database
+        this.mediaItemDao = mediaItemDao
+        this.metadataDao = metadataDao
+        this.calibreReader = calibreReader
+        this.catalogingPipelineEngine = catalogingPipelineEngine
+        this.metadataStagingRepository = metadataStagingRepository
+        this.tagIndexingListener = tagIndexingListener
+    }
+
+    constructor(
+        database: AppDatabase,
+        mediaItemDao: MediaItemDao,
+        metadataDao: MetadataDao,
+        calibreReader: CalibreDatabaseReader
+    ) {
+        this.database = database
+        this.mediaItemDao = mediaItemDao
+        this.metadataDao = metadataDao
+        this.calibreReader = calibreReader
+        this.catalogingPipelineEngine = null
+        this.metadataStagingRepository = null
+        this.tagIndexingListener = null
+    }
+
+    private data class ImportedBookRecord(
+        val file: File,
+        val mediaItem: MediaItem,
+        val metadataCommon: MetadataCommon,
+        val rawBook: RawCalibreBook
+    )
 
     companion object {
         const val ACTION_IMPORT_CALIBRE = "com.universalmedialibrary.action.IMPORT_CALIBRE"
         const val EXTRA_LIBRARY_ID = "library_id"
         const val EXTRA_CALIBRE_PATH = "calibre_path"
+        private const val DEFAULT_CHUNK_SIZE = 250
+        private const val DEFAULT_CALIBRE_CONFIDENCE = 0.85f
+        private const val CALIBRE_METADATA_SOURCE = "Calibre"
+        private const val MEDIA_TYPE_BOOK = "BOOK"
     }
 
     suspend fun importCalibreDatabase(
         calibreDbPath: String,
         libraryRootPath: String,
         libraryId: Long,
-        chunkSize: Int = 250,
+        chunkSize: Int = DEFAULT_CHUNK_SIZE,
         onProgress: (imported: Int, total: Int) -> Unit = { _, _ -> }
     ) {
         val rawBooks = calibreReader.readBooks(calibreDbPath)
@@ -50,104 +104,190 @@ class CalibreImportService @Inject constructor(
         for (chunk in validItems.chunked(chunkSize.coerceAtLeast(1))) {
             val chunkPaths = chunk.map { it.first }
             val existingPathsSet = mediaItemDao.getExistingFilePaths(chunkPaths).toSet()
+            val importedRecords = mutableListOf<ImportedBookRecord>()
 
             database.withTransaction {
                 for ((fullPath, rawBook) in chunk) {
                     if (existingPathsSet.contains(fullPath)) {
                         continue // Skip duplicate
                     }
-
-                    val file = File(fullPath)
-                    val isFileAvailable = file.exists()
-                    val cleanedTitle = cleanTitle(rawBook.title)
-                    val sortTitle = createSortTitle(cleanedTitle)
-                    val fileExtension = if (file.extension.isNotBlank()) file.extension.lowercase() else "epub"
-                    val fileSize = if (isFileAvailable) file.length() else 0L
-                    val fileHash = if (isFileAvailable) calculateMD5(file) else "calibre_${rawBook.id}"
-                    val lastModified = if (isFileAvailable) file.lastModified() else System.currentTimeMillis()
-
-                    val mediaItem = MediaItem(
-                        libraryId = libraryId,
-                        filePath = fullPath,
-                        fileName = file.name,
-                        fileExtension = fileExtension,
-                        fileSize = fileSize,
-                        fileHash = fileHash,
-                        dateAdded = System.currentTimeMillis(),
-                        lastScanned = System.currentTimeMillis(),
-                        lastModified = lastModified,
-                        mediaType = "BOOK",
-                        mimeType = null,
-                        isAvailable = isFileAvailable,
-                        hasMetadata = true,
-                        hasThumbnail = false,
-                        thumbnailPath = null
-                    )
-                    val newId = mediaItemDao.insertMediaItem(mediaItem)
-
-                    val metadataCommon = MetadataCommon(
-                        itemId = newId,
-                        title = cleanedTitle,
-                        sortTitle = sortTitle,
-                        originalTitle = null,
-                        year = null,
-                        releaseDate = null,
-                        rating = null,
-                        userRating = null,
-                        communityRating = null,
-                        summary = rawBook.comments,
-                        plot = null,
-                        tagline = null,
-                        coverImagePath = null,
-                        backdropImagePath = null,
-                        language = null,
-                        country = null,
-                        lastUpdated = System.currentTimeMillis(),
-                        metadataSource = "Calibre",
-                        externalId = rawBook.id.toString()
-                    )
-                    metadataDao.insertMetadataCommon(metadataCommon)
-
-                    // Insert Book-specific metadata with preserved series name and series index ordering
-                    val metadataBook = MetadataBook(
-                        itemId = newId,
-                        subtitle = null,
-                        publisher = rawBook.publisher,
-                        isbn = rawBook.isbn,
-                        pageCount = null,
-                        series = rawBook.seriesName,
-                        seriesIndex = rawBook.seriesIndex?.toFloat()
-                    )
-                    metadataDao.insertMetadataBook(metadataBook)
-
-                    // Handle Authors and author links
-                    for (authorName in rawBook.authorNames) {
-                        val cleanedAuthor = cleanAuthorName(authorName)
-                        val personId = metadataDao.findPersonByName(cleanedAuthor.name)
-                            ?: metadataDao.insertPerson(cleanedAuthor)
-                        val itemPersonRole = ItemPersonRole(itemId = newId, personId = personId, role = "AUTHOR")
-                        metadataDao.insertItemPersonRole(itemPersonRole)
-                    }
-
-                    // Handle Series entity linkage
-                    rawBook.seriesName?.let { seriesName ->
-                        val seriesId = metadataDao.findSeriesByName(seriesName)
-                            ?: metadataDao.insertSeries(Series(name = seriesName, mediaType = "BOOK"))
-                        metadataDao.updateBookWithSeries(newId, seriesId)
-                    }
-
-                    // Handle Custom Tags and Genres
-                    for (tagName in rawBook.tags) {
-                        val genreId = metadataDao.findGenreByName(tagName)
-                            ?: metadataDao.insertGenre(Genre(name = tagName))
-                        metadataDao.insertItemGenre(ItemGenre(itemId = newId, genreId = genreId))
-                    }
+                    val record = persistInitialCalibreBook(fullPath, rawBook, libraryId)
+                    importedRecords.add(record)
                 }
+            }
+
+            for (record in importedRecords) {
+                routeThroughPipelineAndStaging(record, libraryId)
             }
 
             importedCount += chunk.size
             onProgress(importedCount, totalCount)
         }
+    }
+
+    private suspend fun persistInitialCalibreBook(
+        fullPath: String,
+        rawBook: RawCalibreBook,
+        libraryId: Long
+    ): ImportedBookRecord {
+        val file = File(fullPath)
+        val isFileAvailable = file.exists()
+        val cleanedTitle = cleanTitle(rawBook.title)
+        val sortTitle = createSortTitle(cleanedTitle)
+        val fileExtension = if (file.extension.isNotBlank()) file.extension.lowercase() else "epub"
+        val fileSize = if (isFileAvailable) file.length() else 0L
+        val fileHash = if (isFileAvailable) calculateMD5(file) else "calibre_${rawBook.id}"
+        val lastModified = if (isFileAvailable) file.lastModified() else System.currentTimeMillis()
+
+        val mediaItem = MediaItem(
+            libraryId = libraryId,
+            filePath = fullPath,
+            fileName = file.name,
+            fileExtension = fileExtension,
+            fileSize = fileSize,
+            fileHash = fileHash,
+            dateAdded = System.currentTimeMillis(),
+            lastScanned = System.currentTimeMillis(),
+            lastModified = lastModified,
+            mediaType = MEDIA_TYPE_BOOK,
+            mimeType = null,
+            isAvailable = isFileAvailable,
+            hasMetadata = true,
+            hasThumbnail = false,
+            thumbnailPath = null
+        )
+        val newId = mediaItemDao.insertMediaItem(mediaItem)
+        val persistedItem = mediaItem.copy(itemId = newId)
+
+        val metadataCommon = MetadataCommon(
+            itemId = newId,
+            title = cleanedTitle,
+            sortTitle = sortTitle,
+            originalTitle = null,
+            year = null,
+            releaseDate = null,
+            rating = null,
+            userRating = null,
+            communityRating = null,
+            summary = rawBook.comments,
+            plot = null,
+            tagline = null,
+            coverImagePath = null,
+            backdropImagePath = null,
+            language = null,
+            country = null,
+            lastUpdated = System.currentTimeMillis(),
+            metadataSource = CALIBRE_METADATA_SOURCE,
+            externalId = rawBook.id.toString(),
+            isVerified = false
+        )
+        metadataDao.insertMetadataCommon(metadataCommon)
+        persistBookRelations(newId, rawBook)
+
+        return ImportedBookRecord(
+            file = file,
+            mediaItem = persistedItem,
+            metadataCommon = metadataCommon,
+            rawBook = rawBook
+        )
+    }
+
+    private suspend fun persistBookRelations(itemId: Long, rawBook: RawCalibreBook) {
+        val metadataBook = MetadataBook(
+            itemId = itemId,
+            subtitle = null,
+            publisher = rawBook.publisher,
+            isbn = rawBook.isbn,
+            pageCount = null,
+            series = rawBook.seriesName,
+            seriesIndex = rawBook.seriesIndex?.toFloat()
+        )
+        metadataDao.insertMetadataBook(metadataBook)
+
+        for (authorName in rawBook.authorNames) {
+            val cleanedAuthor = cleanAuthorName(authorName)
+            val personId = metadataDao.findPersonByName(cleanedAuthor.name)
+                ?: metadataDao.insertPerson(cleanedAuthor)
+            metadataDao.insertItemPersonRole(ItemPersonRole(itemId = itemId, personId = personId, role = "AUTHOR"))
+        }
+
+        rawBook.seriesName?.let { seriesName ->
+            val seriesId = metadataDao.findSeriesByName(seriesName)
+                ?: metadataDao.insertSeries(Series(name = seriesName, mediaType = MEDIA_TYPE_BOOK))
+            metadataDao.updateBookWithSeries(itemId, seriesId)
+        }
+
+        for (tagName in rawBook.tags) {
+            val genreId = metadataDao.findGenreByName(tagName)
+                ?: metadataDao.insertGenre(Genre(name = tagName))
+            metadataDao.insertItemGenre(ItemGenre(itemId = itemId, genreId = genreId))
+        }
+    }
+
+    private suspend fun routeThroughPipelineAndStaging(
+        record: ImportedBookRecord,
+        libraryId: Long
+    ) {
+        val pipelineResult = try {
+            catalogingPipelineEngine?.execute(
+                file = record.file,
+                mediaType = MEDIA_TYPE_BOOK,
+                libraryId = libraryId,
+                existingMediaItem = record.mediaItem
+            )
+        } catch (_: Exception) {
+            null
+        }
+
+        val stagedCandidateId = pipelineResult?.context?.stagedCandidateId
+        val confidence = pipelineResult?.context?.confidenceScore ?: DEFAULT_CALIBRE_CONFIDENCE
+        val tagsString = record.rawBook.tags
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .joinToString(", ")
+            .takeIf { it.isNotBlank() }
+
+        if (metadataStagingRepository != null) {
+            if (stagedCandidateId != null) {
+                // Replace generic file-only candidate from stage 4 with enriched Calibre metadata candidate
+                metadataStagingRepository.discardCandidate(stagedCandidateId)
+            }
+            val mergedMetadata = mergeCalibreAndPipelineMetadata(
+                calibreCommon = record.metadataCommon,
+                pipelineCommon = pipelineResult?.context?.normalizedCommon
+            )
+            metadataStagingRepository.stageMetadataCommon(
+                itemId = record.mediaItem.itemId,
+                metadata = mergedMetadata,
+                source = CALIBRE_METADATA_SOURCE,
+                confidenceScore = confidence,
+                tags = tagsString
+            )
+        }
+
+        val listener = tagIndexingListener
+        if (listener != null) {
+            if (record.rawBook.tags.isNotEmpty()) {
+                listener.onExternalTagsIngested(record.mediaItem, record.rawBook.tags)
+            } else {
+                listener.onMediaItemIngested(record.mediaItem)
+            }
+        }
+    }
+
+    private fun mergeCalibreAndPipelineMetadata(
+        calibreCommon: MetadataCommon,
+        pipelineCommon: MetadataCommon?
+    ): MetadataCommon {
+        if (pipelineCommon == null) return calibreCommon
+        return calibreCommon.copy(
+            year = calibreCommon.year ?: pipelineCommon.year,
+            releaseDate = calibreCommon.releaseDate ?: pipelineCommon.releaseDate,
+            summary = calibreCommon.summary ?: pipelineCommon.summary,
+            coverImagePath = calibreCommon.coverImagePath ?: pipelineCommon.coverImagePath,
+            language = calibreCommon.language ?: pipelineCommon.language
+        )
     }
 
     internal fun resolveFullPath(libraryRootPath: String, relativePath: String): String? {
