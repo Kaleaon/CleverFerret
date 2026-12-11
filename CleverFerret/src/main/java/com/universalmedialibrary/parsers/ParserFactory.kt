@@ -150,6 +150,14 @@ object ParserFactory {
             val creators = buildList {
                 metadata.author?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
+            val tags = buildList {
+                addAll(metadata.keywords)
+                metadata.customProperties["tags"]?.let { add(it) }
+            }.map { it.trim() }.filter { it.isNotEmpty() }
+            val genres = buildList {
+                metadata.customProperties["genre"]?.let { add(it) }
+                metadata.customProperties["genres"]?.let { add(it) }
+            }.map { it.trim() }.filter { it.isNotEmpty() }
 
             com.universalmedialibrary.services.pipeline.RawMetadata(
                 title = metadata.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
@@ -167,7 +175,9 @@ object ParserFactory {
                     put("paragraphCount", normalizedDoc.extractedParagraphs.size.toString())
                     put("tableCount", normalizedDoc.extractedTables.size.toString())
                     putAll(metadata.customProperties)
-                }
+                },
+                tags = tags,
+                genres = genres
             )
         } catch (e: Exception) {
             com.universalmedialibrary.services.pipeline.RawMetadata(

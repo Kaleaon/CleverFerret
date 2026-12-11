@@ -27,5 +27,7 @@ data class CatalogingPipelineContext(
     val errors: List<String> = emptyList(),
     val metadataSource: String = "LOCAL_PARSER",
     val isStaged: Boolean = false,
-    val stagedCandidateId: Long? = null
+    val stagedCandidateId: Long? = null,
+    val tags: List<String> = emptyList(),
+    val genres: List<String> = emptyList()
 )
