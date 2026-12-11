@@ -18,6 +18,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,10 +28,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.universalmedialibrary.services.opds.OPDSEntry
+import com.universalmedialibrary.services.opds.OPDSFeed
 import com.universalmedialibrary.ui.modern.components.CFEmptyState
 import com.universalmedialibrary.ui.modern.components.CFTagChip
 import com.universalmedialibrary.ui.modern.components.CFTopBar
 import com.universalmedialibrary.ui.modern.theme.CFSpacing
+import kotlin.coroutines.cancellation.CancellationException
+
+private const val DEFAULT_OPDS_ERROR_MESSAGE = "Unable to load OPDS feed."
 
 enum class OpdsEntryKind { Folder, Item }
 
@@ -52,8 +59,65 @@ data class ModernOpdsUiState(
     val entries: List<UiOpdsEntry>,
     val isLoading: Boolean = false,
     val canLoadMore: Boolean = false,
-)
+    val errorMessage: String? = null,
+) {
+    fun withFeedError(
+        error: Throwable,
+        fallbackMessage: String = DEFAULT_OPDS_ERROR_MESSAGE,
+    ): ModernOpdsUiState = copy(
+        isLoading = false,
+        errorMessage = error.message?.takeIf { it.isNotBlank() } ?: fallbackMessage,
+    )
 
+    fun withFeedLoaded(
+        entries: List<UiOpdsEntry>,
+        canLoadMore: Boolean = this.canLoadMore,
+    ): ModernOpdsUiState = copy(
+        entries = entries,
+        isLoading = false,
+        canLoadMore = canLoadMore,
+        errorMessage = null,
+    )
+
+    fun applyFeedResult(
+        result: Result<List<UiOpdsEntry>>,
+        canLoadMore: Boolean = this.canLoadMore,
+    ): ModernOpdsUiState = result.fold(
+        onSuccess = { loaded -> withFeedLoaded(entries = loaded, canLoadMore = canLoadMore) },
+        onFailure = { error -> withFeedError(error) },
+    )
+}
+
+/**
+ * Executes an OPDS feed request (such as `OPDSCatalogService.browseCatalog` or `searchCatalog`),
+ * mapping both returned [Result.failure] values and thrown exceptions into [ModernOpdsUiState.errorMessage]
+ * while clearing any prior error when the request succeeds.
+ */
+suspend fun ModernOpdsUiState.loadFeedWithErrorHandling(
+    loader: suspend () -> Result<OPDSFeed>,
+    entryMapper: (OPDSEntry) -> UiOpdsEntry,
+    canLoadMore: (OPDSFeed) -> Boolean = { it.navigation.isNotEmpty() },
+): ModernOpdsUiState {
+    val result = runCatching { loader() }
+        .onFailure { error ->
+            if (error is CancellationException) throw error
+        }
+        .fold(
+            onSuccess = { it },
+            onFailure = { Result.failure(it) },
+        )
+    return result.fold(
+        onSuccess = { feed ->
+            withFeedLoaded(
+                entries = feed.entries.map(entryMapper),
+                canLoadMore = canLoadMore(feed),
+            )
+        },
+        onFailure = { error -> withFeedError(error) },
+    )
+}
+
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @Composable
 fun ModernOPDSBrowserScreen(
     state: ModernOpdsUiState,
@@ -63,8 +127,27 @@ fun ModernOPDSBrowserScreen(
     onOpenFolder: (UiOpdsEntry) -> Unit,
     onDownload: (UiOpdsEntry) -> Unit,
     onLoadMore: () -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val snackbarHostState = remember { SnackbarHostState() }
+    val errorMessage = state.errorMessage?.takeIf { it.isNotBlank() }
+
+    LaunchedEffect(errorMessage, state.entries.isNotEmpty(), state.isLoading, onRetry) {
+        if (errorMessage != null && state.entries.isNotEmpty() && !state.isLoading) {
+            val result = snackbarHostState.showSnackbar(
+                message = errorMessage,
+                actionLabel = if (onRetry != null) "Retry" else null,
+                duration = SnackbarDuration.Indefinite,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onRetry?.invoke()
+            }
+        } else {
+            snackbarHostState.currentSnackbarData?.dismiss()
+        }
+    }
+
     Scaffold(
         topBar = {
             CFTopBar(
@@ -75,6 +158,7 @@ fun ModernOPDSBrowserScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = cs.background,
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -103,6 +187,13 @@ fun ModernOPDSBrowserScreen(
                 state.isLoading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = cs.primary)
                 }
+                errorMessage != null && state.entries.isEmpty() -> CFEmptyState(
+                    icon = Icons.Default.ErrorOutline,
+                    title = "Failed to load feed",
+                    body = errorMessage,
+                    actionLabel = if (onRetry != null) "Retry" else null,
+                    onAction = onRetry,
+                )
                 state.entries.isEmpty() -> CFEmptyState(
                     icon = Icons.Default.Public,
                     title = "Empty feed",
