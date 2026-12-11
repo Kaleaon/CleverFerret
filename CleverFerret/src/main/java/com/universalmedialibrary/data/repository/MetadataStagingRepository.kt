@@ -97,82 +97,84 @@ class MetadataStagingRepository @Inject constructor(
         stagedMetadataCandidateDao.insertCandidate(candidate)
     }
 
+    companion object {
+        private const val MAX_TAG_LENGTH = 64
+    }
+
     /**
      * Approve a candidate by ID: merges proposed values into MetadataCommon with isVerified = true,
      * updates media item status, and deletes the staged candidate entry.
      */
     suspend fun approveCandidate(candidateId: Long): Boolean = withContext(ioDispatcher) {
         val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId) ?: return@withContext false
-        val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)
+        val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
+        val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)?.takeIf { it.isVerified }
 
-        val updatedMetadata = if (existing != null) {
-            existing.copy(
-                title = candidate.title ?: existing.title,
-                sortTitle = candidate.sortTitle ?: existing.sortTitle,
-                originalTitle = candidate.originalTitle ?: existing.originalTitle,
-                year = candidate.year ?: existing.year,
-                releaseDate = candidate.releaseDate ?: existing.releaseDate,
-                rating = candidate.rating ?: existing.rating,
-                summary = candidate.summary ?: existing.summary,
-                plot = candidate.plot ?: existing.plot,
-                tagline = candidate.tagline ?: existing.tagline,
-                coverImagePath = candidate.coverImagePath ?: existing.coverImagePath,
-                backdropImagePath = candidate.backdropImagePath ?: existing.backdropImagePath,
-                language = candidate.language ?: existing.language,
-                country = candidate.country ?: existing.country,
-                lastUpdated = System.currentTimeMillis(),
-                metadataSource = candidate.source,
-                isVerified = true
-            )
-        } else {
-            MetadataCommon(
-                itemId = candidate.itemId,
-                title = candidate.title ?: "Untitled Item",
-                sortTitle = candidate.sortTitle,
-                originalTitle = candidate.originalTitle,
-                year = candidate.year,
-                releaseDate = candidate.releaseDate,
-                rating = candidate.rating,
-                summary = candidate.summary,
-                plot = candidate.plot,
-                tagline = candidate.tagline,
-                coverImagePath = candidate.coverImagePath,
-                backdropImagePath = candidate.backdropImagePath,
-                language = candidate.language,
-                country = candidate.country,
-                lastUpdated = System.currentTimeMillis(),
-                metadataSource = candidate.source,
-                isVerified = true
-            )
-        }
-
+        val updatedMetadata = buildApprovedMetadata(
+            candidate = candidate,
+            existing = existing,
+            fallbackTitle = mediaItem?.fileName ?: "Untitled Item"
+        )
         metadataDao.insertMetadataCommon(updatedMetadata)
 
         // Mark media item as having metadata
-        val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
         if (mediaItem != null && !mediaItem.hasMetadata) {
             mediaItemDao.updateMediaItem(mediaItem.copy(hasMetadata = true))
         }
 
-        // Parse and persist candidate tags
-        if (!candidate.tags.isNullOrBlank()) {
-            val parsedTags = candidate.tags
-                .split(',', ';', '|')
-                .map { it.trim().take(64) }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
-
-            for (tagName in parsedTags) {
-                val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.USER_DEFINED)
-                if (tagId > 0) {
-                    unifiedTagDao.addTagToItem(ItemTag(itemId = candidate.itemId, tagId = tagId))
-                    unifiedTagDao.recalculateUsageCount(tagId)
-                }
-            }
-        }
+        persistCandidateTags(candidate.itemId, candidate.tags)
 
         stagedMetadataCandidateDao.deleteCandidate(candidateId)
         true
+    }
+
+    private fun <T> pickProposed(proposed: T?, fallback: T?): T? = proposed ?: fallback
+
+    private fun buildApprovedMetadata(
+        candidate: StagedMetadataCandidate,
+        existing: MetadataCommon?,
+        fallbackTitle: String
+    ): MetadataCommon {
+        val base = existing ?: MetadataCommon(
+            itemId = candidate.itemId,
+            title = fallbackTitle
+        )
+        return base.copy(
+            title = candidate.title ?: base.title,
+            sortTitle = pickProposed(candidate.sortTitle, base.sortTitle),
+            originalTitle = pickProposed(candidate.originalTitle, base.originalTitle),
+            year = pickProposed(candidate.year, base.year),
+            releaseDate = pickProposed(candidate.releaseDate, base.releaseDate),
+            rating = pickProposed(candidate.rating, base.rating),
+            summary = pickProposed(candidate.summary, base.summary),
+            plot = pickProposed(candidate.plot, base.plot),
+            tagline = pickProposed(candidate.tagline, base.tagline),
+            coverImagePath = pickProposed(candidate.coverImagePath, base.coverImagePath),
+            backdropImagePath = pickProposed(candidate.backdropImagePath, base.backdropImagePath),
+            language = pickProposed(candidate.language, base.language),
+            country = pickProposed(candidate.country, base.country),
+            lastUpdated = System.currentTimeMillis(),
+            metadataSource = candidate.source,
+            isVerified = true
+        )
+    }
+
+    private suspend fun persistCandidateTags(itemId: Long, rawTags: String?) {
+        if (rawTags.isNullOrBlank()) return
+
+        val parsedTags = rawTags
+            .split(',', ';', '|')
+            .map { it.trim().take(MAX_TAG_LENGTH) }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+
+        for (tagName in parsedTags) {
+            val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.USER_DEFINED)
+            if (tagId > 0) {
+                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+                unifiedTagDao.recalculateUsageCount(tagId)
+            }
+        }
     }
 
     /**

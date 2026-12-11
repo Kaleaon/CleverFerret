@@ -158,4 +158,29 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("ALTER TABLE `reading_progress` ADD COLUMN `sequenceNumber`") }).isTrue()
         assertThat(executedSql.any { it.contains("ALTER TABLE `reading_progress` ADD COLUMN `vectorClock`") }).isTrue()
     }
+
+    @Test
+    fun `migration 50_51 restricts metadata_common FTS triggers to verified records`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_50_51.migrate(database)
+
+        assertThat(executedSql).hasSize(4)
+        assertThat(executedSql.any { it.contains("DROP TRIGGER IF EXISTS metadata_common_ai") }).isTrue()
+        assertThat(executedSql.any { it.contains("DROP TRIGGER IF EXISTS metadata_common_au") }).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE TRIGGER IF NOT EXISTS metadata_common_ai") &&
+                    it.contains("WHEN NEW.isVerified = 1")
+            }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE TRIGGER IF NOT EXISTS metadata_common_au") &&
+                    it.contains("WHEN NEW.isVerified = 1")
+            }
+        ).isTrue()
+    }
 }

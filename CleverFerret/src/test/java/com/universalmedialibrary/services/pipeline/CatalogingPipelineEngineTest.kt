@@ -1,9 +1,7 @@
 package com.universalmedialibrary.services.pipeline
 
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.MediaItem
-import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.media.MetadataExtractionService
 import com.universalmedialibrary.services.pipeline.processors.RawExtractionProcessor
@@ -30,7 +28,6 @@ class CatalogingPipelineEngineTest {
     private val metadataExtractionService = mockk<MetadataExtractionService>()
     private val pluginRegistry = mockk<PluginRegistry>()
     private val mediaItemDao = mockk<MediaItemDao>()
-    private val metadataDao = mockk<MetadataDao>()
     private val metadataStagingRepository = mockk<MetadataStagingRepository>()
 
     private lateinit var rawExtractionProcessor: RawExtractionProcessor
@@ -44,7 +41,7 @@ class CatalogingPipelineEngineTest {
         rawExtractionProcessor = RawExtractionProcessor(metadataExtractionService)
         schemaNormalizationProcessor = SchemaNormalizationProcessor()
         remoteEnrichmentProcessor = RemoteEnrichmentProcessor(pluginRegistry)
-        stagingPersistenceProcessor = StagingPersistenceProcessor(mediaItemDao, metadataDao, metadataStagingRepository)
+        stagingPersistenceProcessor = StagingPersistenceProcessor(mediaItemDao, metadataStagingRepository)
 
         val processors = listOf(
             rawExtractionProcessor,
@@ -84,8 +81,6 @@ class CatalogingPipelineEngineTest {
         )
 
         coEvery { mediaItemDao.insertMediaItem(any()) } returns 100L
-        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-        coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
         coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 777L
 
         val result = engine.execute(file, "BOOK", 1L)
@@ -96,9 +91,17 @@ class CatalogingPipelineEngineTest {
         assertEquals("Great Gatsby, The", result.context.normalizedCommon?.sortTitle)
         assertTrue(result.context.confidenceScore >= 0.85f)
         assertEquals(777L, result.context.stagedCandidateId)
+        assertFalse(result.context.normalizedCommon?.isVerified ?: true)
 
-        coVerify { metadataDao.insertMetadataCommon(match { !it.isVerified }) }
-        coVerify { metadataStagingRepository.stageMetadataCommon(eq(100L), any(), any(), eq(0.85f), any()) }
+        coVerify(exactly = 1) {
+            metadataStagingRepository.stageMetadataCommon(
+                eq(100L),
+                match { !it.isVerified && it.title == "The Great Gatsby" },
+                any(),
+                eq(0.85f),
+                any()
+            )
+        }
     }
 
     @Test
@@ -126,8 +129,6 @@ class CatalogingPipelineEngineTest {
         )
 
         coEvery { mediaItemDao.insertMediaItem(any()) } returns 200L
-        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-        coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
         coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 555L
 
         val result = engine.execute(file, "BOOK", 1L)

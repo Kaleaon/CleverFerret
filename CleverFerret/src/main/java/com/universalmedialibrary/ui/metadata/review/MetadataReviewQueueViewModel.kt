@@ -66,7 +66,7 @@ class MetadataReviewQueueViewModel @Inject constructor(
         }
 
         val diffItems = filtered.map { candidate ->
-            val current = metadataDao.getMetadataCommonByItemId(candidate.itemId)
+            val current = metadataDao.getMetadataCommonByItemId(candidate.itemId)?.takeIf { it.isVerified }
             val item = mediaItemDao.getMediaItemById(candidate.itemId)
             val itemName = item?.fileName ?: "Item #${candidate.itemId}"
             CandidateDiffItem(

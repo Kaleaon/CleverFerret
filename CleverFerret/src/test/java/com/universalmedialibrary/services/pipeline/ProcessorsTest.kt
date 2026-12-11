@@ -6,7 +6,6 @@ import com.universalmedialibrary.api.plugin.MetadataSearchResult
 import com.universalmedialibrary.api.plugin.MediaMetadata
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.media.MetadataExtractionService
@@ -143,17 +142,14 @@ class ProcessorsTest {
     @Test
     fun `test Stage 4 StagingPersistenceProcessor routes low confidence to staging`() = runBlocking {
         val mediaItemDao = mockk<MediaItemDao>()
-        val metadataDao = mockk<MetadataDao>()
         val metadataStagingRepository = mockk<MetadataStagingRepository>()
 
-        val processor = StagingPersistenceProcessor(mediaItemDao, metadataDao, metadataStagingRepository)
+        val processor = StagingPersistenceProcessor(mediaItemDao, metadataStagingRepository)
 
         val file = tempFolder.newFile("low_confidence.epub")
         val dummyMediaItem = MediaItem(itemId = 300L, libraryId = 1L, filePath = file.absolutePath, fileName = file.name, fileExtension = "epub", fileSize = 100L, mediaType = "BOOK")
 
         coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns dummyMediaItem
-        coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-        coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
         coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 888L
 
         val context = CatalogingPipelineContext(
@@ -169,17 +165,18 @@ class ProcessorsTest {
         assertEquals(PipelineStatus.STAGED, result.status)
         assertEquals(888L, result.stagedCandidateId)
 
-        coVerify { metadataStagingRepository.stageMetadataCommon(eq(300L), any(), any(), eq(0.65f), any()) }
+        coVerify(exactly = 1) {
+            metadataStagingRepository.stageMetadataCommon(eq(300L), match { !it.isVerified }, any(), eq(0.65f), any())
+        }
     }
 
     @Test
     fun `test Stage 4 StagingPersistenceProcessor routes high confidence to staging with unverified status`() =
         runBlocking {
             val mediaItemDao = mockk<MediaItemDao>()
-            val metadataDao = mockk<MetadataDao>()
             val metadataStagingRepository = mockk<MetadataStagingRepository>()
 
-            val processor = StagingPersistenceProcessor(mediaItemDao, metadataDao, metadataStagingRepository)
+            val processor = StagingPersistenceProcessor(mediaItemDao, metadataStagingRepository)
 
             val file = tempFolder.newFile("high_confidence.epub")
             val dummyMediaItem = MediaItem(
@@ -193,8 +190,6 @@ class ProcessorsTest {
             )
 
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns dummyMediaItem
-            coEvery { metadataDao.insertMetadataCommon(any()) } returns Unit
-            coEvery { metadataDao.insertMetadataBook(any()) } returns Unit
             coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 889L
 
             val context = CatalogingPipelineContext(
@@ -211,11 +206,10 @@ class ProcessorsTest {
             assertEquals(889L, result.stagedCandidateId)
             assertFalse(result.normalizedCommon?.isVerified ?: true)
 
-            coVerify { metadataDao.insertMetadataCommon(match { !it.isVerified }) }
-            coVerify {
+            coVerify(exactly = 1) {
                 metadataStagingRepository.stageMetadataCommon(
                     eq(301L),
-                    any(),
+                    match { !it.isVerified },
                     any(),
                     eq(0.95f),
                     any()

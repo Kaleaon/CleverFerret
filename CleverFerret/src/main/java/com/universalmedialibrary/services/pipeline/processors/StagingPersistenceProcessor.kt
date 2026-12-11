@@ -1,7 +1,6 @@
 package com.universalmedialibrary.services.pipeline.processors
 
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
@@ -15,15 +14,14 @@ import javax.inject.Singleton
 /**
  * Stage 4 Processor: Staging / Persistence
  *
- * Enforces mandatory candidate staging for all automated metadata ingestions.
- * Newly generated metadata records are persisted with `isVerified = false` and routed
- * to [MetadataStagingRepository] as pending candidates for manual user verification.
- * Direct persistence with `isVerified = true` is prohibited.
+ * Enforces strict staging isolation for all automated metadata ingestions.
+ * Newly generated metadata records are never written to primary metadata tables;
+ * they are routed exclusively to [MetadataStagingRepository] as pending candidates
+ * for explicit user review and verification.
  */
 @Singleton
 class StagingPersistenceProcessor @Inject constructor(
     private val mediaItemDao: MediaItemDao,
-    private val metadataDao: MetadataDao,
     private val metadataStagingRepository: MetadataStagingRepository
 ) : MetadataPipelineProcessor {
 
@@ -81,11 +79,6 @@ class StagingPersistenceProcessor @Inject constructor(
             lastUpdated = System.currentTimeMillis(),
             isVerified = false
         )
-
-        metadataDao.insertMetadataCommon(commonToStage)
-        context.bookMetadata?.let { metadataDao.insertMetadataBook(it.copy(itemId = itemId)) }
-        context.musicTrackMetadata?.let { metadataDao.insertMetadataMusicTrack(it.copy(itemId = itemId)) }
-        context.movieMetadata?.let { metadataDao.insertMetadataMovie(it.copy(itemId = itemId)) }
 
         val candidateId = metadataStagingRepository.stageMetadataCommon(
             itemId = itemId,

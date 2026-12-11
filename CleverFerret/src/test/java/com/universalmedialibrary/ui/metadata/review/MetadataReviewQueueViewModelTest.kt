@@ -213,4 +213,45 @@ class MetadataReviewQueueViewModelTest {
 
         coVerify { metadataStagingRepository.approveCandidate(1L) }
     }
+
+    @Test
+    fun `uiState calculates field diffs against verified metadata only and ignores unverified rows`() = runTest {
+        coEvery { metadataDao.getMetadataCommonByItemId(101L) } returns MetadataCommon(
+            itemId = 101L,
+            title = "Verified Existing Title",
+            isVerified = true
+        )
+        coEvery { metadataDao.getMetadataCommonByItemId(102L) } returns MetadataCommon(
+            itemId = 102L,
+            title = "Medium Confidence Item",
+            isVerified = false
+        )
+        candidatesFlow.value = listOf(candidateHigh, candidateMedium)
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        val verifiedItemDiff = state.candidateDiffs.first { it.candidate.candidateId == 1L }
+        assertEquals("Verified Existing Title", verifiedItemDiff.currentMetadata?.title)
+        val verifiedTitleDiff = verifiedItemDiff.fieldDiffs.first { it.fieldName == "Title" }
+        assertEquals("Verified Existing Title", verifiedTitleDiff.currentValue)
+        assertEquals("High Confidence Item", verifiedTitleDiff.proposedValue)
+        assertTrue(verifiedTitleDiff.isDifferent)
+
+        val unverifiedItemDiff = state.candidateDiffs.first { it.candidate.candidateId == 2L }
+        assertEquals(null, unverifiedItemDiff.currentMetadata)
+        val unverifiedTitleDiff = unverifiedItemDiff.fieldDiffs.first { it.fieldName == "Title" }
+        assertEquals(null, unverifiedTitleDiff.currentValue)
+        assertEquals("Medium Confidence Item", unverifiedTitleDiff.proposedValue)
+        assertTrue(unverifiedTitleDiff.isDifferent)
+    }
 }
