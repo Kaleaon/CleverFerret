@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
 import com.universalmedialibrary.services.media.SleepTimerState
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import java.util.Locale
 
 private const val QUICK_EXTEND_MINUTES = 10
@@ -226,7 +227,7 @@ fun SleepTimerDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
             ) {
                 if (sleepTimerState.isActive) {
                     ActiveSleepTimerSection(
@@ -278,8 +279,8 @@ private fun ActiveSleepTimerSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(MediaSpacing.MD),
+            verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
         ) {
             Text(
                 text = "Time remaining",
@@ -294,7 +295,7 @@ private fun ActiveSleepTimerSection(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
             ) {
                 FilledTonalButton(
                     onClick = { onAddTime(QUICK_EXTEND_MINUTES) },
@@ -320,7 +321,7 @@ private fun ShakeToExtendSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -352,7 +353,7 @@ private fun ShakeToExtendSection(
         if (config.enabled && config.isSensorAvailable) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.XS)
             ) {
                 SHAKE_EXTEND_OPTIONS_MINUTES.forEach { minutes ->
                     FilterChip(

@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.music.PlaylistMode
 import com.universalmedialibrary.ui.components.BookmarksDialog
 import com.universalmedialibrary.ui.icons.PhosphorIcons
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import com.universalmedialibrary.ui.music.components.CreatePlaylistDialog
 import com.universalmedialibrary.ui.player.SyncedLyricsDisplay
 import com.universalmedialibrary.ui.player.SyncedLyricsViewModel
@@ -243,12 +244,12 @@ fun UnifiedMusicPlayerScreen(
                             Icon(
                                 imageVector = Icons.Default.Vibration,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(AssistChipDefaults.IconSize)
                             )
                         },
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .padding(bottom = 8.dp)
+                            .padding(bottom = MediaSpacing.SM)
                     )
                 }
 

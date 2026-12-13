@@ -37,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.data.local.entity.Bookmark
+import com.universalmedialibrary.ui.media.theme.MediaSizes
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val BOOKMARK_LIST_MAX_HEIGHT = 280.dp
+private val BOOKMARK_LIST_MAX_HEIGHT = MediaSizes.CardXLarge
 
 /**
  * Bookmarks Dialog
@@ -82,7 +84,7 @@ fun BookmarksDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
             ) {
                 if (onAddBookmark != null) {
                     AddBookmarkComposer(onAddBookmark = onAddBookmark)
@@ -142,7 +144,7 @@ private fun AddBookmarkComposer(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
         OutlinedTextField(
             value = noteText,
@@ -163,7 +165,7 @@ private fun AddBookmarkComposer(
                 imageVector = Icons.Default.BookmarkAdd,
                 contentDescription = null
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(MediaSpacing.SM))
             Text("Add Bookmark")
         }
     }
