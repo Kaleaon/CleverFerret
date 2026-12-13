@@ -3,6 +3,9 @@ package com.universalmedialibrary.ui.reader
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.local.entity.CustomFontEntity
+import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.services.reader.AnnotationService
@@ -11,12 +14,17 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jsoup.Jsoup
@@ -28,17 +36,56 @@ private const val THIRTY_SECONDS_MS = 30_000L
 private const val MILLIS_PER_MINUTE = 60_000L
 private const val MILLIS_PER_DAY = 86_400_000L
 private const val SEARCH_SNIPPET_PADDING = 50
+private const val SETTINGS_STOP_TIMEOUT_MS = 5_000L
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class EPUBReaderViewModel @Inject constructor(
     private val epubReaderService: EpubReaderService,
-    private val annotationService: AnnotationService
+    private val annotationService: AnnotationService,
+    private val readerSettingsRepository: ReaderSettingsRepository
 ) : ViewModel() {
 
     internal var ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _uiState = MutableStateFlow(EpubReaderUiState())
     val uiState: StateFlow<EpubReaderUiState> = _uiState.asStateFlow()
+
+    private val _persistedMediaId = MutableStateFlow<Long?>(null)
+    val canUseBookSpecificSettings: StateFlow<Boolean> = _persistedMediaId
+        .map { it != null }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_STOP_TIMEOUT_MS),
+            initialValue = false
+        )
+
+    private val _useBookSpecificSettings = MutableStateFlow(false)
+    val useBookSpecificSettings: StateFlow<Boolean> = _useBookSpecificSettings.asStateFlow()
+
+    val readerSettings: StateFlow<ReaderSettings> = _persistedMediaId
+        .flatMapLatest { mediaId ->
+            if (mediaId != null) {
+                readerSettingsRepository.getReaderSettingsFlow(mediaId)
+            } else {
+                readerSettingsRepository.getGlobalSettingsFlow().map { global ->
+                    ReaderSettings.fromEntity(global)
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_STOP_TIMEOUT_MS),
+            initialValue = ReaderSettings.fromEntity(ReaderSettings.default())
+        )
+
+    val customFonts: StateFlow<List<CustomFontEntity>> = readerSettingsRepository
+        .getCustomFontsFlow()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_STOP_TIMEOUT_MS),
+            initialValue = emptyList()
+        )
 
     private var searchJob: Job? = null
 
@@ -67,6 +114,11 @@ class EPUBReaderViewModel @Inject constructor(
     }
 
     fun loadBook(bookUri: String, itemId: Long = 0L) {
+        val numericBookId = itemId.takeIf { it > 0L } ?: bookUri.toLongOrNull()?.takeIf { it > 0L }
+        _persistedMediaId.value = numericBookId
+        if (numericBookId == null) {
+            _useBookSpecificSettings.value = false
+        }
         viewModelScope.launch {
             closeReader()
             _uiState.update { it.copy(error = null, isLoaded = false) }
@@ -166,6 +218,47 @@ class EPUBReaderViewModel @Inject constructor(
                 hasSearched = false
             )
         }
+    }
+
+    fun setBookSpecificScope(bookSpecific: Boolean) {
+        _useBookSpecificSettings.value = bookSpecific && _persistedMediaId.value != null
+    }
+
+    fun updateFontSize(fontSize: Int) {
+        viewModelScope.launch {
+            readerSettingsRepository.updateFontSize(targetSettingsMediaId(), fontSize)
+        }
+    }
+
+    fun updateLineHeight(lineHeight: Float) {
+        viewModelScope.launch {
+            readerSettingsRepository.updateLineHeight(targetSettingsMediaId(), lineHeight)
+        }
+    }
+
+    fun updateTheme(theme: String) {
+        viewModelScope.launch {
+            readerSettingsRepository.updateTheme(targetSettingsMediaId(), theme)
+        }
+    }
+
+    fun updateFontFamily(fontFamily: String) {
+        viewModelScope.launch {
+            readerSettingsRepository.updateFontFamily(targetSettingsMediaId(), fontFamily)
+        }
+    }
+
+    fun importCustomFont(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val imported = readerSettingsRepository.importCustomFont(uri)
+                readerSettingsRepository.updateFontFamily(targetSettingsMediaId(), imported.id)
+            }
+        }
+    }
+
+    private fun targetSettingsMediaId(): Long? {
+        return if (_useBookSpecificSettings.value) _persistedMediaId.value else null
     }
 
     fun closeReader() {
