@@ -140,6 +140,34 @@ class MusicPlayerViewModel @Inject constructor(
     }
 
     /**
+     * Insert media item to play immediately after the current track
+     */
+    fun playNext(mediaItem: com.universalmedialibrary.data.local.entity.MediaItem) {
+        musicPlayerService.playNext(mediaItem)
+    }
+
+    /**
+     * Insert track to play immediately after the current track
+     */
+    fun playNext(track: com.universalmedialibrary.services.music.TrackInfo) {
+        musicPlayerService.playNext(track)
+    }
+
+    /**
+     * Move track in queue from one position to another
+     */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        musicPlayerService.moveInQueue(fromIndex, toIndex)
+    }
+
+    /**
+     * Skip playback to a specific position in the queue
+     */
+    fun skipToQueuePosition(index: Int) {
+        musicPlayerService.skipToQueuePosition(index)
+    }
+
+    /**
      * Remove track from queue
      */
     fun removeFromQueue(trackId: String) {

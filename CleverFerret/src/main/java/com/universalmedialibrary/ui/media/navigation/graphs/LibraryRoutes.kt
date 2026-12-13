@@ -200,7 +200,11 @@ fun NavGraphBuilder.libraryRoutes(
             onImportOPML = { importLauncher.launch("*/*") },
             onExportOPML = { exportLauncher.launch("podcasts.opml") },
             onBackClick = { navController.popBackStack() },
-            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) }
+            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) },
+            onReorderQueue = { from, to -> viewModel.reorderQueue(from, to) },
+            onPlayNextEpisode = { episode -> viewModel.playNext(episode) },
+            onAddToQueue = { episode -> viewModel.addToQueue(episode) },
+            onRemoveFromQueue = { episode -> viewModel.removeFromQueue(episode) }
         )
     }
     

@@ -33,7 +33,9 @@ internal fun PodcastEpisodesPage(
     onEpisodeClick: (PodcastEpisode) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit,
     onDownloadEpisode: (PodcastEpisode) -> Unit,
-    currentEpisode: PodcastEpisode?
+    currentEpisode: PodcastEpisode?,
+    onPlayNextEpisode: (PodcastEpisode) -> Unit = {},
+    onAddToQueue: (PodcastEpisode) -> Unit = {}
 ) {
     if (episodes.isEmpty()) {
         PodcastEmptyState(
@@ -54,7 +56,9 @@ internal fun PodcastEpisodesPage(
                 isPlaying = currentEpisode?.id == episode.id,
                 onClick = { onEpisodeClick(episode) },
                 onPlay = { onPlayEpisode(episode) },
-                onDownload = { onDownloadEpisode(episode) }
+                onDownload = { onDownloadEpisode(episode) },
+                onPlayNext = { onPlayNextEpisode(episode) },
+                onAddToQueue = { onAddToQueue(episode) }
             )
         }
     }

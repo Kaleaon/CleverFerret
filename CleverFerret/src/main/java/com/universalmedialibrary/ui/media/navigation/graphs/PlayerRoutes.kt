@@ -95,9 +95,33 @@ fun NavGraphBuilder.playerRoutes(
         ) {
             com.universalmedialibrary.ui.music.UnifiedMusicPlayerScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToQueue = { /* Queue handled in screen or sheet */ },
+                onNavigateToQueue = { navController.navigate(MediaRoutes.AUDIO_QUEUE) },
                 onNavigateToAlbum = { albumId -> navController.navigate(MediaRoutes.mediaDetailRoute("album", albumId)) },
                 onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) }
+            )
+        }
+    }
+
+    composable(route = MediaRoutes.AUDIO_QUEUE) {
+        val viewModel: com.universalmedialibrary.ui.music.MusicPlayerViewModel = hiltViewModel()
+        val queue by viewModel.queue.collectAsStateWithLifecycle()
+        val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
+        val currentIndex = queue.indexOfFirst { it.id == currentTrack?.id }
+
+        UiErrorBoundary(
+            boundaryName = "AudioQueueBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.music.EnhancedQueueScreen(
+                queue = queue,
+                currentTrackId = currentTrack?.id,
+                currentIndex = currentIndex,
+                onTrackClick = viewModel::skipToQueuePosition,
+                onRemoveTrack = viewModel::removeFromQueueByIndex,
+                onMoveTrack = viewModel::moveQueueItem,
+                onClearQueue = viewModel::clearQueue,
+                onShuffleQueue = viewModel::shuffleQueue,
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }

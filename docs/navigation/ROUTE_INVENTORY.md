@@ -9,8 +9,8 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 
 ## Summary
 
-- Registered routes: 92 current, 45 legacy
-- Resolvable `navigate` calls: 165 (165 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Registered routes: 93 current, 45 legacy
+- Resolvable `navigate` calls: 167 (167 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -149,10 +149,10 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:74` |
 | `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:84` |
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:159` |
-| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:134` |
+| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:158` |
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:74` |
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
-| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:150` |
+| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:174` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
@@ -163,8 +163,8 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:53` |
 | `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:114` |
 | `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:135` |
-| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:215` |
-| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:208` |
+| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:219` |
+| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:212` |
 | `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:79` |
 | `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
 | `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:60` |
@@ -172,9 +172,10 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:116` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
 | `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:47` |
-| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:161` |
+| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:185` |
+| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:105` |
 | `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:88` |
-| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:105` |
+| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:129` |
 | `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:46` |
 | `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:198` |
 | `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:184` |
