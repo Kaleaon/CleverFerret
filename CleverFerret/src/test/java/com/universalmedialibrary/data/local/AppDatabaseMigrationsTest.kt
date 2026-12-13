@@ -204,12 +204,29 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
-    fun `migration 52_53 adds scheme and basePath columns to all media server tables`() {
+    fun `migration 52_53 creates persistent scan checkpoint tables and indices`() {
         val database = mockk<SupportSQLiteDatabase>()
         val executedSql = mutableListOf<String>()
         every { database.execSQL(capture(executedSql)) } just runs
 
         AppDatabaseMigrations.MIGRATION_52_53.migrate(database)
+
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `scan_sessions`") }).isTrue()
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `scan_work_items`") }).isTrue()
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `scan_cursor_checkpoints`") }).isTrue()
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `scan_mutation_journals`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_scan_work_items_sessionId_status") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_scan_cursor_checkpoints_sessionId_cursorType") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_scan_mutation_journals_idempotencyKey") }).isTrue()
+    }
+
+    @Test
+    fun `migration 53_54 adds scheme and basePath columns to all media server tables`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_53_54.migrate(database)
 
         assertThat(executedSql).hasSize(8)
         assertThat(executedSql.any { it.contains("ALTER TABLE `emby_servers` ADD COLUMN `scheme`") }).isTrue()

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import com.universalmedialibrary.ui.theme.*
 
 /**
@@ -189,7 +190,7 @@ private fun NetworkStorageCard(
             }
 
             if (!storage.errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(DesignTokensV1.spacing("space.2").dp))
                 InlineConnectionErrorBanner(message = storage.errorMessage)
             }
 

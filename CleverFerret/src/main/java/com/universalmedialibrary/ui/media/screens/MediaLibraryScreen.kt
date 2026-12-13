@@ -54,6 +54,7 @@ data class LibraryMediaTypeOption(
  * - Bulk selection and actions
  */
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
@@ -68,6 +69,10 @@ fun MediaLibraryScreen(
     onSortChange: (LibrarySortOption) -> Unit,
     onViewModeChange: (LibraryViewMode) -> Unit,
     onRefresh: () -> Unit,
+    onImportFolder: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
@@ -121,7 +126,12 @@ fun MediaLibraryScreen(
                 state.items.isEmpty() -> {
                     LibraryEmptyState(
                         mediaType = state.mediaType,
-                        hasFilter = state.currentFilter != LibraryFilter.ALL
+                        hasFilter = state.currentFilter != LibraryFilter.ALL,
+                        onClearFilters = { onFilterChange(LibraryFilter.ALL) },
+                        onImportFolder = onImportFolder,
+                        onConnectServer = onConnectServer,
+                        onRestoreBackup = onRestoreBackup,
+                        onScanStorage = onScanStorage
                     )
                 }
                 else -> {

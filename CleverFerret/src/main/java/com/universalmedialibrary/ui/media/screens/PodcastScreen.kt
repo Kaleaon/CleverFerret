@@ -168,24 +168,42 @@ fun PodcastScreen(
                 when (page) {
                     0 -> PodcastShowsPage(
                         shows = state.subscribedShows,
-                        onShowClick = onShowClick
+                        onShowClick = onShowClick,
+                        onDiscoverClick = onDiscoverClick,
+                        onImportOPML = onImportOPML
                     )
                     1 -> PodcastEpisodesPage(
                         episodes = state.latestEpisodes,
                         onEpisodeClick = onEpisodeClick,
                         onPlayEpisode = onPlayEpisode,
                         onDownloadEpisode = onDownloadEpisode,
-                        currentEpisode = state.nowPlaying
+                        currentEpisode = state.nowPlaying,
+                        onDiscoverClick = onDiscoverClick,
+                        onImportOPML = onImportOPML
                     )
                     2 -> PodcastQueuePage(
                         episodes = state.queuedEpisodes,
                         onEpisodeClick = onEpisodeClick,
-                        onPlayEpisode = onPlayEpisode
+                        onPlayEpisode = onPlayEpisode,
+                        hasSubscribedShows = state.subscribedShows.isNotEmpty(),
+                        onBrowseShows = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(0)
+                            }
+                        },
+                        onDiscoverClick = onDiscoverClick
                     )
                     3 -> PodcastDownloadsPage(
                         episodes = state.downloadedEpisodes,
                         onEpisodeClick = onEpisodeClick,
-                        onPlayEpisode = onPlayEpisode
+                        onPlayEpisode = onPlayEpisode,
+                        hasSubscribedShows = state.subscribedShows.isNotEmpty(),
+                        onBrowseShows = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(0)
+                            }
+                        },
+                        onDiscoverClick = onDiscoverClick
                     )
                 }
             }
@@ -202,16 +220,23 @@ fun PodcastScreen(
 // SHOWS PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun PodcastShowsPage(
     shows: List<PodcastShow>,
-    onShowClick: (PodcastShow) -> Unit
+    onShowClick: (PodcastShow) -> Unit,
+    onDiscoverClick: (() -> Unit)? = null,
+    onImportOPML: (() -> Unit)? = null
 ) {
     if (shows.isEmpty()) {
         PodcastEmptyState(
             icon = Icons.Outlined.Podcasts,
             title = "No subscriptions yet",
-            subtitle = "Discover new podcasts to subscribe"
+            subtitle = "Discover new podcasts to subscribe",
+            primaryActionLabel = if (onDiscoverClick != null) "Discover Podcasts" else null,
+            onPrimaryAction = onDiscoverClick,
+            secondaryActionLabel = if (onImportOPML != null) "Import OPML" else null,
+            onSecondaryAction = onImportOPML
         )
         return
     }
@@ -243,17 +268,25 @@ private fun PodcastShowsPage(
 // QUEUE & DOWNLOADS PAGES
 // =============================================================================
 
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun PodcastQueuePage(
     episodes: List<PodcastEpisode>,
     onEpisodeClick: (PodcastEpisode) -> Unit,
-    onPlayEpisode: (PodcastEpisode) -> Unit
+    onPlayEpisode: (PodcastEpisode) -> Unit,
+    hasSubscribedShows: Boolean = false,
+    onBrowseShows: (() -> Unit)? = null,
+    onDiscoverClick: (() -> Unit)? = null
 ) {
     if (episodes.isEmpty()) {
+        val primaryLabel = if (hasSubscribedShows) "Browse Shows" else "Discover Podcasts"
+        val primaryAction = if (hasSubscribedShows) onBrowseShows else onDiscoverClick
         PodcastEmptyState(
             icon = Icons.Outlined.QueueMusic,
             title = "Queue is empty",
-            subtitle = "Add episodes to your queue"
+            subtitle = "Add episodes to your queue",
+            primaryActionLabel = if (primaryAction != null) primaryLabel else null,
+            onPrimaryAction = primaryAction
         )
         return
     }
@@ -274,17 +307,25 @@ private fun PodcastQueuePage(
 }
 
 
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun PodcastDownloadsPage(
     episodes: List<PodcastEpisode>,
     onEpisodeClick: (PodcastEpisode) -> Unit,
-    onPlayEpisode: (PodcastEpisode) -> Unit
+    onPlayEpisode: (PodcastEpisode) -> Unit,
+    hasSubscribedShows: Boolean = false,
+    onBrowseShows: (() -> Unit)? = null,
+    onDiscoverClick: (() -> Unit)? = null
 ) {
     if (episodes.isEmpty()) {
+        val primaryLabel = if (hasSubscribedShows) "Browse Shows" else "Discover Podcasts"
+        val primaryAction = if (hasSubscribedShows) onBrowseShows else onDiscoverClick
         PodcastEmptyState(
             icon = Icons.Outlined.Download,
             title = "No downloads",
-            subtitle = "Downloaded episodes appear here for offline listening"
+            subtitle = "Downloaded episodes appear here for offline listening",
+            primaryActionLabel = if (primaryAction != null) primaryLabel else null,
+            onPrimaryAction = primaryAction
         )
         return
     }
@@ -313,14 +354,22 @@ private fun PodcastDownloadsPage(
 // EMPTY STATE
 // =============================================================================
 
+@Suppress("FunctionNaming", "LongParameterList")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PodcastEmptyState(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String
+    subtitle: String,
+    primaryActionLabel: String? = null,
+    onPrimaryAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(MediaSpacing.XL),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -342,6 +391,29 @@ internal fun PodcastEmptyState(
             style = MediaTypography.BodySmall,
             color = MediaColors.TextTertiary
         )
+        val hasPrimary = primaryActionLabel != null && onPrimaryAction != null
+        val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+        if (hasPrimary || hasSecondary) {
+            Spacer(modifier = Modifier.height(MediaSpacing.LG))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+            ) {
+                if (hasPrimary) {
+                    Button(
+                        onClick = onPrimaryAction!!,
+                        colors = ButtonDefaults.buttonColors(containerColor = MediaColors.AccentPrimary)
+                    ) {
+                        Text(primaryActionLabel!!)
+                    }
+                }
+                if (hasSecondary) {
+                    OutlinedButton(onClick = onSecondaryAction!!) {
+                        Text(secondaryActionLabel!!)
+                    }
+                }
+            }
+        }
     }
 }
 

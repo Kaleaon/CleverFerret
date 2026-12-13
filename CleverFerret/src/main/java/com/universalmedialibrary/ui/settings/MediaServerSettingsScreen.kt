@@ -17,6 +17,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import com.universalmedialibrary.ui.theme.*
 import com.universalmedialibrary.ui.components.AccessibleOutlinedTextField
 
@@ -349,7 +350,7 @@ private fun ServerCard(
             }
 
             if (!server.errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(DesignTokensV1.spacing("space.2").dp))
                 InlineConnectionErrorBanner(message = server.errorMessage)
             }
 
@@ -382,14 +383,14 @@ internal fun ConnectionStatusIndicator(
     isTesting: Boolean
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokensV1.spacing("space.2").dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when {
             isTesting -> {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
+                    modifier = Modifier.size(DesignTokensV1.spacing("space.5").dp),
+                    strokeWidth = DesignTokensV1.spacing("space.1").dp / 2
                 )
             }
             isConnected -> {
@@ -424,15 +425,18 @@ internal fun InlineConnectionErrorBanner(message: String) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(
+                horizontal = DesignTokensV1.spacing("space.3").dp,
+                vertical = DesignTokensV1.spacing("space.2").dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(DesignTokensV1.spacing("space.2").dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Default.Warning,
                 contentDescription = "Connection error",
                 tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(DesignTokensV1.spacing("space.5").dp)
             )
             Text(
                 text = message,
@@ -617,10 +621,10 @@ private fun AddServerDialog(
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
+                        modifier = Modifier.size(DesignTokensV1.spacing("space.4").dp),
+                        strokeWidth = DesignTokensV1.spacing("space.1").dp / 2
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(DesignTokensV1.spacing("space.2").dp))
                     Text("Connecting...")
                 } else {
                     Text("Add")

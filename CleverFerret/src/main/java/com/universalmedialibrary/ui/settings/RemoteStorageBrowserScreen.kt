@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import com.universalmedialibrary.ui.media.screens.MediaFileSystemBrowser
 
 @Suppress("FunctionNaming")
@@ -50,7 +51,7 @@ fun RemoteStorageBrowserScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 72.dp)
+                .padding(bottom = DesignTokensV1.spacing("space.16").dp)
         )
     }
 }

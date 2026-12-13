@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -34,13 +33,14 @@ class OnboardingViewModel @Inject constructor(
             initialValue = false
         )
 
-    val totalMediaItemsCount: StateFlow<Int> = flow {
-        emit(mediaItemDao.getMediaItemCount())
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0
-    )
+    val totalMediaItemsCount: StateFlow<Int> = mediaItemDao.observeMediaItemCount()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
+    val scanProgress: StateFlow<MediaScannerService.ScanProgress> = MediaScannerService.scanProgress
 
     private val _isScanDispatched = MutableStateFlow(false)
     val isScanDispatched: StateFlow<Boolean> = _isScanDispatched.asStateFlow()
