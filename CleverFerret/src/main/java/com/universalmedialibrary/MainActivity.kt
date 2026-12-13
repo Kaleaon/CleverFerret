@@ -21,6 +21,7 @@ import com.universalmedialibrary.ui.main.MainViewModel
 import com.universalmedialibrary.ui.media.MediaMainActivity
 import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.reader.EnhancedEReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen
 import com.universalmedialibrary.ui.theme.UnifiedCleverFerretTheme
@@ -168,9 +169,8 @@ private fun FileReaderScreen(
             )
         }
         "application/pdf" -> {
-            DocumentReaderScreen(
-                uriString = uriString,
-                fileName = fileName,
+            EnhancedPDFReaderScreen(
+                pdfFilePath = uriString,
                 onBack = onClose
             )
         }

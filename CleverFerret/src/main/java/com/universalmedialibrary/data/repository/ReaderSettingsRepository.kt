@@ -227,6 +227,44 @@ class ReaderSettingsRepository @Inject constructor(
         updateGlobalSetting { it.copy(textAlignment = alignment) }
     }
 
+    /**
+     * Get the persisted PDF color mode theme name ("Light", "Dark", or "Sepia").
+     */
+    suspend fun getPdfColorMode(): String {
+        val global = getGlobalSettings()
+        return when {
+            global.theme.equals("Sepia", ignoreCase = true) -> "Sepia"
+            global.theme.equals("Dark", ignoreCase = true) || global.nightMode -> "Dark"
+            else -> "Light"
+        }
+    }
+
+    /**
+     * Persist the PDF color mode theme name ("Light", "Dark", or "Sepia") in global reader settings.
+     */
+    suspend fun setPdfColorMode(theme: String) {
+        val isNight = theme.equals("Dark", ignoreCase = true)
+        updateGlobalSetting { current ->
+            current.copy(theme = theme, nightMode = isNight)
+        }
+    }
+
+    /**
+     * Get whether automatic white-margin cropping is enabled for the PDF reader.
+     */
+    fun getPdfAutoMarginCrop(): Boolean {
+        val prefs = context.getSharedPreferences(PDF_READER_PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_PDF_AUTO_MARGIN_CROP, false)
+    }
+
+    /**
+     * Persist whether automatic white-margin cropping is enabled for the PDF reader.
+     */
+    fun setPdfAutoMarginCrop(enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PDF_READER_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_PDF_AUTO_MARGIN_CROP, enabled).apply()
+    }
+
     // Custom Font Management Methods
 
     /**
@@ -401,6 +439,11 @@ class ReaderSettingsRepository @Inject constructor(
         if (ext.isNotEmpty()) return ext
         val pathExt = uri.path?.let { File(it).extension } ?: ""
         return pathExt
+    }
+
+    companion object {
+        private const val PDF_READER_PREFS_NAME = "pdf_reader_prefs"
+        private const val KEY_PDF_AUTO_MARGIN_CROP = "pdf_auto_margin_crop"
     }
 }
 

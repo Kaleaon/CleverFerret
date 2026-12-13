@@ -35,6 +35,7 @@ import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.theme.toCleverFerretTheme
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.reader.EPUBReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import kotlinx.coroutines.launch
 import java.io.File
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
@@ -311,11 +312,9 @@ fun NavGraphBuilder.legacyRoutes(
     composable("pdf_reader/{path}") { backStackEntry ->
         val path = backStackEntry.arguments?.getString("path") ?: ""
         val decodedPath = remember(path) { Uri.decode(path) }
-        val fileName = remember(decodedPath) { File(decodedPath).name }
 
-        DocumentReaderScreen(
-            uriString = decodedPath,
-            fileName = fileName,
+        EnhancedPDFReaderScreen(
+            pdfFilePath = decodedPath,
             onBack = { navController.popBackStack() }
         )
     }

@@ -41,4 +41,24 @@ class MediaOpenScreenRoutingTest {
         assertEquals(OpenViewerTarget.AUDIO, target)
         assertNotEquals(OpenViewerTarget.NONE, target)
     }
+
+    @Test
+    fun resolveViewerTarget_routesPdfToPdfViewerAndPreservesTextDocuments() {
+        assertEquals(
+            OpenViewerTarget.PDF,
+            resolveViewerTarget(fileExtension = "pdf", fileName = "manual.pdf", mediaTypeRaw = "BOOK")
+        )
+        assertEquals(
+            OpenViewerTarget.DOCUMENT,
+            resolveViewerTarget(fileExtension = "txt", fileName = "notes.txt", mediaTypeRaw = "DOCUMENT")
+        )
+        assertEquals(
+            OpenViewerTarget.DOCUMENT,
+            resolveViewerTarget(fileExtension = "html", fileName = "index.html", mediaTypeRaw = "DOCUMENT")
+        )
+        assertEquals(
+            OpenViewerTarget.DOCUMENT,
+            resolveViewerTarget(fileExtension = "docx", fileName = "report.docx", mediaTypeRaw = "DOCUMENT")
+        )
+    }
 }
