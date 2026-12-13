@@ -122,6 +122,7 @@ object MediaRoutes {
     const val SETTINGS_PAYWALL_CLOUD = "settings/paywall/cloud"
     const val SETTINGS_MEDIA_SERVERS = "settings/media_servers"
     const val SETTINGS_NETWORK_STORAGE = "settings/network_storage"
+    const val SETTINGS_NETWORK_STORAGE_BROWSER = "settings/network_storage/browse/{storageType}/{storageIndex}"
     const val SETTINGS_TTS_PROVIDER = "settings/tts_provider"
     const val SETTINGS_AUDIO_EFFECTS = "settings/audio_effects"
     const val SETTINGS_PARENTAL = "settings/parental_controls"
@@ -158,6 +159,8 @@ object MediaRoutes {
         else -> storedType.lowercase()
     }
     fun libraryRoute(mediaType: String) = "library/$mediaType"
+    fun networkStorageBrowserRoute(storageType: String, storageIndex: Int) =
+        "settings/network_storage/browse/${storageType.lowercase()}/$storageIndex"
     fun mediaDetailRoute(mediaType: String, mediaId: String) = "detail/$mediaType/$mediaId"
     fun readerRoute(mediaType: String, mediaId: String) = "reader/$mediaType/$mediaId"
     fun audioPlayerRoute(playerType: String) = "player/audio/$playerType"

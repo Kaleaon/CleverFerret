@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.universalmedialibrary.services.network.NetworkStorageConfig
 import com.universalmedialibrary.services.network.NetworkStorageService
+import com.universalmedialibrary.services.network.StorageNetworkFile
 import com.universalmedialibrary.services.network.WebDavClient
 import com.universalmedialibrary.services.network.WebDavConfig
+import com.universalmedialibrary.services.network.WebDavFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -89,11 +91,29 @@ class NetworkStorageRepository @Inject constructor(
         }
     }
     
+    @Suppress("TooGenericExceptionCaught")
     suspend fun testSmbConnection(config: NetworkStorageConfig): Result<Boolean> {
         return try {
             networkStorageService.initialize(config.domain, config.username, config.password)
-            val result = networkStorageService.exists(config.toSmbUrl())
-            result.map { it }
+            networkStorageService.exists(config.toSmbUrl())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun listSmbFiles(
+        config: NetworkStorageConfig,
+        relativePath: String = ""
+    ): Result<List<StorageNetworkFile>> {
+        return try {
+            networkStorageService.initialize(config.domain, config.username, config.password)
+            val targetUrl = if (relativePath.startsWith("smb://", ignoreCase = true)) {
+                relativePath
+            } else {
+                config.toSmbUrl(relativePath)
+            }
+            networkStorageService.listFiles(targetUrl)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -148,11 +168,24 @@ class NetworkStorageRepository @Inject constructor(
         }
     }
     
+    @Suppress("TooGenericExceptionCaught")
     suspend fun testWebDavConnection(config: WebDavConfig): Result<Boolean> {
         return try {
             webDavClient.initialize(config.serverUrl, config.username, config.password)
-            val result = webDavClient.listFiles(config.basePath)
-            Result.success(result.isSuccess)
+            webDavClient.listFiles(config.basePath).map { true }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun listWebDavFiles(
+        config: WebDavConfig,
+        path: String = config.basePath
+    ): Result<List<WebDavFile>> {
+        return try {
+            webDavClient.initialize(config.serverUrl, config.username, config.password)
+            webDavClient.listFiles(path)
         } catch (e: Exception) {
             Result.failure(e)
         }

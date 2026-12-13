@@ -6,28 +6,33 @@ import com.universalmedialibrary.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.systemApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.ClientInfo
+import org.jellyfin.sdk.model.api.AuthenticateUserByName
 import org.jellyfin.sdk.model.api.SystemInfo
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class JellyfinAuthResult(
+    val accessToken: String,
+    val userId: String,
+    val serverId: String? = null
+)
+
 /**
  * Jellyfin Client for server integration
- * 
- * Note: Some advanced features temporarily simplified for v1.0.0
- * Full Jellyfin SDK 1.5.4 integration will be completed in v1.1.0
  */
-@Singleton  
+@Singleton
 class JellyfinClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient
 ) {
-    private val TAG = "JellyfinClient"
     private var jellyfin: Jellyfin? = null
     private var apiClient: ApiClient? = null
     private var currentUserId: String? = null
@@ -35,11 +40,9 @@ class JellyfinClient @Inject constructor(
     /**
      * Initialize connection to Jellyfin server
      */
+    @Suppress("TooGenericExceptionCaught")
     fun initialize(serverUrl: String, apiKey: String? = null) {
         try {
-            // Initialize Jellyfin SDK with proper configuration
-            // Note: The current Jellyfin SDK version doesn't support httpClientOptions
-            // The SDK creates its own OkHttpClient internally with default settings
             jellyfin = createJellyfin {
                 context = this@JellyfinClient.context
                 clientInfo = ClientInfo(
@@ -47,8 +50,8 @@ class JellyfinClient @Inject constructor(
                     version = BuildConfig.VERSION_NAME
                 )
             }
-            
-            apiClient = if (apiKey != null) {
+
+            apiClient = if (!apiKey.isNullOrBlank()) {
                 jellyfin?.createApi(
                     baseUrl = serverUrl,
                     accessToken = apiKey
@@ -57,30 +60,87 @@ class JellyfinClient @Inject constructor(
                 jellyfin?.createApi(baseUrl = serverUrl)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize: ${e.message}", e)
+            Log.e(TAG, "Failed to initialize Jellyfin client for $serverUrl", e)
         }
     }
 
     /**
-     * Authenticate with API key
+     * Authenticate with username and password using Jellyfin SDK
      */
-    suspend fun authenticate(serverUrl: String, apiKey: String): Result<String> = 
-        withContext(Dispatchers.IO) {
-            try {
-                initialize(serverUrl, apiKey)
-                
-                val client = apiClient ?: return@withContext Result.failure(
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun authenticateByName(
+        serverUrl: String,
+        username: String,
+        password: String
+    ): Result<JellyfinAuthResult> = withContext(Dispatchers.IO) {
+        try {
+            withTimeout(CONNECTION_TIMEOUT_MS) {
+                initialize(serverUrl, apiKey = null)
+
+                val client = apiClient ?: return@withTimeout Result.failure(
                     IllegalStateException("API client not initialized")
                 )
-                
-                // Test the connection
-                val response by client.systemApi.getSystemInfo()
-                
-                Result.success(apiKey)
+
+                val authResponse by client.userApi.authenticateUserByName(
+                    AuthenticateUserByName(
+                        username = username,
+                        pw = password
+                    )
+                )
+
+                val accessToken = authResponse.accessToken
+                val userId = authResponse.user?.id?.toString()
+                if (accessToken.isNullOrBlank() || userId.isNullOrBlank()) {
+                    return@withTimeout Result.failure(
+                        IllegalStateException("Jellyfin server did not return a valid session token")
+                    )
+                }
+
+                currentUserId = userId
+                apiClient = jellyfin?.createApi(
+                    baseUrl = serverUrl,
+                    accessToken = accessToken
+                )
+
+                Result.success(
+                    JellyfinAuthResult(
+                        accessToken = accessToken,
+                        userId = userId,
+                        serverId = authResponse.serverId
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Authenticate with API key or existing access token
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun authenticate(serverUrl: String, apiKey: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                withTimeout(CONNECTION_TIMEOUT_MS) {
+                    initialize(serverUrl, apiKey)
+
+                    val client = apiClient ?: return@withTimeout Result.failure(
+                        IllegalStateException("API client not initialized")
+                    )
+
+                    client.systemApi.getSystemInfo()
+                    Result.success(apiKey)
+                }
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
+
+    companion object {
+        private const val TAG = "JellyfinClient"
+        private const val CONNECTION_TIMEOUT_MS = 10_000L
+    }
 
     /**
      * Get server information

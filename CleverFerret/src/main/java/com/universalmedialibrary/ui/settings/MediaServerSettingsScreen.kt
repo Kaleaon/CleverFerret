@@ -34,6 +34,13 @@ fun MediaServerSettingsScreen(
     var showAddServerDialog by remember { mutableStateOf(false) }
     var selectedServerType by remember { mutableStateOf(ServerType.JELLYFIN) }
 
+    LaunchedEffect(uiState.addServerSuccess) {
+        if (uiState.addServerSuccess) {
+            showAddServerDialog = false
+            viewModel.clearAddServerState()
+        }
+    }
+
     Scaffold(
         topBar = {
             MetallicTopAppBar(
@@ -95,9 +102,7 @@ fun MediaServerSettingsScreen(
 
             items(uiState.jellyfinServers) { server ->
                 ServerCard(
-                    serverName = server.name,
-                    serverUrl = server.url,
-                    isConnected = server.isConnected,
+                    server = server,
                     onTest = { viewModel.testConnection(server) },
                     onDelete = { viewModel.deleteServer(server) }
                 )
@@ -120,9 +125,7 @@ fun MediaServerSettingsScreen(
 
             items(uiState.plexServers) { server ->
                 ServerCard(
-                    serverName = server.name,
-                    serverUrl = server.url,
-                    isConnected = server.isConnected,
+                    server = server,
                     onTest = { viewModel.testConnection(server) },
                     onDelete = { viewModel.deleteServer(server) }
                 )
@@ -145,9 +148,7 @@ fun MediaServerSettingsScreen(
 
             items(uiState.embyServers) { server ->
                 ServerCard(
-                    serverName = server.name,
-                    serverUrl = server.url,
-                    isConnected = server.isConnected,
+                    server = server,
                     onTest = { viewModel.testConnection(server) },
                     onDelete = { viewModel.deleteServer(server) }
                 )
@@ -170,9 +171,7 @@ fun MediaServerSettingsScreen(
 
             items(uiState.yaaccServers) { server ->
                 ServerCard(
-                    serverName = server.name,
-                    serverUrl = server.url,
-                    isConnected = server.isConnected,
+                    server = server,
                     onTest = { viewModel.testConnection(server) },
                     onDelete = { viewModel.deleteServer(server) }
                 )
@@ -189,11 +188,18 @@ fun MediaServerSettingsScreen(
     if (showAddServerDialog) {
         AddServerDialog(
             serverType = selectedServerType,
-            onServerTypeChange = { selectedServerType = it },
-            onDismiss = { showAddServerDialog = false },
+            isSubmitting = uiState.isAddingServer,
+            submitError = uiState.addServerError,
+            onServerTypeChange = {
+                selectedServerType = it
+                viewModel.clearAddServerState()
+            },
+            onDismiss = {
+                showAddServerDialog = false
+                viewModel.clearAddServerState()
+            },
             onAdd = { name, url, username, password, apiKey ->
                 viewModel.addServer(selectedServerType, name, url, username, password, apiKey)
-                showAddServerDialog = false
             }
         )
     }
@@ -307,11 +313,10 @@ private fun PeriodicRemoteSyncSettingsCard(
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
 private fun ServerCard(
-    serverName: String,
-    serverUrl: String,
-    isConnected: Boolean,
+    server: ServerInfo,
     onTest: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -326,26 +331,26 @@ private fun ServerCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = serverName,
+                        text = server.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = serverUrl,
+                        text = server.url,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Default.Error,
-                        contentDescription = if (isConnected) "Connected" else "Disconnected",
-                        tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    )
-                }
+                ConnectionStatusIndicator(
+                    isConnected = server.isConnected,
+                    isTesting = server.isTesting
+                )
+            }
+
+            if (!server.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                InlineConnectionErrorBanner(message = server.errorMessage)
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -354,16 +359,86 @@ private fun ServerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetallicButton(
-                    text = "Test",
+                    text = if (server.isTesting) "Testing..." else "Test",
                     onClick = onTest,
+                    enabled = !server.isTesting,
                     modifier = Modifier.weight(1f)
                 )
                 MetallicButton(
                     text = "Delete",
                     onClick = onDelete,
+                    enabled = !server.isTesting,
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun ConnectionStatusIndicator(
+    isConnected: Boolean,
+    isTesting: Boolean
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            isTesting -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp
+                )
+            }
+            isConnected -> {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Connected",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Connected",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            else -> {
+                Icon(
+                    imageVector = Icons.Default.Error,
+                    contentDescription = "Disconnected",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun InlineConnectionErrorBanner(message: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = "Connection error",
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
         }
     }
 }
@@ -386,10 +461,13 @@ private fun EmptyServerCard(message: String) {
     }
 }
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddServerDialog(
     serverType: ServerType,
+    isSubmitting: Boolean,
+    submitError: String?,
     onServerTypeChange: (ServerType) -> Unit,
     onDismiss: () -> Unit,
     onAdd: (name: String, url: String, username: String, password: String, apiKey: String) -> Unit
@@ -522,10 +600,14 @@ private fun AddServerDialog(
                         )
                     }
                 }
+                if (!submitError.isNullOrBlank()) {
+                    InlineConnectionErrorBanner(message = submitError)
+                }
             }
         },
         confirmButton = {
             TextButton(
+                enabled = !isSubmitting,
                 onClick = {
                     hasSubmitted = true
                     if (name.isNotBlank() && url.isNotBlank() && urlError == null && usernameError == null) {
@@ -533,11 +615,23 @@ private fun AddServerDialog(
                     }
                 }
             ) {
-                Text("Add")
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Connecting...")
+                } else {
+                    Text("Add")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = onDismiss
+            ) {
                 Text("Cancel")
             }
         }

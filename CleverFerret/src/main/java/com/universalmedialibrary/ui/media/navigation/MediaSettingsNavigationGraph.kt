@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.universalmedialibrary.BuildConfig
 import com.universalmedialibrary.ui.components.NavigationItems
 import com.universalmedialibrary.ui.main.MainViewModel
@@ -192,6 +194,23 @@ internal fun NavGraphBuilder.addSettingsRoutes(navController: NavController) {
 
     composable(MediaRoutes.SETTINGS_NETWORK_STORAGE) {
         com.universalmedialibrary.ui.settings.NetworkStorageSettingsScreen(
+            onBack = { navController.popBackStack() },
+            onBrowseStorage = { type, index ->
+                navController.navigate(
+                    MediaRoutes.networkStorageBrowserRoute(type.name.lowercase(), index)
+                )
+            }
+        )
+    }
+
+    composable(
+        route = MediaRoutes.SETTINGS_NETWORK_STORAGE_BROWSER,
+        arguments = listOf(
+            navArgument("storageType") { type = NavType.StringType },
+            navArgument("storageIndex") { type = NavType.IntType }
+        )
+    ) {
+        com.universalmedialibrary.ui.settings.RemoteStorageBrowserScreen(
             onBack = { navController.popBackStack() }
         )
     }
