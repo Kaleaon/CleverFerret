@@ -261,25 +261,40 @@ object DatabaseModule {
     // Import/Export Repository
     @Provides
     @Singleton
+    @Suppress("LongParameterList")
     fun provideImportExportRepository(
         @ApplicationContext context: Context,
+        appDatabase: AppDatabase,
         libraryDao: LibraryDao,
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
         readingProgressDao: ReadingProgressDao,
         bookmarkDao: BookmarkDao,
         collectionDao: UnifiedCollectionDao,
-        settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository
+        settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository,
+        settingsBackupService: com.universalmedialibrary.data.services.SettingsBackupService,
+        goodreadsImportExport: com.universalmedialibrary.services.integration.goodreads.GoodreadsImportExport,
+        podcastService: com.universalmedialibrary.services.podcast.PodcastService,
+        podcastRepository: com.universalmedialibrary.data.repository.podcast.PodcastRepository,
+        calibreImportService: com.universalmedialibrary.services.CalibreImportService,
+        calibreExportService: com.universalmedialibrary.services.CalibreExportService
     ): ImportExportRepository {
         return ImportExportRepository(
-            context,
-            libraryDao,
-            mediaItemDao,
-            metadataDao,
-            readingProgressDao,
-            bookmarkDao,
-            collectionDao,
-            settingsRepository
+            context = context,
+            appDatabase = appDatabase,
+            libraryDao = libraryDao,
+            mediaItemDao = mediaItemDao,
+            metadataDao = metadataDao,
+            readingProgressDao = readingProgressDao,
+            bookmarkDao = bookmarkDao,
+            collectionDao = collectionDao,
+            settingsRepository = settingsRepository,
+            settingsBackupService = settingsBackupService,
+            goodreadsImportExport = goodreadsImportExport,
+            podcastService = podcastService,
+            podcastRepository = podcastRepository,
+            calibreImportService = calibreImportService,
+            calibreExportService = calibreExportService
         )
     }
 
