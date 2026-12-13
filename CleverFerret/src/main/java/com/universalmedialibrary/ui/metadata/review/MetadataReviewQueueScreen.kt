@@ -56,8 +56,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.universalmedialibrary.ui.media.theme.MediaElevation
+import com.universalmedialibrary.ui.media.theme.MediaSizes
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import com.universalmedialibrary.data.local.entity.StagedBookPayload
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
@@ -178,8 +180,8 @@ private fun MediaKindFilterRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = MediaSpacing.LG, vertical = MediaSpacing.XS),
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
         MediaKindFilter.entries.forEach { kind ->
             val count = kindCounts[kind] ?: 0
@@ -204,8 +206,8 @@ private fun ConfidenceFilterRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = MediaSpacing.LG, vertical = MediaSpacing.XS),
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
         ConfidenceFilter.entries.forEach { filter ->
             FilterChip(
@@ -235,13 +237,13 @@ private fun BatchActionsHeader(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = MediaSpacing.LG, vertical = MediaSpacing.XS),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(MediaSpacing.MD),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -249,13 +251,13 @@ private fun BatchActionsHeader(
                 text = "$visibleCount Pending Candidate(s)",
                 style = MaterialTheme.typography.titleMedium
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)) {
                 Button(
                     onClick = onRequestApproveAll,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(MediaSpacing.XS))
                     Text("Approve All")
                 }
                 OutlinedButton(
@@ -263,7 +265,7 @@ private fun BatchActionsHeader(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(MediaSpacing.XS))
                     Text("Discard All")
                 }
             }
@@ -337,8 +339,8 @@ private fun ReviewQueueContent(
         else -> {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(MediaSpacing.LG),
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.LG)
             ) {
                 items(
                     items = state.candidateDiffs,
@@ -361,22 +363,22 @@ private fun EmptyReviewQueueState() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .padding(MediaSpacing.XXL),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 imageVector = Icons.Default.Info,
                 contentDescription = null,
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(MediaSizes.IconHuge),
                 tint = MaterialTheme.colorScheme.outline
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.LG))
             Text(
                 text = "No pending metadata candidates",
                 style = MaterialTheme.typography.titleLarge
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.SM))
             Text(
                 text = "Automated enrichments and AI suggestions will appear here for review.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -402,14 +404,14 @@ fun CandidateDiffCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = MediaElevation.SM)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(MediaSpacing.LG)) {
             CandidateCardHeader(item = item, confidencePct = confidencePct, badgeColor = badgeColor)
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.MD))
             HorizontalDivider()
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.MD))
 
             val groupedDiffs = item.fieldDiffs.groupBy { it.section }
             groupedDiffs.forEach { (section, sectionDiffs) ->
@@ -418,15 +420,15 @@ fun CandidateDiffCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(MediaSpacing.XS))
                 sectionDiffs.forEach { diff ->
                     FieldDiffRow(diff = diff)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(MediaSpacing.XS))
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(MediaSpacing.XS))
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.XS))
             CandidateCardActions(onEdit = onEdit, onDiscard = onDiscard, onApprove = onApprove)
         }
     }
@@ -440,7 +442,7 @@ private fun CandidateCardHeader(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.MD),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val coverUrl = item.candidate.coverImagePath ?: item.currentMetadata?.coverImagePath
@@ -450,7 +452,7 @@ private fun CandidateCardHeader(
                 contentDescription = "Cover preview",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(width = 48.dp, height = 68.dp)
+                    .size(width = MediaSizes.ThumbnailSmall, height = MediaSizes.ThumbnailMedium)
                     .clip(MaterialTheme.shapes.small)
             )
         }
@@ -465,14 +467,14 @@ private fun CandidateCardHeader(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(MediaSpacing.XS))
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = MaterialTheme.shapes.extraSmall
             ) {
                 Text(
                     text = item.mediaKind.label,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = MediaSpacing.SM, vertical = MediaSpacing.XXS),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -484,7 +486,7 @@ private fun CandidateCardHeader(
         ) {
             Text(
                 text = "$confidencePct% Match",
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = MediaSpacing.SM, vertical = MediaSpacing.XS),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White
             )
@@ -512,7 +514,7 @@ private fun CandidateCardActions(
         ) {
             Text("Discard")
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(MediaSpacing.SM))
         Button(onClick = onApprove) {
             Text("Approve")
         }
@@ -529,14 +531,14 @@ fun FieldDiffRow(diff: FieldDiff) {
                 if (diff.isDifferent) MaterialTheme.colorScheme.surfaceVariant
                 else Color.Transparent
             )
-            .padding(6.dp),
+            .padding(MediaSpacing.SM),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "${diff.fieldName}:",
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(108.dp)
+            modifier = Modifier.width(MediaSizes.CardSmall)
         )
         Column(modifier = Modifier.weight(1f)) {
             if (diff.currentValue != null) {
@@ -709,9 +711,9 @@ fun EditCandidateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = MediaSizes.HeroHeight)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
             ) {
                 CommonEditFields(form = form)
                 when {
@@ -760,7 +762,7 @@ private fun CommonEditFields(form: CandidateEditFormState) {
 
 @Composable
 private fun BookEditFields(form: CandidateEditFormState) {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = MediaSpacing.XS))
     Text("Book Details", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     EditField("Subtitle", form.subtitle) { form.subtitle = it }
     EditField("Authors (comma separated)", form.authors) { form.authors = it }
@@ -775,7 +777,7 @@ private fun BookEditFields(form: CandidateEditFormState) {
 
 @Composable
 private fun MovieEditFields(form: CandidateEditFormState) {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = MediaSpacing.XS))
     Text("Movie Details", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     EditField("Director", form.director) { form.director = it }
     EditField("Cast (comma separated)", form.cast) { form.cast = it }
@@ -788,7 +790,7 @@ private fun MovieEditFields(form: CandidateEditFormState) {
 
 @Composable
 private fun MusicEditFields(form: CandidateEditFormState) {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = MediaSpacing.XS))
     Text("Music Details", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     EditField("Artist", form.artist) { form.artist = it }
     EditField("Album Artist", form.albumArtist) { form.albumArtist = it }

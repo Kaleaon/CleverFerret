@@ -393,6 +393,7 @@ class IngestionStagingGatewaysTest {
         override suspend fun getItemByPath(path: String): MediaItem? = map.values.find { it.filePath == path }
         override suspend fun getItemCountForLibrary(libraryId: Long): Int = map.values.count { it.libraryId == libraryId }
         override suspend fun getMediaItemCount(): Int = map.size
+        override fun observeMediaItemCount(): Flow<Int> = MutableStateFlow(map.size)
         override fun getMediaItemsByLibrary(libraryId: Long): Flow<List<MediaItem>> = MutableStateFlow(map.values.filter { it.libraryId == libraryId })
         override suspend fun getMediaItemByPath(filePath: String): MediaItem? = map.values.find { it.filePath == filePath }
         override fun getMediaItemsByType(mediaType: String): Flow<List<MediaItem>> = MutableStateFlow(map.values.filter { it.mediaType == mediaType })

@@ -19,8 +19,12 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -39,19 +43,24 @@ class OnboardingViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
     private val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+    private lateinit var mediaCountFlow: MutableStateFlow<Int>
     private lateinit var context: Context
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         Dispatchers.setMain(testDispatcher)
+        mediaCountFlow = MutableStateFlow(0)
         every { settingsRepository.hasCompletedOnboardingFlow } returns flowOf(false)
         every { settingsRepository.onboardingCompletedFlow } returns flowOf(false)
         every { mediaItemDao.getAllMediaItemsFlow() } returns flowOf(emptyList())
+        every { mediaItemDao.observeMediaItemCount() } returns mediaCountFlow
+        MediaScannerService._scanProgress.value = MediaScannerService.ScanProgress()
     }
 
     @After
     fun tearDown() {
+        MediaScannerService._scanProgress.value = MediaScannerService.ScanProgress()
         Dispatchers.resetMain()
         unmockkAll()
     }
@@ -163,5 +172,49 @@ class OnboardingViewModelTest {
 
         verify(exactly = 0) { ContextCompat.startForegroundService(any(), any()) }
         assertThat(viewModel.isScanDispatched.value).isFalse()
+    }
+
+    @Test
+    fun totalMediaItemsCount_emitsLiveUpdatesFromDao() = runTest {
+        val viewModel = OnboardingViewModel(settingsRepository, mediaItemDao, context)
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.totalMediaItemsCount.collect()
+        }
+
+        assertThat(viewModel.totalMediaItemsCount.value).isEqualTo(0)
+
+        mediaCountFlow.value = 3
+        testScheduler.advanceUntilIdle()
+        assertThat(viewModel.totalMediaItemsCount.value).isEqualTo(3)
+
+        mediaCountFlow.value = 12
+        testScheduler.advanceUntilIdle()
+        assertThat(viewModel.totalMediaItemsCount.value).isEqualTo(12)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun scanProgress_reflectsMediaScannerServiceUpdates() = runTest {
+        val viewModel = OnboardingViewModel(settingsRepository, mediaItemDao, context)
+
+        assertThat(viewModel.scanProgress.value.isScanning).isFalse()
+
+        MediaScannerService._scanProgress.value = MediaScannerService.ScanProgress(
+            isScanning = true,
+            statusText = "Scanning books...",
+            itemsFound = 4
+        )
+        assertThat(viewModel.scanProgress.value.isScanning).isTrue()
+        assertThat(viewModel.scanProgress.value.itemsFound).isEqualTo(4)
+        assertThat(viewModel.scanProgress.value.statusText).isEqualTo("Scanning books...")
+
+        MediaScannerService._scanProgress.value = MediaScannerService.ScanProgress(
+            isScanning = false,
+            statusText = "Scan complete",
+            itemsFound = 4
+        )
+        assertThat(viewModel.scanProgress.value.isScanning).isFalse()
+        assertThat(viewModel.scanProgress.value.statusText).isEqualTo("Scan complete")
     }
 }

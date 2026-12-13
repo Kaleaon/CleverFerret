@@ -22,10 +22,14 @@ import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.LibraryScanSettingsDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
+import com.universalmedialibrary.data.local.dao.ScanCheckpointDao
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.data.local.entity.*
 import com.universalmedialibrary.services.audio.WaveformGenerator
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngine
+import com.universalmedialibrary.services.scanner.ResumableScanRequest
+import com.universalmedialibrary.services.scanner.ResumableScanRunner
+import com.universalmedialibrary.services.scanner.ScanResumeCoordinator
 import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import com.universalmedialibrary.utils.ErrorLogger
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -72,6 +76,9 @@ class MediaScannerService : Service() {
     @Inject lateinit var catalogingPipelineEngine: CatalogingPipelineEngine
     @Inject lateinit var tagIndexingListener: TagIndexingIngestionListener
     @Inject lateinit var pluginRegistry: PluginRegistry
+    @Inject lateinit var scanCheckpointDao: ScanCheckpointDao
+    @Inject lateinit var scanResumeCoordinator: ScanResumeCoordinator
+    @Inject lateinit var resumableScanRunner: ResumableScanRunner
 
     internal val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val scanSettingsCache = mutableMapOf<Long, ResolvedScanSettings>()
@@ -91,6 +98,7 @@ class MediaScannerService : Service() {
     companion object {
         const val ACTION_SCAN_ALL = "com.universalmedialibrary.ACTION_SCAN_ALL"
         const val ACTION_SCAN_LIBRARY = "com.universalmedialibrary.ACTION_SCAN_LIBRARY"
+        const val ACTION_RESUME_SCAN = "com.universalmedialibrary.ACTION_RESUME_SCAN"
         const val ACTION_CANCEL_SCAN = "com.universalmedialibrary.ACTION_CANCEL_SCAN"
         const val EXTRA_LIBRARY_ID = "library_id"
         const val EXTRA_SCAN_PATH = "scan_path"
@@ -149,13 +157,22 @@ data class ScanProgress(
             setPluginRegistry(pluginRegistry)
         }
         createNotificationChannel()
+        if (::scanResumeCoordinator.isInitialized) {
+            serviceScope.launch {
+                val plan = scanResumeCoordinator.inspectAndReconcileOnStartup()
+                if (plan != null && scanJob == null) {
+                    resumeFromPlan(plan.session.libraryId, plan.session.scanRoot)
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        return when (intent?.action) {
             ACTION_SCAN_ALL -> {
                 startForeground(NOTIFICATION_ID, createNotification("Scanning all media..."))
                 scanAllMedia()
+                START_REDELIVER_INTENT
             }
             ACTION_SCAN_LIBRARY -> {
                 val libraryId = intent.getLongExtra(EXTRA_LIBRARY_ID, -1)
@@ -164,17 +181,43 @@ data class ScanProgress(
                     startForeground(NOTIFICATION_ID, createNotification("Scanning library..."))
                     scanLibrary(libraryId, scanPath)
                 }
+                START_REDELIVER_INTENT
+            }
+            ACTION_RESUME_SCAN, null -> {
+                resumePendingSession()
+                START_REDELIVER_INTENT
             }
             ACTION_CANCEL_SCAN -> {
                 cancelScanInstance()
+                START_NOT_STICKY
             }
+            else -> START_NOT_STICKY
         }
-        return START_NOT_STICKY
+    }
+
+    private fun resumePendingSession() {
+        if (!::scanResumeCoordinator.isInitialized || scanJob?.isActive == true) return
+        serviceScope.launch {
+            val plan = scanResumeCoordinator.inspectAndReconcileOnStartup() ?: return@launch
+            startForeground(NOTIFICATION_ID, createNotification("Resuming library scan..."))
+            resumeFromPlan(plan.session.libraryId, plan.session.scanRoot)
+        }
+    }
+
+    private fun resumeFromPlan(libraryId: Long?, scanRoot: String) {
+        if (libraryId != null) {
+            scanLibrary(libraryId, scanRoot)
+        } else {
+            scanAllMedia()
+        }
     }
 
     fun cancelScanInstance() {
         scanJob?.cancel()
         scanJob = null
+        if (::scanResumeCoordinator.isInitialized) {
+            serviceScope.launch { scanResumeCoordinator.cancelActiveSessions() }
+        }
         _scanProgress.value = ScanProgress(isScanning = false, statusText = "Scan canceled")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -252,8 +295,12 @@ data class ScanProgress(
                         )
                         updateNotificationProgress(initialPercentage, 0, totalEstimated ?: 0)
 
-                        // Pass 2: Process files & emit progress
-                        scanDirectory(dir, settings, library)
+                        // Pass 2: Process files & emit progress with persistent checkpointing
+                        if (::resumableScanRunner.isInitialized) {
+                            runResumableLibraryScan(dir, settings, library)
+                        } else {
+                            scanDirectory(dir, settings, library)
+                        }
                     }
                 }
 
@@ -291,6 +338,29 @@ data class ScanProgress(
         }
     }
 
+
+    private suspend fun runResumableLibraryScan(
+        directory: File,
+        settings: ResolvedScanSettings,
+        library: Library
+    ) {
+        val registry = if (::pluginRegistry.isInitialized) pluginRegistry else null
+        val eligibleFiles = collectEligibleFiles(directory, settings, registry)
+        val request = ResumableScanRequest(
+            scanRoot = directory.absolutePath,
+            libraryId = library.libraryId,
+            files = eligibleFiles
+        )
+        resumableScanRunner.executeLibraryScan(request) { file ->
+            val mediaType = determineMediaType(file, registry) ?: return@executeLibraryScan null
+            val minDuration = settings.config.minAudioDurationMs
+            val minSize = settings.config.minFileSizeBytes
+            if (mediaType == "MUSIC" && shouldSkipAudioFile(file, minDuration, minSize)) {
+                return@executeLibraryScan null
+            }
+            processMediaFile(file, mediaType, library, settings)?.itemId
+        }
+    }
 
     private suspend fun scanStandardDirectories() {
         // Scan common directories for media files

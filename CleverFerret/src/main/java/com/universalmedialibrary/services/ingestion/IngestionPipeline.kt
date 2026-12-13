@@ -90,7 +90,7 @@ data class IngestionOutcome<T>(
 @Singleton
 class IngestionPipeline @Inject constructor(
     private val sourceHealthMonitor: SourceHealthMonitor,
-    private val incrementalStateStore: InMemoryIncrementalStateStore,
+    private val incrementalStateStore: IncrementalStateStore,
     private val metadataStagingRepository: com.universalmedialibrary.data.repository.MetadataStagingRepository
 ) {
     suspend fun stageCandidateMetadata(

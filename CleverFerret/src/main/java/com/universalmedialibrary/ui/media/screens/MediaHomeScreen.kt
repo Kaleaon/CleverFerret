@@ -98,6 +98,7 @@ import com.universalmedialibrary.ui.media.navigation.HomeSectionRouteContract
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.media.theme.MediaColors
 import com.universalmedialibrary.ui.media.theme.MediaCorners
+import com.universalmedialibrary.ui.media.theme.MediaElevation
 import com.universalmedialibrary.ui.media.theme.MediaSizes
 import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import com.universalmedialibrary.ui.media.theme.MediaTypography
@@ -689,7 +690,7 @@ private fun PendingMetadataReviewBanner(
             .clip(RoundedCornerShape(MediaCorners.Card))
             .clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 2.dp
+        tonalElevation = MediaElevation.SM
     ) {
         Row(
             modifier = Modifier
