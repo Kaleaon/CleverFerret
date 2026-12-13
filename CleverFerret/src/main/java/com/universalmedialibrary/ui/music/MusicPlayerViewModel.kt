@@ -5,16 +5,22 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.PlaylistDao
+import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.local.entity.Playlist
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.MediaRepository
 import com.universalmedialibrary.services.music.AdvancedMusicPlayerService
 import com.universalmedialibrary.services.music.PlaylistMode
 import com.universalmedialibrary.services.music.MusicMetadataService
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
+import com.universalmedialibrary.services.media.ShakeToExtendController
 import com.universalmedialibrary.services.media.SleepTimerManager
 import com.universalmedialibrary.services.metadata.EnhancedMetadataService
 import com.universalmedialibrary.services.metadata.EnhancedTrackMetadata
+import com.universalmedialibrary.utils.media.formatAsMediaTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +36,7 @@ import javax.inject.Inject
  * ViewModel for the advanced music player screen
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class MusicPlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicPlayerService: AdvancedMusicPlayerService,
@@ -38,8 +45,15 @@ class MusicPlayerViewModel @Inject constructor(
     private val exoPlayerService: ExoPlayerService,
     private val sleepTimerManager: SleepTimerManager,
     private val playlistDao: PlaylistDao,
-    private val mediaRepository: MediaRepository
+    private val mediaRepository: MediaRepository,
+    private val bookmarkDao: BookmarkDao,
+    private val audioPlaybackPreferencesStore: AudioPlaybackPreferencesStore,
+    private val shakeToExtendController: ShakeToExtendController
 ) : ViewModel() {
+
+    companion object {
+        private const val FLOW_STOP_TIMEOUT_MS = 5000L
+    }
 
     val playbackState: StateFlow<com.universalmedialibrary.services.music.AdvancedPlaybackState> =
         musicPlayerService.playbackState
@@ -66,6 +80,19 @@ class MusicPlayerViewModel @Inject constructor(
     
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
+
+    private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
+    val bookmarks: StateFlow<List<Bookmark>> = _bookmarks.asStateFlow()
+
+    val audioPlaybackPreferences: StateFlow<AudioPlaybackPreferences> =
+        audioPlaybackPreferencesStore.preferences.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(FLOW_STOP_TIMEOUT_MS),
+            initialValue = AudioPlaybackPreferences()
+        )
+
+    val isShakeToExtendAvailable: Boolean
+        get() = shakeToExtendController.isAccelerometerAvailable
     
     // Playlists for "Add to Playlist" feature
     val playlists: StateFlow<List<Playlist>> = playlistDao.getAllPlaylistsFlow()
@@ -233,9 +260,61 @@ class MusicPlayerViewModel @Inject constructor(
                 if (trackId != null) {
                     val mediaItem = mediaRepository.getMediaItemById(trackId)
                     _isFavorite.value = mediaItem?.isFavorite ?: false
+                    _bookmarks.value = bookmarkDao.getBookmarksByMediaItem(trackId)
                 } else {
                     _isFavorite.value = false
+                    _bookmarks.value = emptyList()
                 }
+            }
+        }
+    }
+
+    /**
+     * Save a timestamped bookmark at the current playback position
+     */
+    fun addBookmark(note: String? = null) {
+        val track = currentTrack.value ?: return
+        val trackId = track.id.toLongOrNull() ?: return
+        val positionMs = getCurrentPosition().coerceAtLeast(0L)
+        val percentage = if (track.duration > 0L) {
+            (positionMs.toFloat() / track.duration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val bookmark = Bookmark(
+            itemId = trackId,
+            title = "Bookmark at ${positionMs.formatAsMediaTime()}",
+            description = cleanNote,
+            position = positionMs,
+            percentage = percentage,
+            bookmarkType = "MANUAL",
+            dateCreated = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            bookmarkDao.insertBookmark(bookmark)
+            _bookmarks.value = bookmarkDao.getBookmarksByMediaItem(trackId)
+        }
+    }
+
+    /**
+     * Seek playback to the saved bookmark position
+     */
+    fun jumpToBookmark(bookmark: Bookmark) {
+        musicPlayerService.seekTo(bookmark.position)
+    }
+
+    /**
+     * Delete a saved bookmark by ID and refresh state
+     */
+    fun deleteBookmark(bookmarkId: Long) {
+        val trackId = currentTrack.value?.id?.toLongOrNull()
+        viewModelScope.launch {
+            bookmarkDao.deleteBookmark(bookmarkId)
+            _bookmarks.value = if (trackId != null) {
+                bookmarkDao.getBookmarksByMediaItem(trackId)
+            } else {
+                _bookmarks.value.filterNot { it.bookmarkId == bookmarkId }
             }
         }
     }
@@ -356,6 +435,40 @@ class MusicPlayerViewModel @Inject constructor(
      */
     fun stopSleepTimer() {
         sleepTimerManager.stopTimer()
+    }
+
+    /**
+     * Extend the active sleep timer by the given number of minutes
+     */
+    fun addSleepTimerMinutes(minutes: Int) {
+        sleepTimerManager.addTime(minutes)
+    }
+
+    /**
+     * Enable or disable shake-to-extend for sleep timers
+     */
+    fun setShakeToExtendEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeToExtendEnabled(enabled)
+        }
+    }
+
+    /**
+     * Set how many minutes shaking extends an active sleep timer
+     */
+    fun setShakeExtendMinutes(minutes: Int) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeExtendMinutes(minutes)
+        }
+    }
+
+    /**
+     * Set shake detection sensitivity threshold (in g-force)
+     */
+    fun setShakeSensitivity(sensitivity: Float) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeSensitivity(sensitivity)
+        }
     }
     
     /**

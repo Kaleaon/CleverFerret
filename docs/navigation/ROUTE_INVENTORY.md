@@ -149,10 +149,10 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:74` |
 | `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:84` |
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:159` |
-| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:134` |
+| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:136` |
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:74` |
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
-| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:150` |
+| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:152` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
@@ -172,9 +172,9 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:116` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
 | `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:47` |
-| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:161` |
+| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:163` |
 | `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:88` |
-| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:105` |
+| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:107` |
 | `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:46` |
 | `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:198` |
 | `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:184` |

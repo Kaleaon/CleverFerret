@@ -89,6 +89,7 @@ fun NavGraphBuilder.playerRoutes(
         route = MediaRoutes.AUDIO_PLAYER,
         arguments = listOf(navArgument("playerType") { type = NavType.StringType })
     ) { backStackEntry ->
+        val playerType = backStackEntry.arguments?.getString("playerType") ?: "music"
         UiErrorBoundary(
             boundaryName = "AudioPlayerBoundary",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
@@ -97,7 +98,8 @@ fun NavGraphBuilder.playerRoutes(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToQueue = { /* Queue handled in screen or sheet */ },
                 onNavigateToAlbum = { albumId -> navController.navigate(MediaRoutes.mediaDetailRoute("album", albumId)) },
-                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) }
+                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) },
+                playerType = playerType
             )
         }
     }

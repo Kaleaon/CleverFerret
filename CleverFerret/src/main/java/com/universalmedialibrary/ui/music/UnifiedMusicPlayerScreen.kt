@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.music.PlaylistMode
+import com.universalmedialibrary.ui.components.BookmarksDialog
 import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.ui.music.components.CreatePlaylistDialog
 import com.universalmedialibrary.ui.player.SyncedLyricsDisplay
@@ -31,15 +32,18 @@ import kotlinx.coroutines.isActive
  * - Audio metadata and track details views
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @Composable
 fun UnifiedMusicPlayerScreen(
     onNavigateBack: () -> Unit,
     onNavigateToQueue: () -> Unit,
     onNavigateToAlbum: (String) -> Unit = {},
     onNavigateToVisualizer: () -> Unit = {},
+    playerType: String = "music",
     viewModel: MusicPlayerViewModel = hiltViewModel(),
     lyricsViewModel: SyncedLyricsViewModel = hiltViewModel()
 ) {
+    val isAudiobookMode = playerType.equals("audiobook", ignoreCase = true)
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
@@ -50,7 +54,9 @@ fun UnifiedMusicPlayerScreen(
     val volume by viewModel.volume.collectAsStateWithLifecycle()
     val equalizerPreset by viewModel.equalizerPreset.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val audioPlaybackPreferences by viewModel.audioPlaybackPreferences.collectAsStateWithLifecycle()
     val lyricsUiState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
 
     var currentPosition by remember { mutableLongStateOf(0L) }
@@ -61,6 +67,7 @@ fun UnifiedMusicPlayerScreen(
     var showVolumeDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showTrackDetailsDialog by remember { mutableStateOf(false) }
@@ -121,7 +128,26 @@ fun UnifiedMusicPlayerScreen(
                     com.universalmedialibrary.ui.visualizer.VisualizerButton(
                         onClick = onNavigateToVisualizer
                     )
-                    
+
+                    if (isAudiobookMode) {
+                        IconButton(onClick = { showBookmarksDialog = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (bookmarks.isNotEmpty()) {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ) {
+                                            Text("${bookmarks.size}")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = "Bookmarks")
+                            }
+                        }
+                    }
+
                     if (sleepTimerState.isActive) {
                         IconButton(onClick = { showSleepTimerDialog = true }) {
                             BadgedBox(
@@ -165,6 +191,14 @@ fun UnifiedMusicPlayerScreen(
                                 leadingIcon = { Icon(Icons.Default.Add, null) }
                             )
                             DropdownMenuItem(
+                                text = { Text("Bookmarks") },
+                                onClick = {
+                                    showBookmarksDialog = true
+                                    showMoreMenu = false
+                                },
+                                leadingIcon = { Icon(Icons.Default.Bookmark, null) }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Sleep Timer") },
                                 onClick = {
                                     showSleepTimerDialog = true
@@ -195,6 +229,29 @@ fun UnifiedMusicPlayerScreen(
                         )
                     )
             ) {
+                val isTimedSleepTimerActive = sleepTimerState.isActive && !sleepTimerState.isEndOfChapter
+                val showShakeToExtendPill = isTimedSleepTimerActive &&
+                    audioPlaybackPreferences.shakeToExtendEnabled &&
+                    viewModel.isShakeToExtendAvailable
+                if (showShakeToExtendPill) {
+                    AssistChip(
+                        onClick = { showSleepTimerDialog = true },
+                        label = {
+                            Text("Shake to extend (+${audioPlaybackPreferences.shakeExtendMinutes}m)")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Vibration,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = 8.dp)
+                    )
+                }
+
                 currentTrack?.let { track ->
                     AlbumArtSection(
                         track = track,
@@ -409,7 +466,34 @@ fun UnifiedMusicPlayerScreen(
     if (showSleepTimerDialog) {
         SleepTimerDialog(
             onTimerSet = viewModel::startSleepTimer,
-            onDismiss = { showSleepTimerDialog = false }
+            onDismiss = { showSleepTimerDialog = false },
+            sleepTimerState = sleepTimerState,
+            onAddTime = viewModel::addSleepTimerMinutes,
+            onCancelTimer = viewModel::stopSleepTimer,
+            shakeConfig = ShakeToExtendConfig(
+                enabled = audioPlaybackPreferences.shakeToExtendEnabled,
+                extendMinutes = audioPlaybackPreferences.shakeExtendMinutes,
+                isSensorAvailable = viewModel.isShakeToExtendAvailable,
+                onEnabledChange = viewModel::setShakeToExtendEnabled,
+                onExtendMinutesChange = viewModel::setShakeExtendMinutes
+            )
+        )
+    }
+
+    if (showBookmarksDialog) {
+        BookmarksDialog(
+            bookmarks = bookmarks,
+            onBookmarkSelect = { bookmark ->
+                currentPosition = bookmark.position
+                viewModel.jumpToBookmark(bookmark)
+            },
+            onBookmarkDelete = { bookmark ->
+                viewModel.deleteBookmark(bookmark.bookmarkId)
+            },
+            onDismiss = { showBookmarksDialog = false },
+            onAddBookmark = { note ->
+                viewModel.addBookmark(note)
+            }
         )
     }
 
