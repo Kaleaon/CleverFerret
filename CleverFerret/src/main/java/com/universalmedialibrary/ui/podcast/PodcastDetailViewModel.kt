@@ -4,11 +4,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
-import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.Podcast
+import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.PodcastEpisode
+import com.universalmedialibrary.services.podcast.PodcastShowSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -81,11 +85,53 @@ class PodcastDetailViewModel @Inject constructor(
             podcastTitle = podcastTitle
         )
     }
+
+    fun openSettingsSheet() {
+        _uiState.value = _uiState.value.copy(
+            showSettingsSheet = true,
+            settingsError = null
+        )
+    }
+
+    fun dismissSettingsSheet() {
+        _uiState.value = _uiState.value.copy(
+            showSettingsSheet = false,
+            settingsError = null
+        )
+    }
+
+    fun saveShowSettings(settings: PodcastShowSettings) {
+        if (podcastId == -1L) {
+            _uiState.value = _uiState.value.copy(settingsError = "Invalid Podcast ID")
+            return
+        }
+        val validationError = settings.validationError()
+        if (validationError != null) {
+            _uiState.value = _uiState.value.copy(settingsError = validationError)
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.updateShowSettings(podcastId, settings)
+            }.onSuccess {
+                _uiState.value = _uiState.value.copy(
+                    showSettingsSheet = false,
+                    settingsError = null
+                )
+            }.onFailure { error ->
+                _uiState.value = _uiState.value.copy(
+                    settingsError = "Failed to save settings: ${error.message}"
+                )
+            }
+        }
+    }
 }
 
 data class PodcastDetailUiState(
     val podcast: Podcast? = null,
     val episodes: List<PodcastEpisode> = emptyList(),
     val isLoading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val showSettingsSheet: Boolean = false,
+    val settingsError: String? = null
 )

@@ -45,6 +45,7 @@ class PodcastDownloadManager @Inject constructor(
         val audioUrl: String,
         val episodeTitle: String,
         val podcastTitle: String,
+        val wifiOnly: Boolean = true,
         val attempt: Int = 0
     )
 
@@ -89,19 +90,37 @@ class PodcastDownloadManager @Inject constructor(
     }
 
     /**
-     * Download a podcast episode
+     * Download a podcast episode (Wi-Fi only by default)
      */
     fun downloadEpisode(
         episodeId: Long,
         audioUrl: String,
         episodeTitle: String,
         podcastTitle: String
+    ): Long = downloadEpisode(
+        episodeId = episodeId,
+        audioUrl = audioUrl,
+        episodeTitle = episodeTitle,
+        podcastTitle = podcastTitle,
+        wifiOnly = true
+    )
+
+    /**
+     * Download a podcast episode with explicit Wi-Fi-only preference
+     */
+    fun downloadEpisode(
+        episodeId: Long,
+        audioUrl: String,
+        episodeTitle: String,
+        podcastTitle: String,
+        wifiOnly: Boolean
     ): Long {
         val queuedDownload = QueuedDownload(
             episodeId = episodeId,
             audioUrl = audioUrl,
             episodeTitle = episodeTitle,
-            podcastTitle = podcastTitle
+            podcastTitle = podcastTitle,
+            wifiOnly = wifiOnly
         )
         scope.launch {
             queueMutex.withLock {
@@ -148,7 +167,7 @@ class PodcastDownloadManager @Inject constructor(
                 Environment.DIRECTORY_PODCASTS,
                 "${sanitizeFileName(download.podcastTitle)}/$fileName"
             )
-            .setAllowedOverMetered(false) // WiFi only by default
+            .setAllowedOverMetered(!download.wifiOnly)
             .setAllowedOverRoaming(false)
 
         // Enqueue download

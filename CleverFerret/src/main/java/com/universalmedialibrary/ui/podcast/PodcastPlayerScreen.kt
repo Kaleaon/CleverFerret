@@ -41,6 +41,13 @@ fun PodcastPlayerScreen(
         viewModel.loadEpisode(episodeId)
     }
 
+    LaunchedEffect(uiState.isPlaying) {
+        while (uiState.isPlaying) {
+            kotlinx.coroutines.delay(1000L)
+            viewModel.refreshPlaybackPosition()
+        }
+    }
+
     Scaffold(
         topBar = {
             MetallicTopAppBar(

@@ -8,6 +8,7 @@ import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.audio.AudioPlaybackManager
 import com.universalmedialibrary.services.podcast.AdvancedPodcastPlayerService
+import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.PodcastEpisode
 import io.mockk.MockKAnnotations
@@ -48,6 +49,15 @@ class PodcastPlayerViewModelTest {
         private const val CUSTOM_BACKWARD_SEC = 60
         private const val CUSTOM_FORWARD_10 = 10
         private const val CUSTOM_BACKWARD_5 = 5
+        private const val SHOW_SPEED_1_5X = 1.5f
+        private const val SHOW_INTRO_45_SEC = 45
+        private const val SHOW_OUTRO_30_SEC = 30
+        private const val SHOW_INTRO_45_MS = 45_000L
+        private const val EPISODE_DURATION_300K = 300_000L
+        private const val RESUME_POS_120K = 120_000L
+        private const val OUTRO_POS_275K = 275_000L
+        private const val SHORT_DURATION_60K = 60_000L
+        private const val SHORT_DURATION_30K = 30_000L
     }
 
     @MockK
@@ -66,6 +76,7 @@ class PodcastPlayerViewModelTest {
     lateinit var advancedPlayerService: AdvancedPodcastPlayerService
 
     private lateinit var exoPlayer: ExoPlayer
+    private val playbackStateFlow = MutableStateFlow(AudioPlaybackManager.AudioState())
     private val preferencesFlow = MutableStateFlow(AudioPlaybackPreferences())
     private val dispatcher = StandardTestDispatcher()
     private lateinit var viewModel: PodcastPlayerViewModel
@@ -83,9 +94,11 @@ class PodcastPlayerViewModelTest {
         }
         Dispatchers.setMain(dispatcher)
 
-        every { audioPlaybackManager.state } returns MutableStateFlow(AudioPlaybackManager.AudioState())
+        playbackStateFlow.value = AudioPlaybackManager.AudioState()
+        every { audioPlaybackManager.state } returns playbackStateFlow
         every { audioPlaybackManager.exoPlayer } returns exoPlayer
         every { preferencesStore.preferences } returns preferencesFlow
+        every { repository.getPodcastById(any()) } returns flowOf(null)
 
         viewModel = PodcastPlayerViewModel(
             repository = repository,
@@ -245,5 +258,156 @@ class PodcastPlayerViewModelTest {
         verify { exoPlayer.seekTo(EXPECTED_POS_25K) }
         verify { advancedPlayerService.skipBackward(CUSTOM_BACKWARD_5) }
         assertThat(viewModel.uiState.value.currentPosition).isEqualTo(EXPECTED_POS_25K)
+    }
+
+    @Test
+    fun `play applies show playbackSpeed and skips intro on fresh unplayed episode`() = runTest {
+        val podcast = Podcast(
+            id = 1L,
+            title = "Fast News",
+            feedUrl = "https://example.com/news.xml",
+            playbackSpeed = SHOW_SPEED_1_5X,
+            skipIntro = SHOW_INTRO_45_SEC,
+            skipOutro = SHOW_OUTRO_30_SEC
+        )
+        val episode = PodcastEpisode(
+            id = 200L,
+            podcastId = 1L,
+            guid = "guid-200",
+            title = "Fresh Episode",
+            audioUrl = "https://example.com/fresh.mp3",
+            duration = EPISODE_DURATION_300K,
+            publishDate = 0L,
+            played = false,
+            playPosition = 0L
+        )
+        every { repository.getEpisodeById(200L) } returns flowOf(episode)
+        every { repository.getPodcastById(1L) } returns flowOf(podcast)
+
+        viewModel.loadEpisode(200L)
+        advanceUntilIdle()
+
+        viewModel.play()
+        advanceUntilIdle()
+
+        verify { audioPlaybackManager.setPlaybackSpeed(SHOW_SPEED_1_5X) }
+        verify { advancedPlayerService.setPlaybackSpeed(SHOW_SPEED_1_5X) }
+        verify { exoPlayer.seekTo(SHOW_INTRO_45_MS) }
+        coVerify { repository.updatePlayPosition(200L, SHOW_INTRO_45_MS) }
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(SHOW_INTRO_45_MS)
+        assertThat(viewModel.uiState.value.playbackSpeed).isEqualTo(SHOW_SPEED_1_5X)
+    }
+
+    @Test
+    fun `play resumes partially played episode at saved position with show speed without re-applying intro skip`() = runTest {
+        val podcast = Podcast(
+            id = 2L,
+            title = "Talk Show",
+            feedUrl = "https://example.com/talk.xml",
+            playbackSpeed = SHOW_SPEED_1_5X,
+            skipIntro = SHOW_INTRO_45_SEC,
+            skipOutro = SHOW_OUTRO_30_SEC
+        )
+        val episode = PodcastEpisode(
+            id = 201L,
+            podcastId = 2L,
+            guid = "guid-201",
+            title = "Partially Played Episode",
+            audioUrl = "https://example.com/partial.mp3",
+            duration = EPISODE_DURATION_300K,
+            publishDate = 0L,
+            played = false,
+            playPosition = RESUME_POS_120K
+        )
+        every { repository.getEpisodeById(201L) } returns flowOf(episode)
+        every { repository.getPodcastById(2L) } returns flowOf(podcast)
+
+        viewModel.loadEpisode(201L)
+        advanceUntilIdle()
+
+        viewModel.play()
+        advanceUntilIdle()
+
+        verify { audioPlaybackManager.setPlaybackSpeed(SHOW_SPEED_1_5X) }
+        verify { exoPlayer.seekTo(RESUME_POS_120K) }
+        coVerify { repository.updatePlayPosition(201L, RESUME_POS_120K) }
+        assertThat(viewModel.uiState.value.currentPosition).isEqualTo(RESUME_POS_120K)
+    }
+
+    @Test
+    fun `intro and outro skip clamp safely when episode duration is zero or shorter than skip intervals`() {
+        val zeroDurationEpisode = PodcastEpisode(
+            id = 202L,
+            podcastId = 1L,
+            guid = "guid-202",
+            title = "Zero Duration",
+            audioUrl = "https://example.com/zero.mp3",
+            duration = 0L,
+            publishDate = 0L
+        )
+        val shortEpisode = zeroDurationEpisode.copy(duration = SHORT_DURATION_30K)
+
+        assertThat(
+            PodcastPlayerViewModel.calculateStartPositionMs(zeroDurationEpisode, SHOW_INTRO_45_SEC, 0L)
+        ).isEqualTo(0L)
+        assertThat(
+            PodcastPlayerViewModel.calculateStartPositionMs(shortEpisode, SHOW_INTRO_45_SEC, 0L)
+        ).isEqualTo(0L)
+        assertThat(
+            PodcastPlayerViewModel.shouldTriggerOutroSkip(
+                currentPositionMs = 0L,
+                durationMs = 0L,
+                skipIntroSec = SHOW_INTRO_45_SEC,
+                skipOutroSec = SHOW_OUTRO_30_SEC
+            )
+        ).isFalse()
+        assertThat(
+            PodcastPlayerViewModel.shouldTriggerOutroSkip(
+                currentPositionMs = SHORT_DURATION_60K,
+                durationMs = SHORT_DURATION_60K,
+                skipIntroSec = SHOW_INTRO_45_SEC,
+                skipOutroSec = SHOW_OUTRO_30_SEC
+            )
+        ).isFalse()
+    }
+
+    @Test
+    fun `outro skip pauses playback and marks episode played when remaining duration reaches skipOutro`() = runTest {
+        val podcast = Podcast(
+            id = 3L,
+            title = "Daily Brief",
+            feedUrl = "https://example.com/brief.xml",
+            playbackSpeed = SHOW_SPEED_1_5X,
+            skipIntro = SHOW_INTRO_45_SEC,
+            skipOutro = SHOW_OUTRO_30_SEC
+        )
+        val episode = PodcastEpisode(
+            id = 203L,
+            podcastId = 3L,
+            guid = "guid-203",
+            title = "Outro Test Episode",
+            audioUrl = "https://example.com/outro.mp3",
+            duration = EPISODE_DURATION_300K,
+            publishDate = 0L
+        )
+        every { repository.getEpisodeById(203L) } returns flowOf(episode)
+        every { repository.getPodcastById(3L) } returns flowOf(podcast)
+
+        viewModel.loadEpisode(203L)
+        advanceUntilIdle()
+
+        viewModel.play()
+        advanceUntilIdle()
+
+        every { exoPlayer.currentPosition } returns OUTRO_POS_275K
+        playbackStateFlow.value = AudioPlaybackManager.AudioState(
+            isPlaying = true,
+            duration = EPISODE_DURATION_300K
+        )
+        advanceUntilIdle()
+
+        verify { exoPlayer.pause() }
+        coVerify(exactly = 1) { repository.markEpisodeAsPlayed(203L) }
+        assertThat(viewModel.uiState.value.isPlaying).isFalse()
     }
 }
