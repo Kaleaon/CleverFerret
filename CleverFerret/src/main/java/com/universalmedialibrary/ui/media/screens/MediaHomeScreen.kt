@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import com.universalmedialibrary.ui.media.components.MediaCarouselRow
 import com.universalmedialibrary.ui.media.components.MediaPosterCard
 import androidx.compose.foundation.combinedClickable
@@ -39,9 +40,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -55,6 +58,8 @@ import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -113,6 +118,7 @@ fun MediaHomeScreen(
     onNotificationClick: () -> Unit,
     onAddLocalFilesClick: () -> Unit = {},
     onSubscribePodcastsClick: () -> Unit = {},
+    onMetadataReviewClick: () -> Unit = {},
     onRefresh: () -> Unit,
     onQuickAccessPreferencesChange: (order: List<String>, favorites: Set<String>) -> Unit = { _, _ -> },
     onDismissWelcomeTips: () -> Unit = {},
@@ -231,6 +237,15 @@ fun MediaHomeScreen(
                                         onPermissionGranted = {
                                             onRefresh()
                                         }
+                                    )
+                                }
+                            }
+
+                            if (state.pendingMetadataReviewCount > 0) {
+                                item(key = "pending-metadata-review-banner") {
+                                    PendingMetadataReviewBanner(
+                                        pendingCount = state.pendingMetadataReviewCount,
+                                        onClick = onMetadataReviewClick
                                     )
                                 }
                             }
@@ -661,3 +676,60 @@ private fun QuickAccessCard(
         }
     }
 }
+
+@Composable
+private fun PendingMetadataReviewBanner(
+    pendingCount: Int,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MediaSpacing.ScreenHorizontal, vertical = MediaSpacing.SM)
+            .clip(RoundedCornerShape(MediaCorners.Card))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(MediaSpacing.MD),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
+        ) {
+            BadgedBox(
+                badge = {
+                    Badge {
+                        Text(text = pendingCount.toString())
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FactCheck,
+                    contentDescription = "Pending metadata review",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Metadata Review Queue",
+                    style = MediaTypography.TitleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "$pendingCount staged metadata candidate(s) ready for review",
+                    style = MediaTypography.BodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Open Metadata Review Queue",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+

@@ -142,6 +142,9 @@ class MediaHomeViewModelProgressTest {
         val mediaProgressDao = mockk<MediaProgressDao>().apply {
             every { getInProgressItems() } returns flowOf(progressList)
         }
+        val stagedMetadataCandidateDao = mockk<com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao>().apply {
+            every { observePendingCandidateCount() } returns flowOf(0)
+        }
 
         return MediaHomeViewModel(
             bookRepository = bookRepository,
@@ -154,7 +157,8 @@ class MediaHomeViewModelProgressTest {
             webFictionRepository = webFictionRepository,
             serviceAvailabilityManager = serviceAvailabilityManager,
             settingsRepository = settingsRepository,
-            mediaProgressDao = mediaProgressDao
+            mediaProgressDao = mediaProgressDao,
+            stagedMetadataCandidateDao = stagedMetadataCandidateDao
         )
     }
 }

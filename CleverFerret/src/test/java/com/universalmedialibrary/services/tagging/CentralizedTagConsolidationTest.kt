@@ -237,7 +237,9 @@ class CentralizedTagConsolidationTest {
         }
         pluginRegistry.stub { on { getMetadataProviders() } doReturn emptyList() }
         stagingRepo.stub {
-            onBlocking { stageMetadataCommon(any(), any(), any(), any(), anyOrNull()) } doReturn 1L
+            onBlocking {
+                stageMetadataCommon(any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull())
+            } doReturn 1L
         }
 
         val engine = CatalogingPipelineEngineImpl(

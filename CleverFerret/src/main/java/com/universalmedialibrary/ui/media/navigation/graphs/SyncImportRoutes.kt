@@ -22,7 +22,10 @@ import kotlinx.coroutines.launch
 
 fun NavGraphBuilder.syncImportRoutes(
     navController: NavHostController,
-    onShowSnackbar: (String) -> Unit
+    onShowSnackbar: (String) -> Unit,
+    onShowSnackbarWithAction: (String, String, () -> Unit) -> Unit = { message, _, _ ->
+        onShowSnackbar(message)
+    }
 ) {
     composable(MediaRoutes.SYNC) {
         val viewModel: MediaSyncViewModel = hiltViewModel()
@@ -49,9 +52,14 @@ fun NavGraphBuilder.syncImportRoutes(
     composable(MediaRoutes.FOLDER_IMPORT) {
         FolderImportScreen(
             onBack = { navController.popBackStack() },
-            onImportComplete = { 
+            onImportComplete = {
                 navController.popBackStack()
-                onShowSnackbar("Import complete!")
+                onShowSnackbarWithAction(
+                    "Import complete! Review staged metadata.",
+                    "Review"
+                ) {
+                    navController.navigate(MediaRoutes.METADATA_REVIEW_QUEUE)
+                }
             }
         )
     }
@@ -65,6 +73,7 @@ fun NavGraphBuilder.syncImportRoutes(
             state = state,
             onBackClick = { navController.popBackStack() },
             onFilterChange = { filter -> viewModel.setFilter(filter) },
+            onMediaKindFilterChange = { kind -> viewModel.setMediaKindFilter(kind) },
             onApproveCandidate = { id -> viewModel.approveCandidate(id) },
             onApproveAll = { viewModel.approveAllVisible() },
             onDiscardCandidate = { id -> viewModel.discardCandidate(id) },

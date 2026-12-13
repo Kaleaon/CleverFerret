@@ -617,15 +617,84 @@ class FolderImportViewModel @Inject @Suppress("LongParameterList") constructor(
             val common = MetadataCommon(
                 itemId = itemId,
                 title = metadata.title ?: fileName.substringBeforeLast('.'),
+                year = metadata.year,
                 summary = metadata.description,
+                coverImagePath = metadata.coverUrl,
                 metadataSource = "Folder Import"
             )
+            val stagedPayload = buildFolderImportPayload(mediaItem.mediaType, metadata)
+            val tagsString = metadata.subjects
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = common,
-                source = "Folder Import"
+                source = "Folder Import",
+                tags = tagsString,
+                mediaType = mediaItem.mediaType,
+                mediaPayload = stagedPayload
             )
         }
+    }
+
+    private fun buildFolderImportPayload(
+        mediaType: String,
+        metadata: FileMetadata
+    ): com.universalmedialibrary.data.local.entity.StagedMediaPayload? {
+        val normalizedType = mediaType.uppercase()
+        val genres = buildList {
+            metadata.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            addAll(metadata.categories.map { it.trim() }.filter { it.isNotEmpty() })
+        }.distinct()
+
+        val bookPayload = if (normalizedType in setOf("BOOK", "COMIC", "AUDIOBOOK", "DOCUMENT", "FANFICTION")) {
+            com.universalmedialibrary.data.local.entity.StagedBookPayload(
+                authors = metadata.authors,
+                publisher = metadata.publisher,
+                isbn = metadata.isbn,
+                wordCount = metadata.wordCount,
+                series = metadata.series,
+                genres = genres
+            ).takeIf { it.hasContent() }
+        } else {
+            null
+        }
+
+        val musicPayload = if (normalizedType in setOf("MUSIC", "AUDIO", "PODCAST")) {
+            com.universalmedialibrary.data.local.entity.StagedMusicPayload(
+                artist = metadata.authors.firstOrNull(),
+                albumArtist = metadata.albumArtist,
+                album = metadata.album,
+                trackNumber = metadata.trackNumber,
+                discNumber = metadata.discNumber,
+                durationMs = metadata.duration,
+                musicBrainzTrackId = metadata.musicBrainzId,
+                genres = genres
+            ).takeIf { it.hasContent() }
+        } else {
+            null
+        }
+
+        val extendedProps = buildMap {
+            metadata.issueNumber?.takeIf { it.isNotBlank() }?.let { put("issueNumber", it) }
+            metadata.volume?.let { put("volume", it.toString()) }
+            metadata.storyArc?.takeIf { it.isNotBlank() }?.let { put("storyArc", it) }
+            if (metadata.fandoms.isNotEmpty()) put("fandoms", metadata.fandoms.joinToString(", "))
+            if (metadata.relationships.isNotEmpty()) put("relationships", metadata.relationships.joinToString(", "))
+            metadata.rating?.takeIf { it.isNotBlank() }?.let { put("contentRating", it) }
+            if (metadata.warnings.isNotEmpty()) put("warnings", metadata.warnings.joinToString(", "))
+            metadata.chapterInfo?.takeIf { it.isNotBlank() }?.let { put("chapterInfo", it) }
+        }
+
+        return com.universalmedialibrary.data.local.entity.StagedMediaPayload(
+            mediaType = normalizedType,
+            book = bookPayload,
+            music = musicPayload,
+            extendedProperties = extendedProps
+        ).takeIf { it.hasContent() }
     }
 
     private fun notifyTagIndexingListener(mediaItem: MediaItem) {

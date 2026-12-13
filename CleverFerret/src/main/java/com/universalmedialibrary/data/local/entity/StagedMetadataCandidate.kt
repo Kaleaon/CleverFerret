@@ -45,6 +45,9 @@ data class StagedMetadataCandidate(
 
     val tags: String? = null,
 
+    val mediaType: String? = null,
+    val mediaPayloadJson: String? = null,
+
     val confidenceScore: Float = 0.80f,
     val source: String = "AUTOMATED_INGESTION",
     val status: String = "PENDING",

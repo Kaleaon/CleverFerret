@@ -3,8 +3,15 @@ package com.universalmedialibrary.ui.metadata.review
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.MetadataMovie
+import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
+import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
+import com.universalmedialibrary.data.local.entity.StagedMoviePayload
+import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.testing.MainDispatcherRule
 import io.mockk.coEvery
@@ -253,5 +260,193 @@ class MetadataReviewQueueViewModelTest {
         assertEquals(null, unverifiedTitleDiff.currentValue)
         assertEquals("Medium Confidence Item", unverifiedTitleDiff.proposedValue)
         assertTrue(unverifiedTitleDiff.isDifferent)
+    }
+
+    @Test
+    fun `buildDiffs emits diffs for all 14 MetadataCommon and tag fields`() = runTest {
+        val candidate = StagedMetadataCandidate(
+            candidateId = 10L,
+            itemId = 101L,
+            title = "Proposed Title",
+            sortTitle = "Title, Proposed",
+            originalTitle = "Original Proposed",
+            summary = "Proposed Summary",
+            plot = "Proposed Plot",
+            tagline = "Proposed Tagline",
+            year = 2024,
+            releaseDate = 1_704_067_200_000L,
+            rating = 4.5f,
+            language = "en",
+            country = "US",
+            coverImagePath = "https://example.com/cover.jpg",
+            backdropImagePath = "https://example.com/backdrop.jpg",
+            tags = "Sci-Fi, Classic",
+            mediaType = "BOOK",
+            confidenceScore = 0.90f,
+            source = "API"
+        )
+        candidatesFlow.value = listOf(candidate)
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val diffs = viewModel.uiState.value.candidateDiffs.single().fieldDiffs
+        val fieldNames = diffs.map { it.fieldName }.toSet()
+        val expectedFields = setOf(
+            "Title",
+            "Sort Title",
+            "Original Title",
+            "Summary",
+            "Plot",
+            "Tagline",
+            "Year",
+            "Release Date",
+            "Rating",
+            "Language",
+            "Country",
+            "Cover Image",
+            "Backdrop Image",
+            "Suggested Tags"
+        )
+        assertTrue(
+            "Missing fields: ${expectedFields - fieldNames}",
+            fieldNames.containsAll(expectedFields)
+        )
+    }
+
+    @Test
+    fun `buildDiffs emits kind-aware book, movie, music, and extended payload diffs`() = runTest {
+        val bookPayload = StagedMediaPayload(
+            mediaType = "BOOK",
+            book = StagedBookPayload(
+                authors = listOf("Frank Herbert"),
+                publisher = "Chilton Books",
+                isbn13 = "9780441172719",
+                series = "Dune",
+                seriesIndex = 1.0f,
+                pageCount = 412,
+                genres = listOf("Sci-Fi")
+            ),
+            extendedProperties = mapOf("edition" to "First")
+        )
+        val moviePayload = StagedMediaPayload(
+            mediaType = "MOVIE",
+            movie = StagedMoviePayload(
+                director = "Lana Wachowski",
+                cast = listOf("Keanu Reeves"),
+                runtime = 136,
+                collection = "The Matrix Collection",
+                imdbId = "tt0133093"
+            )
+        )
+        val musicPayload = StagedMediaPayload(
+            mediaType = "MUSIC",
+            music = StagedMusicPayload(
+                artist = "M83",
+                album = "Hurry Up, We're Dreaming",
+                trackNumber = 2,
+                durationMs = 243_000L,
+                musicBrainzTrackId = "mbid-track-1"
+            )
+        )
+
+        coEvery { mediaItemDao.getMediaItemById(201L) } returns MediaItem(
+            itemId = 201L,
+            libraryId = 1L,
+            filePath = "/media/dune.epub",
+            fileName = "dune.epub",
+            fileExtension = "epub",
+            fileSize = 1000L,
+            mediaType = "BOOK"
+        )
+        coEvery { mediaItemDao.getMediaItemById(202L) } returns MediaItem(
+            itemId = 202L,
+            libraryId = 1L,
+            filePath = "/media/matrix.mkv",
+            fileName = "matrix.mkv",
+            fileExtension = "mkv",
+            fileSize = 2000L,
+            mediaType = "MOVIE"
+        )
+        coEvery { mediaItemDao.getMediaItemById(203L) } returns MediaItem(
+            itemId = 203L,
+            libraryId = 1L,
+            filePath = "/media/track.mp3",
+            fileName = "track.mp3",
+            fileExtension = "mp3",
+            fileSize = 3000L,
+            mediaType = "MUSIC"
+        )
+        coEvery { metadataDao.getMetadataBookByItemId(201L) } returns MetadataBook(itemId = 201L, publisher = "Old Pub")
+        coEvery { metadataDao.getMetadataMovieByItemId(202L) } returns MetadataMovie(itemId = 202L, runtime = 120)
+        coEvery { metadataDao.getMetadataMusicTrackByItemId(203L) } returns MetadataMusicTrack(itemId = 203L, album = "Old Album")
+
+        candidatesFlow.value = listOf(
+            StagedMetadataCandidate(
+                candidateId = 21L,
+                itemId = 201L,
+                title = "Dune",
+                mediaType = "BOOK",
+                mediaPayloadJson = bookPayload.toJson()
+            ),
+            StagedMetadataCandidate(
+                candidateId = 22L,
+                itemId = 202L,
+                title = "The Matrix",
+                mediaType = "MOVIE",
+                mediaPayloadJson = moviePayload.toJson()
+            ),
+            StagedMetadataCandidate(
+                candidateId = 23L,
+                itemId = 203L,
+                title = "Midnight City",
+                mediaType = "MUSIC",
+                mediaPayloadJson = musicPayload.toJson()
+            )
+        )
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(3, state.totalPendingCount)
+        assertEquals(1, state.kindCounts[MediaKindFilter.BOOK])
+        assertEquals(1, state.kindCounts[MediaKindFilter.MOVIE])
+        assertEquals(1, state.kindCounts[MediaKindFilter.MUSIC])
+
+        val bookDiffs = state.candidateDiffs.first { it.candidate.candidateId == 21L }.fieldDiffs
+        assertTrue(bookDiffs.any { it.fieldName == "Authors" && it.proposedValue == "Frank Herbert" })
+        assertTrue(bookDiffs.any { it.fieldName == "Publisher" && it.proposedValue == "Chilton Books" })
+        assertTrue(bookDiffs.any { it.fieldName == "ISBN-13" && it.proposedValue == "9780441172719" })
+        assertTrue(bookDiffs.any { it.fieldName == "edition" && it.proposedValue == "First" })
+
+        val movieDiffs = state.candidateDiffs.first { it.candidate.candidateId == 22L }.fieldDiffs
+        assertTrue(movieDiffs.any { it.fieldName == "Director" && it.proposedValue == "Lana Wachowski" })
+        assertTrue(movieDiffs.any { it.fieldName == "Runtime" && it.proposedValue == "136 min" })
+
+        val musicDiffs = state.candidateDiffs.first { it.candidate.candidateId == 23L }.fieldDiffs
+        assertTrue(musicDiffs.any { it.fieldName == "Artist" && it.proposedValue == "M83" })
+        assertTrue(musicDiffs.any { it.fieldName == "Album" && it.proposedValue == "Hurry Up, We're Dreaming" })
+
+        // Verify media kind filter narrows visible candidates
+        viewModel.setMediaKindFilter(MediaKindFilter.MOVIE)
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.candidateDiffs.size)
+        assertEquals(22L, viewModel.uiState.value.candidateDiffs.single().candidate.candidateId)
     }
 }

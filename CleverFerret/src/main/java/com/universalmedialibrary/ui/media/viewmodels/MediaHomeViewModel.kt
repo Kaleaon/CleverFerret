@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.repository.AudiobookRepository
 import com.universalmedialibrary.data.repository.BookRepository
@@ -73,6 +74,7 @@ class MediaHomeViewModel @Inject constructor(
     private val serviceAvailabilityManager: ServiceAvailabilityManager,
     private val settingsRepository: SettingsRepository,
     private val mediaProgressDao: MediaProgressDao,
+    private val stagedMetadataCandidateDao: StagedMetadataCandidateDao,
     private val errorMapper: UserFriendlyErrorMapper = UserFriendlyErrorMapper()
 ) : ViewModel() {
     
@@ -94,7 +96,16 @@ class MediaHomeViewModel @Inject constructor(
         loadHomeData()
         checkServiceAvailability()
         observeOnboardingPreference()
+        observePendingMetadataReviewCount()
         observeDatabaseChanges()
+    }
+
+    private fun observePendingMetadataReviewCount() {
+        viewModelScope.launch {
+            stagedMetadataCandidateDao.observePendingCandidateCount().collect { count ->
+                _uiState.update { it.copy(pendingMetadataReviewCount = count) }
+            }
+        }
     }
 
     private fun observeDatabaseChanges() {

@@ -37,6 +37,7 @@ data class MediaHomeState(
     val lastOpenedCategory: String? = null,
     val hasConfiguredContentSource: Boolean = false,
     val showOnboardingTips: Boolean = false,
+    val pendingMetadataReviewCount: Int = 0,
     val quickAccessItems: List<QuickAccessItem> = defaultQuickAccessItems
 )
 
