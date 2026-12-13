@@ -172,4 +172,39 @@ internal fun countEligibleFiles(
     return count
 }
 
+private fun collectCandidateFile(
+    file: File,
+    settings: ResolvedScanSettings?,
+    pluginRegistry: PluginRegistry?,
+    stack: java.util.ArrayDeque<File>,
+    result: MutableList<File>
+) {
+    if (file.isDirectory && !file.name.startsWith(".")) {
+        if (settings == null || !settings.shouldSkipDirectory(file)) {
+            stack.push(file)
+        }
+    } else if (file.isFile && isCandidateEligible(file, settings, pluginRegistry)) {
+        result.add(file)
+    }
+}
+
+internal fun collectEligibleFiles(
+    directory: File,
+    settings: ResolvedScanSettings?,
+    pluginRegistry: PluginRegistry? = null
+): List<File> {
+    val result = mutableListOf<File>()
+    val stack = java.util.ArrayDeque<File>()
+    stack.push(directory)
+    while (!stack.isEmpty()) {
+        val current = stack.pop()
+        val files = current.listFiles() ?: continue
+        for (file in files) {
+            collectCandidateFile(file, settings, pluginRegistry, stack, result)
+        }
+    }
+    result.sortBy { it.absolutePath }
+    return result
+}
+
 
