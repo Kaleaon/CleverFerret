@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
  * - Now playing mini bar
  */
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MusicLibraryScreen(
@@ -61,6 +62,8 @@ fun MusicLibraryScreen(
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onOpenNowPlaying: () -> Unit = {},
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val topTabs = listOf("Local Library", "Hivefy Discovery", "Free Streams")
@@ -181,16 +184,22 @@ fun MusicLibraryScreen(
                             when (page) {
                                 0 -> AlbumsPage(
                                     albums = state.albums,
-                                    onAlbumClick = onAlbumClick
+                                    onAlbumClick = onAlbumClick,
+                                    onImportFolder = onImportFolder,
+                                    onScanStorage = onScanStorage
                                 )
                                 1 -> ArtistsPage(
                                     artists = state.artists,
-                                    onArtistClick = onArtistClick
+                                    onArtistClick = onArtistClick,
+                                    onImportFolder = onImportFolder,
+                                    onScanStorage = onScanStorage
                                 )
                                 2 -> TracksPage(
                                     tracks = state.tracks,
                                     onTrackClick = onTrackClick,
-                                    currentTrack = state.nowPlaying
+                                    currentTrack = state.nowPlaying,
+                                    onImportFolder = onImportFolder,
+                                    onScanStorage = onScanStorage
                                 )
                                 3 -> PlaylistsPage(
                                     playlists = state.playlists,
@@ -198,7 +207,9 @@ fun MusicLibraryScreen(
                                 )
                                 4 -> GenresPage(
                                     genres = state.genres,
-                                    onGenreClick = { /* Navigate to genre */ }
+                                    onGenreClick = { /* Navigate to genre */ },
+                                    onImportFolder = onImportFolder,
+                                    onScanStorage = onScanStorage
                                 )
                             }
                         }
@@ -230,13 +241,20 @@ fun MusicLibraryScreen(
 // ALBUMS PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun AlbumsPage(
     albums: List<MusicAlbum>,
-    onAlbumClick: (MusicAlbum) -> Unit
+    onAlbumClick: (MusicAlbum) -> Unit,
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
 ) {
     if (albums.isEmpty()) {
-        EmptyMusicState(message = "No albums in your library")
+        EmptyMusicState(
+            message = "No albums in your library",
+            onImportFolder = onImportFolder,
+            onScanStorage = onScanStorage
+        )
         return
     }
     
@@ -261,13 +279,20 @@ private fun AlbumsPage(
 // ARTISTS PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun ArtistsPage(
     artists: List<MusicArtist>,
-    onArtistClick: (MusicArtist) -> Unit
+    onArtistClick: (MusicArtist) -> Unit,
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
 ) {
     if (artists.isEmpty()) {
-        EmptyMusicState(message = "No artists in your library")
+        EmptyMusicState(
+            message = "No artists in your library",
+            onImportFolder = onImportFolder,
+            onScanStorage = onScanStorage
+        )
         return
     }
     
@@ -292,14 +317,21 @@ private fun ArtistsPage(
 // TRACKS PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun TracksPage(
     tracks: List<MusicTrack>,
     onTrackClick: (MusicTrack) -> Unit,
-    currentTrack: MusicTrack?
+    currentTrack: MusicTrack?,
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
 ) {
     if (tracks.isEmpty()) {
-        EmptyMusicState(message = "No tracks in your library")
+        EmptyMusicState(
+            message = "No tracks in your library",
+            onImportFolder = onImportFolder,
+            onScanStorage = onScanStorage
+        )
         return
     }
     
@@ -382,13 +414,20 @@ private fun PlaylistsPage(
 // GENRES PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun GenresPage(
     genres: List<MusicGenre>,
-    onGenreClick: (MusicGenre) -> Unit
+    onGenreClick: (MusicGenre) -> Unit,
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
 ) {
     if (genres.isEmpty()) {
-        EmptyMusicState(message = "No genres found")
+        EmptyMusicState(
+            message = "No genres found",
+            onImportFolder = onImportFolder,
+            onScanStorage = onScanStorage
+        )
         return
     }
     
@@ -451,10 +490,18 @@ private fun GenreCard(
 // EMPTY STATE
 // =============================================================================
 
+@Suppress("FunctionNaming")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyMusicState(message: String) {
+internal fun EmptyMusicState(
+    message: String,
+    onImportFolder: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
+) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(MediaSpacing.XL),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -468,8 +515,34 @@ private fun EmptyMusicState(message: String) {
         Text(
             text = message,
             style = MediaTypography.TitleSmall,
-            color = MediaColors.TextSecondary
+            color = MediaColors.TextSecondary,
+            textAlign = TextAlign.Center
         )
+        if (onImportFolder != null || onScanStorage != null) {
+            Spacer(modifier = Modifier.height(MediaSpacing.LG))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+            ) {
+                if (onImportFolder != null) {
+                    Button(
+                        onClick = onImportFolder,
+                        colors = ButtonDefaults.buttonColors(containerColor = MediaColors.AccentPrimary)
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null)
+                        Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                        Text("Import Folder")
+                    }
+                }
+                if (onScanStorage != null) {
+                    OutlinedButton(onClick = onScanStorage) {
+                        Icon(Icons.Default.Sync, contentDescription = null)
+                        Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                        Text("Scan Storage")
+                    }
+                }
+            }
+        }
     }
 }
 

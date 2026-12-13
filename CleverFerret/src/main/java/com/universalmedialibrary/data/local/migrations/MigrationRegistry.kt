@@ -36,6 +36,7 @@ object MigrationRegistry {
     val MIGRATION_49_50: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_49_50
     val MIGRATION_50_51: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_50_51
     val MIGRATION_51_52: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_51_52
+    val MIGRATION_52_53: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_52_53
 
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_20_21,
@@ -67,5 +68,6 @@ object MigrationRegistry {
         MIGRATION_49_50,
         MIGRATION_50_51,
         MIGRATION_51_52,
+        MIGRATION_52_53,
     )
 }

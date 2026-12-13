@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,17 +50,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.data.repository.BackupInfo
 import com.universalmedialibrary.data.repository.PortableBackupOptions
+import com.universalmedialibrary.ui.modern.theme.CFSpacing
 import com.universalmedialibrary.utils.formatFileSize
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val SUCCESS_CONTAINER_COLOR = Color(0xFF2E7D32)
 private val CADENCE_OPTIONS_HOURS = listOf(12 to "12h", 24 to "Daily", 168 to "Weekly")
 private val RETENTION_OPTIONS = listOf(3, 5, 10)
 private const val MIME_ZIP = "application/zip"
@@ -145,8 +143,8 @@ fun ImportExportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.lg)
         ) {
             if (uiState.isBusy) {
                 item(key = "progress") {
@@ -250,14 +248,17 @@ private fun ActiveOperationBanner(message: String) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.sm)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(CFSpacing.md)
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(CFSpacing.xl),
+                    strokeWidth = CFSpacing.xs / 2
+                )
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
@@ -277,12 +278,12 @@ private fun StatusBannersSection(
     error: String?,
     onDismiss: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(CFSpacing.sm)) {
         exportSuccess?.let { message ->
             StatusBannerCard(
                 message = message,
-                containerColor = SUCCESS_CONTAINER_COLOR,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 isError = false,
                 onDismiss = onDismiss
             )
@@ -290,8 +291,8 @@ private fun StatusBannersSection(
         importSuccess?.let { message ->
             StatusBannerCard(
                 message = message,
-                containerColor = SUCCESS_CONTAINER_COLOR,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 isError = false,
                 onDismiss = onDismiss
             )
@@ -324,8 +325,8 @@ private fun StatusBannerCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(CFSpacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(CFSpacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -358,8 +359,8 @@ private fun PortableBackupSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.md)
         ) {
             Text(
                 text = "Portable Backup & Restore",
@@ -400,7 +401,7 @@ private fun PortableBackupSection(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(CFSpacing.md)
             ) {
                 Button(
                     onClick = onCreateBackup,
@@ -408,7 +409,7 @@ private fun PortableBackupSection(
                     enabled = !isBusy
                 ) {
                     Icon(Icons.Default.Backup, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(CFSpacing.sm))
                     Text("Create Backup")
                 }
                 OutlinedButton(
@@ -417,7 +418,7 @@ private fun PortableBackupSection(
                     enabled = !isBusy
                 ) {
                     Icon(Icons.Default.RestorePage, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(CFSpacing.sm))
                     Text("Restore")
                 }
             }
@@ -439,8 +440,8 @@ private fun ScheduledBackupSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.md)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -449,7 +450,7 @@ private fun ScheduledBackupSection(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(CFSpacing.sm)
                 ) {
                     Icon(Icons.Default.Schedule, contentDescription = null)
                     Text(
@@ -472,8 +473,8 @@ private fun ScheduledBackupSection(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(CFSpacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(CFSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -498,7 +499,7 @@ private fun ScheduledBackupSection(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(CFSpacing.md)
             ) {
                 OutlinedButton(
                     onClick = onSelectFolder,
@@ -506,7 +507,7 @@ private fun ScheduledBackupSection(
                     enabled = !isBusy
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(CFSpacing.sm))
                     Text(if (state.folderDisplayName == null) "Choose Folder" else "Change Folder")
                 }
                 Button(
@@ -519,7 +520,7 @@ private fun ScheduledBackupSection(
             }
 
             Text(text = "Backup Cadence", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CFSpacing.sm)) {
                 CADENCE_OPTIONS_HOURS.forEach { (hours, label) ->
                     FilterChip(
                         selected = state.intervalHours == hours,
@@ -530,7 +531,7 @@ private fun ScheduledBackupSection(
             }
 
             Text(text = "Keep Recent Backups", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CFSpacing.sm)) {
                 RETENTION_OPTIONS.forEach { count ->
                     FilterChip(
                         selected = state.retentionCount == count,
@@ -578,8 +579,8 @@ private fun MigrationToolsSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.md)
         ) {
             Text(
                 text = "Library Migration",
@@ -630,7 +631,7 @@ private fun MigrationToolsSection(
                 enabled = !isBusy
             ) {
                 Icon(Icons.Default.FileDownload, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(CFSpacing.sm))
                 Text("Export Full Library Catalog (CSV)")
             }
         }
@@ -646,7 +647,7 @@ private fun MigrationRow(
     onImport: () -> Unit,
     onExport: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(CFSpacing.sm)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
@@ -659,7 +660,7 @@ private fun MigrationRow(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(CFSpacing.md)
         ) {
             OutlinedButton(
                 onClick = onImport,
@@ -667,7 +668,7 @@ private fun MigrationRow(
                 enabled = !isBusy
             ) {
                 Icon(Icons.Default.FileUpload, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(CFSpacing.sm))
                 Text("Import")
             }
             OutlinedButton(
@@ -676,7 +677,7 @@ private fun MigrationRow(
                 enabled = !isBusy
             ) {
                 Icon(Icons.Default.FileDownload, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(CFSpacing.sm))
                 Text("Export")
             }
         }
@@ -694,8 +695,8 @@ private fun LegacyLocalBackupsSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(CFSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CFSpacing.md)
         ) {
             Text(
                 text = "Legacy Local Backups",
@@ -706,7 +707,7 @@ private fun LegacyLocalBackupsSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(80.dp),
+                        .padding(vertical = CFSpacing.xl),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator()
@@ -740,13 +741,13 @@ private fun LegacyBackupCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(CFSpacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(CFSpacing.xs)
             ) {
                 Text(
                     text = backup.fileName,

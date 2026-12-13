@@ -36,6 +36,9 @@ interface MediaItemDao {
     @Query("SELECT COUNT(*) FROM media_items")
     suspend fun getMediaItemCount(): Int
 
+    @Query("SELECT COUNT(*) FROM media_items")
+    fun observeMediaItemCount(): Flow<Int>
+
     // Additional methods needed by MediaRepository
     @Query("SELECT * FROM media_items WHERE libraryId = :libraryId ORDER BY dateAdded DESC")
     fun getMediaItemsByLibrary(libraryId: Long): Flow<List<MediaItem>>

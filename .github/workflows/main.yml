@@ -95,20 +95,16 @@ jobs:
     - name: Check lint configuration
       run: python3 tooling/scripts/check-lint-config.py
 
-    - name: Audit hardcoded dimensions
-      run: ./scripts/ci/audit_hardcoded_dimensions.sh
+    - name: Enforce ratcheted Compose semantic tokens & hardcoded dimensions
+      run: |
+        python3 scripts/ci/check_compose_semantic_tokens.py \
+          --report CleverFerret/build/reports/compose-semantic-tokens-report.txt
 
     - name: Run Detekt and Android Lint
       run: ./gradlew detekt lintDebug -Plint.abortOnError=true --stacktrace
 
     - name: Enforce no accessibility lint issues
       run: python3 scripts/ci/check_accessibility_lint.py CleverFerret/build/reports/lint-results-debug.xml
-
-    - name: Enforce Compose semantic token usage in feature UI
-      run: |
-        if [ -d "CleverFerretV2/feature" ]; then
-          python3 scripts/ci/check_compose_semantic_tokens.py CleverFerretV2/feature
-        fi
 
     - name: Validate V2 accessibility/theme contract tests
       run: |
@@ -128,6 +124,7 @@ jobs:
       with:
         name: quality-gate-results
         path: |
+          CleverFerret/build/reports/compose-semantic-tokens-report.txt
           CleverFerret/build/reports/lint-results-*.html
           CleverFerret/build/reports/lint-results-*.xml
           CleverFerret/build/reports/lint-results-*.txt
