@@ -13,9 +13,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.test.core.app.ApplicationProvider
 import com.universalmedialibrary.data.local.entity.FanfictionStoryEntity
+import com.universalmedialibrary.data.local.entity.ReaderSettings
 import com.universalmedialibrary.data.repository.BookRepository
 import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ComicRepository
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.services.epub.EpubReaderService
@@ -27,9 +29,11 @@ import com.universalmedialibrary.ui.media.navigation.graphs.legacyContentRoutes
 import com.universalmedialibrary.ui.media.viewmodels.ReaderViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -205,6 +209,11 @@ class LegacyContentRoutesWebFictionTest {
         webFictionRepository: WebFictionRepository,
         webFictionService: WebFictionService
     ): ReaderViewModel {
+        val readerSettingsRepository = mockk<ReaderSettingsRepository>(relaxed = true).apply {
+            every { getGlobalSettingsFlow() } returns flowOf(ReaderSettings.default())
+            every { getReaderSettingsFlow(any()) } returns flowOf(ReaderSettings.fromEntity(ReaderSettings.default()))
+            every { getCustomFontsFlow() } returns flowOf(emptyList())
+        }
         return ReaderViewModel(
             savedStateHandle = savedStateHandle,
             context = context,
@@ -216,7 +225,8 @@ class LegacyContentRoutesWebFictionTest {
             unifiedReaderService = mockk<UnifiedReaderService>(relaxed = true),
             epubReaderService = mockk<EpubReaderService>(relaxed = true),
             comicReaderEngine = mockk<ComicReaderEngine>(relaxed = true),
-            webFictionService = webFictionService
+            webFictionService = webFictionService,
+            readerSettingsRepository = readerSettingsRepository
         )
     }
 

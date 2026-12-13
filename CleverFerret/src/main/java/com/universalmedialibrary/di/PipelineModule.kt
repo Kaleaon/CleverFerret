@@ -13,6 +13,8 @@ import com.universalmedialibrary.api.plugin.dynamic.PluginTrustStore
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngine
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngineImpl
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptor
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptorRegistry
 import com.universalmedialibrary.services.pipeline.processors.RawExtractionProcessor
 import com.universalmedialibrary.services.pipeline.processors.RemoteEnrichmentProcessor
 import com.universalmedialibrary.services.pipeline.processors.SchemaNormalizationProcessor
@@ -22,6 +24,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.ElementsIntoSet
 import java.io.File
 import javax.inject.Singleton
 
@@ -86,10 +89,24 @@ object PipelineModule {
     }
 
     @Provides
+    @ElementsIntoSet
+    @Singleton
+    fun provideDefaultPipelineStageInterceptors(): Set<PipelineStageInterceptor> = emptySet()
+
+    @Provides
+    @Singleton
+    fun providePipelineStageInterceptorRegistry(
+        initialInterceptors: Set<@JvmSuppressWildcards PipelineStageInterceptor>
+    ): PipelineStageInterceptorRegistry {
+        return PipelineStageInterceptorRegistry(initialInterceptors)
+    }
+
+    @Provides
     @Singleton
     fun provideCatalogingPipelineEngine(
-        processors: List<MetadataPipelineProcessor>
+        processors: List<MetadataPipelineProcessor>,
+        interceptorRegistry: PipelineStageInterceptorRegistry
     ): CatalogingPipelineEngine {
-        return CatalogingPipelineEngineImpl(processors)
+        return CatalogingPipelineEngineImpl(processors, interceptorRegistry)
     }
 }

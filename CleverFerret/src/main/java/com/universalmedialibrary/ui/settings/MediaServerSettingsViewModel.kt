@@ -9,6 +9,8 @@ import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.YaaccServer
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.ui.components.PendingDeletion
+import com.universalmedialibrary.ui.components.PendingDeletionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,10 @@ class MediaServerSettingsViewModel @Inject constructor(
             started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000),
             initialValue = true
         )
+
+    internal val pendingDeletionCoordinator = PendingDeletionCoordinator<Pair<ServerType, Long>, ServerInfo>()
+    val pendingServerDeletion: StateFlow<PendingDeletion<Pair<ServerType, Long>, ServerInfo>?> =
+        pendingDeletionCoordinator.pending
 
     private val _uiState = MutableStateFlow(MediaServerSettingsUiState())
     val uiState: StateFlow<MediaServerSettingsUiState> = _uiState.asStateFlow()
@@ -116,59 +122,58 @@ class MediaServerSettingsViewModel @Inject constructor(
     }
 
     private fun loadServers() {
-        viewModelScope.launch {
-            mediaServerRepository.getAllJellyfinServers().collect { servers ->
-                _uiState.update { it.copy(jellyfinServers = servers.map { server ->
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        type = ServerType.JELLYFIN
-                    )
-                }) }
-            }
-        }
+        observeServerList(
+            source = mediaServerRepository.getAllJellyfinServers(),
+            serverType = ServerType.JELLYFIN,
+            idSelector = { it.id },
+            mapper = { server ->
+                ServerInfo(server.id, server.name, server.url, server.isActive, ServerType.JELLYFIN)
+            },
+            updater = { state, servers -> state.copy(jellyfinServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllPlexServers(),
+            serverType = ServerType.PLEX,
+            idSelector = { it.serverId },
+            mapper = { server ->
+                ServerInfo(server.serverId, server.name, server.url, server.isActive, ServerType.PLEX)
+            },
+            updater = { state, servers -> state.copy(plexServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllEmbyServers(),
+            serverType = ServerType.EMBY,
+            idSelector = { it.id },
+            mapper = { server ->
+                ServerInfo(server.id, server.name, server.url, server.isActive, ServerType.EMBY)
+            },
+            updater = { state, servers -> state.copy(embyServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllYaaccServers(),
+            serverType = ServerType.YAACC,
+            idSelector = { it.id },
+            mapper = { server ->
+                ServerInfo(server.id, server.name, server.url, server.isActive, ServerType.YAACC)
+            },
+            updater = { state, servers -> state.copy(yaaccServers = servers) }
+        )
+    }
 
+    private fun <T> observeServerList(
+        source: kotlinx.coroutines.flow.Flow<List<T>>,
+        serverType: ServerType,
+        idSelector: (T) -> Long,
+        mapper: (T) -> ServerInfo,
+        updater: (MediaServerSettingsUiState, List<ServerInfo>) -> MediaServerSettingsUiState
+    ) {
         viewModelScope.launch {
-            mediaServerRepository.getAllPlexServers().collect { servers ->
-                _uiState.update { it.copy(plexServers = servers.map { server ->
-                    ServerInfo(
-                        id = server.serverId,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        type = ServerType.PLEX
-                    )
-                }) }
-            }
-        }
-
-        viewModelScope.launch {
-            mediaServerRepository.getAllEmbyServers().collect { servers ->
-                _uiState.update { it.copy(embyServers = servers.map { server ->
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        type = ServerType.EMBY
-                    )
-                }) }
-            }
-        }
-
-        viewModelScope.launch {
-            mediaServerRepository.getAllYaaccServers().collect { servers ->
-                _uiState.update { it.copy(yaaccServers = servers.map { server ->
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        type = ServerType.YAACC
-                    )
-                }) }
+            combine(source, pendingDeletionCoordinator.hiddenKeys) { servers, hiddenKeys ->
+                servers
+                    .filterNot { (serverType to idSelector(it)) in hiddenKeys }
+                    .map(mapper)
+            }.collect { visibleServers ->
+                _uiState.update { state -> updater(state, visibleServers) }
             }
         }
     }
@@ -321,15 +326,48 @@ class MediaServerSettingsViewModel @Inject constructor(
         }
     }
 
+    fun stageDeleteServer(server: ServerInfo) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.stage(
+                key = server.type to server.id,
+                item = server,
+                onCommit = { deleteServerNow(server) }
+            )
+        }
+    }
+
+    fun undoPendingServerDeletion(token: Long) {
+        pendingDeletionCoordinator.undo(token)
+    }
+
+    fun commitPendingServerDeletion(token: Long) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.commit(token)
+        }
+    }
+
+    fun flushPendingServerDeletion() {
+        pendingDeletionCoordinator.flushPending()
+    }
+
     fun deleteServer(server: ServerInfo) {
         viewModelScope.launch {
-            when (server.type) {
-                ServerType.JELLYFIN -> mediaServerRepository.deleteJellyfinServerById(server.id)
-                ServerType.PLEX -> mediaServerRepository.deletePlexServerById(server.id)
-                ServerType.EMBY -> mediaServerRepository.deleteEmbyServerById(server.id)
-                ServerType.YAACC -> mediaServerRepository.deleteYaaccServerById(server.id)
-            }
+            deleteServerNow(server)
         }
+    }
+
+    private suspend fun deleteServerNow(server: ServerInfo) {
+        when (server.type) {
+            ServerType.JELLYFIN -> mediaServerRepository.deleteJellyfinServerById(server.id)
+            ServerType.PLEX -> mediaServerRepository.deletePlexServerById(server.id)
+            ServerType.EMBY -> mediaServerRepository.deleteEmbyServerById(server.id)
+            ServerType.YAACC -> mediaServerRepository.deleteYaaccServerById(server.id)
+        }
+    }
+
+    override fun onCleared() {
+        flushPendingServerDeletion()
+        super.onCleared()
     }
 }
 

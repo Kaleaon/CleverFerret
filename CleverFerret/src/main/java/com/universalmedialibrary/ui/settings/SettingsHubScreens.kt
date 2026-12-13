@@ -37,6 +37,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.BuildConfig
+import com.universalmedialibrary.ui.components.AppSpacing
 import com.universalmedialibrary.ui.components.NavigationItem
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.settings.AppearanceSettingsSection
@@ -312,7 +313,7 @@ fun SystemHubScreen(
                 MetallicText(
                     text = "Help & Support",
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(top = AppSpacing.Medium, bottom = AppSpacing.Small)
                 )
                 MetallicCard {
                     Row(
@@ -321,13 +322,13 @@ fun SystemHubScreen(
                             .clickable {
                                 navController.navigate(MediaRoutes.SETTINGS_FEEDBACK)
                             }
-                            .padding(16.dp),
+                            .padding(AppSpacing.CardPadding),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(

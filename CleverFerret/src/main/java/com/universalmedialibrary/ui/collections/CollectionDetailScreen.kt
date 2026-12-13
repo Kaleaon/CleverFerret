@@ -28,6 +28,11 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.utils.formatFileSize
 
 /**
@@ -42,17 +47,46 @@ fun CollectionDetailScreen(
     viewModel: CollectionDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingRemoval by viewModel.pendingRemoval.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showDeleteCollectionDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(collectionId) {
         viewModel.loadCollection(collectionId)
     }
 
+    LaunchedEffect(pendingRemoval?.token) {
+        val current = pendingRemoval ?: return@LaunchedEffect
+        val itemLabel = current.item.fileName.substringBeforeLast('.')
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Removed from collection",
+                body = itemLabel,
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoRemoveItem(current.token)
+        } else {
+            viewModel.commitRemoveItem(current.token)
+        }
+    }
+
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = { Text(uiState.collection?.name ?: "Collection") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingRemoval()
+                            onNavigateBack()
+                        }
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -75,8 +109,7 @@ fun CollectionDetailScreen(
                             text = { Text("Delete Collection") },
                             onClick = {
                                 showMenu = false
-                                viewModel.deleteCollection()
-                                onNavigateBack()
+                                showDeleteCollectionDialog = true
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete")
@@ -174,7 +207,7 @@ fun CollectionDetailScreen(
                                 item = item,
                                 isEditMode = uiState.isEditMode,
                                 onClick = { onOpenItem(item.itemId) },
-                                onRemove = { viewModel.removeItem(item.itemId) },
+                                onRemove = { viewModel.stageRemoveItem(item) },
                                 modifier = Modifier
                             )
                         }
@@ -182,6 +215,25 @@ fun CollectionDetailScreen(
                 }
             }
         }
+    }
+
+    // Delete collection confirmation dialog
+    if (showDeleteCollectionDialog) {
+        val collectionName = uiState.collection?.name ?: "this collection"
+        val itemCount = uiState.items.size
+        val itemLabel = if (itemCount == 1) "1 item" else "$itemCount items"
+        ConfirmationDialog(
+            title = "Delete collection?",
+            message = "Delete \"$collectionName\" ($itemLabel)? Library items will not be deleted.",
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showDeleteCollectionDialog = false
+                viewModel.deleteCollection()
+                onNavigateBack()
+            },
+            onDismiss = { showDeleteCollectionDialog = false }
+        )
     }
 
     // Add items dialog

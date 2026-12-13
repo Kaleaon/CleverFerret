@@ -57,10 +57,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.BuildConfig
+import com.universalmedialibrary.ui.components.AppElevation
+import com.universalmedialibrary.ui.components.AppSizes
+import com.universalmedialibrary.ui.components.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,8 +90,8 @@ fun FeedbackSettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(AppSpacing.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.Medium)
         ) {
             QuickSupportActionsCard(
                 uiState = uiState,
@@ -150,8 +152,8 @@ private fun QuickSupportActionsCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(AppSpacing.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding)
         ) {
             Text(
                 text = "Diagnostics & Bug Reporting",
@@ -183,7 +185,7 @@ private fun QuickSupportActionsCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(AppSpacing.Small))
                     Text("Share Last Export")
                 }
             }
@@ -193,7 +195,7 @@ private fun QuickSupportActionsCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.OpenInBrowser, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(AppSpacing.Small))
                 Text("Report Bug on GitHub")
             }
 
@@ -209,7 +211,7 @@ private fun HelpFaqSection(
     onSearchQueryChange: (String) -> Unit,
     onNavigateToRoute: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding)) {
         Text(
             text = "Offline Troubleshooting & FAQ",
             style = MaterialTheme.typography.titleMedium,
@@ -261,8 +263,8 @@ private fun FaqItemCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(AppSpacing.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.Small)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -294,7 +296,7 @@ private fun FaqItemCard(
             )
 
             if (expanded) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.ExtraSmall))
                 item.steps.forEachIndexed { index, step ->
                     Text(
                         text = "${index + 1}. $step",
@@ -317,13 +319,13 @@ private fun FaqItemCard(
 private fun ExportLogsButtonContent(isExporting: Boolean) {
     if (isExporting) {
         CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp
+            modifier = Modifier.size(AppSizes.IconSmall),
+            strokeWidth = AppElevation.Small
         )
     } else {
         Icon(Icons.Default.FileDownload, contentDescription = null)
     }
-    Spacer(modifier = Modifier.width(8.dp))
+    Spacer(modifier = Modifier.width(AppSpacing.Small))
     Text(if (isExporting) "Exporting Logs…" else "Export Logs")
 }
 
@@ -339,7 +341,7 @@ private fun DebugBugReportSection(
     var includeLogs by remember { mutableStateOf(true) }
     var githubToken by remember { mutableStateOf("") }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding)) {
         Text(
             text = "Developer Bug Reporter (Debug Builds Only)",
             style = MaterialTheme.typography.titleMedium,
@@ -366,13 +368,13 @@ private fun DebugBugReportSection(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.BugReport, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(AppSpacing.Small))
             Text(if (uiState.isBusy) "Working…" else "Save debug bug report")
         }
         uiState.savedReportUri?.let { uri ->
             OutlinedButton(onClick = { onShareSavedReport(uri) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Share, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(AppSpacing.Small))
                 Text("Share saved debug report")
             }
         }
@@ -400,12 +402,12 @@ private fun DebugReportOptionsRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = includeScreenshot, onCheckedChange = onIncludeScreenshotChange)
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.Small))
         Text("Include screenshot")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = includeLogs, onCheckedChange = onIncludeLogsChange)
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.Small))
         Text("Include logs")
     }
 }
@@ -426,7 +428,7 @@ private fun DebugGitHubAutoSubmitControls(
     )
     Button(enabled = enabled, onClick = onSubmit, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Default.Public, contentDescription = null)
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.Small))
         Text("Create GitHub issue")
     }
 }
