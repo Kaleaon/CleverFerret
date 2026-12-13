@@ -10,7 +10,7 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 ## Summary
 
 - Registered routes: 92 current, 45 legacy
-- Resolvable `navigate` calls: 165 (165 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Resolvable `navigate` calls: 167 (167 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -136,10 +136,10 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | Route | Registered in |
 | --- | --- |
 | `activity` | `ui/media/navigation/graphs/MainSectionRoutes.kt:192` |
-| `advanced_effects_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:165` |
+| `advanced_effects_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:166` |
 | `ambient` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:156` |
-| `ambient/import` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:290` |
-| `ambient/theme_manager` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:284` |
+| `ambient/import` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:291` |
+| `ambient/theme_manager` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:285` |
 | `collection/{collectionId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:60` |
 | `collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:46` |
 | `debug` | `ui/media/navigation/graphs/DebugMenuRoutes.kt:46` |
@@ -153,7 +153,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:74` |
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:150` |
-| `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
+| `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:297` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:50` |
@@ -179,13 +179,13 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:198` |
 | `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:184` |
 | `settings` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:16` |
-| `settings/about` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:260` |
+| `settings/about` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:261` |
 | `settings/accounts` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:82` |
 | `settings/api` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:76` |
 | `settings/appearance` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:88` |
 | `settings/audio-effects` | `ui/settings/AudioEffectsSettingsScreen.kt:43` |
-| `settings/audio_effects` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:208` |
-| `settings/audio_profiles` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:217` |
+| `settings/audio_effects` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:209` |
+| `settings/audio_profiles` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:218` |
 | `settings/auto-scan` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:109` |
 | `settings/cache` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:128` |
 | `settings/casting` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:140` |
@@ -200,30 +200,30 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `settings/hub/library` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:33` |
 | `settings/hub/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:40` |
 | `settings/hub/system` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:54` |
-| `settings/import_export` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:181` |
-| `settings/import_history` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:175` |
-| `settings/import_sorter` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:169` |
-| `settings/lastfm` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:223` |
-| `settings/media_servers` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:187` |
+| `settings/import_export` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:182` |
+| `settings/import_history` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:176` |
+| `settings/import_sorter` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:170` |
+| `settings/lastfm` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:224` |
+| `settings/media_servers` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:188` |
 | `settings/metadata` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:102` |
-| `settings/network_storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:193` |
-| `settings/parental_controls` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:235` |
-| `settings/paywall/cloud` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:278` |
-| `settings/paywall/scanner` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:272` |
-| `settings/paywall/themes` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:266` |
-| `settings/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:199` |
+| `settings/network_storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:194` |
+| `settings/parental_controls` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:236` |
+| `settings/paywall/cloud` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:279` |
+| `settings/paywall/scanner` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:273` |
+| `settings/paywall/themes` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:267` |
+| `settings/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:200` |
 | `settings/privacy` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:134` |
-| `settings/reader` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:247` |
-| `settings/security` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:254` |
+| `settings/reader` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:248` |
+| `settings/security` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:255` |
 | `settings/social` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:95` |
-| `settings/storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:241` |
-| `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:229` |
+| `settings/storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:242` |
+| `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:230` |
 | `smart_collection/{ruleId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:111` |
 | `smart_collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:104` |
 | `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:27` |
 | `tag_explorer` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:86` |
 | `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:79` |
 | `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:95` |
-| `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:152` |
+| `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:153` |
 | `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:155` |
 | `visualizer` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:179` |

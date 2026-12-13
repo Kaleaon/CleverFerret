@@ -143,9 +143,10 @@ internal fun NavGraphBuilder.addSettingsRoutes(navController: NavController) {
         )
     }
 
-    composable("settings/feedback") {
+    composable(MediaRoutes.SETTINGS_FEEDBACK) {
         com.universalmedialibrary.ui.settings.FeedbackSettingsScreen(
-            onBack = { navController.popBackStack() }
+            onBack = { navController.popBackStack() },
+            onNavigateToRoute = { route -> navController.navigate(route) }
         )
     }
 

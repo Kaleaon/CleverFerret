@@ -117,6 +117,7 @@ object MediaRoutes {
     const val SETTINGS_STORAGE = "settings/storage"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
+    const val SETTINGS_FEEDBACK = "settings/feedback"
     const val SETTINGS_PAYWALL_THEMES = "settings/paywall/themes"
     const val SETTINGS_PAYWALL_SCANNER = "settings/paywall/scanner"
     const val SETTINGS_PAYWALL_CLOUD = "settings/paywall/cloud"
