@@ -80,7 +80,14 @@ fun NavGraphBuilder.playerRoutes(
                 onSearch = { /* Show search dialog */ },
                 onClose = { navController.popBackStack() },
                 onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
-                onTtsToggle = { viewModel.toggleTts() }
+                onTtsToggle = { viewModel.toggleTts() },
+                settingsCallbacks = ReaderSettingsCallbacks(
+                    onThemeChange = { viewModel.updateTheme(it) },
+                    onTypographyChange = { viewModel.updateTypography(it) },
+                    onFontFamilyChange = { viewModel.updateFontFamily(it) },
+                    onImportFont = { viewModel.importCustomFont(it) },
+                    onScopeChange = { viewModel.setBookSpecificScope(it) }
+                )
             )
         }
     }
