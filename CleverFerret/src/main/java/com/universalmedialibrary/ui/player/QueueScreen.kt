@@ -31,10 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.audio.AudioPlaybackManager
+import com.universalmedialibrary.ui.media.theme.MediaElevation
+import com.universalmedialibrary.ui.media.theme.MediaSizes
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorder
@@ -62,13 +64,13 @@ fun QueueScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .reorderable(reorderableState),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(MediaSpacing.LG),
+            verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
         ) {
             itemsIndexed(state.queue, key = { _, entry -> entry.id }) { index, entry ->
                 ReorderableItem(reorderableState, key = entry.id) { isDragging ->
                     val elevation by animateDpAsState(
-                        targetValue = if (isDragging) 8.dp else 0.dp,
+                        targetValue = if (isDragging) MediaElevation.LG else MediaElevation.None,
                         label = "queueScreenElevation"
                     )
                     val accessibilityActions = buildList {
@@ -102,7 +104,7 @@ fun QueueScreen(
                                     contentDescription = "Drag to reorder",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(MediaSizes.IconMD)
                                         .detectReorder(reorderableState)
                                 )
                             },

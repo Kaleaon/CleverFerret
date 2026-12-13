@@ -10,7 +10,7 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 ## Summary
 
 - Registered routes: 93 current, 45 legacy
-- Resolvable `navigate` calls: 167 (167 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Resolvable `navigate` calls: 174 (174 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -150,22 +150,22 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:84` |
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:159` |
 | `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:158` |
-| `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:74` |
+| `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:77` |
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:174` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:296` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:50` |
-| `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:61` |
+| `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:65` |
 | `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:36` |
-| `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:61` |
-| `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:53` |
-| `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:114` |
-| `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:135` |
-| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:219` |
-| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:212` |
-| `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:79` |
+| `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:64` |
+| `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:57` |
+| `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:126` |
+| `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:150` |
+| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:234` |
+| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:227` |
+| `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:83` |
 | `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
 | `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:60` |
 | `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:170` |

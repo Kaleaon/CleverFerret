@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.services.music.TrackInfo
+import com.universalmedialibrary.ui.media.theme.MediaElevation
 import org.burnoutcrew.reorderable.*
 
 /**
@@ -141,7 +142,10 @@ fun EnhancedQueueScreen(
                     key = { _, track -> track.id }
                 ) { index, track ->
                     ReorderableItem(reorderableState, key = track.id) { isDragging ->
-                        val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp, label = "queueItemElevation")
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) MediaElevation.LG else MediaElevation.None,
+                            label = "queueItemElevation"
+                        )
                         val canMoveUp = index > 0
                         val canMoveDown = index < queue.lastIndex
 
@@ -200,7 +204,7 @@ private fun QueueTrackItem(
     onTrackClick: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
-    elevation: androidx.compose.ui.unit.Dp = 0.dp,
+    elevation: androidx.compose.ui.unit.Dp = MediaElevation.None,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
     dragHandleModifier: Modifier = Modifier

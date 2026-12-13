@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.services.audio.AudioPlaybackManager.AudioQueueEntry
+import com.universalmedialibrary.ui.media.theme.MediaElevation
+import com.universalmedialibrary.ui.media.theme.MediaSizes
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorder
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
@@ -69,7 +72,13 @@ internal fun QueueSheet(
                 itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                     ReorderableItem(reorderableState, key = entry.id) { isDragging ->
                         val elevation by animateDpAsState(
-                            targetValue = if (isDragging) 8.dp else if (entry.isCurrent) 4.dp else 0.dp,
+                            targetValue = if (isDragging) {
+                                MediaElevation.LG
+                            } else if (entry.isCurrent) {
+                                MediaElevation.MD
+                            } else {
+                                MediaElevation.None
+                            },
                             label = "queueSheetElevation"
                         )
                         val accessibilityActions = buildList {
@@ -108,8 +117,8 @@ internal fun QueueSheet(
                                     contentDescription = "Drag to reorder",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .size(24.dp)
+                                        .padding(end = MediaSpacing.SM)
+                                        .size(MediaSizes.IconMD)
                                         .detectReorder(reorderableState)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
