@@ -1,20 +1,35 @@
 package com.universalmedialibrary.data.repository
 
+import androidx.room.withTransaction
+import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.ExternalMediaEntityDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
+import com.universalmedialibrary.data.local.entity.Genre
+import com.universalmedialibrary.data.local.entity.ItemGenre
+import com.universalmedialibrary.data.local.entity.ItemPersonRole
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.MetadataMovie
+import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
+import com.universalmedialibrary.data.local.entity.People
+import com.universalmedialibrary.data.local.entity.Series
+import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
+import com.universalmedialibrary.data.local.entity.StagedMoviePayload
+import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.services.integration.calibre.CalibreSqliteBridge
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,8 +44,29 @@ class MetadataStagingRepository {
     private val ioDispatcher: CoroutineDispatcher
     private val externalMediaEntityDao: ExternalMediaEntityDao?
     private val calibreSqliteBridge: CalibreSqliteBridge?
+    private val appDatabase: AppDatabase?
 
     @Inject
+    constructor(
+        stagedMetadataCandidateDao: StagedMetadataCandidateDao,
+        metadataDao: MetadataDao,
+        mediaItemDao: MediaItemDao,
+        unifiedTagDao: UnifiedTagDao,
+        ioDispatcher: CoroutineDispatcher,
+        externalMediaEntityDao: ExternalMediaEntityDao,
+        calibreSqliteBridge: CalibreSqliteBridge,
+        appDatabase: AppDatabase
+    ) {
+        this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
+        this.metadataDao = metadataDao
+        this.mediaItemDao = mediaItemDao
+        this.unifiedTagDao = unifiedTagDao
+        this.ioDispatcher = ioDispatcher
+        this.externalMediaEntityDao = externalMediaEntityDao
+        this.calibreSqliteBridge = calibreSqliteBridge
+        this.appDatabase = appDatabase
+    }
+
     constructor(
         stagedMetadataCandidateDao: StagedMetadataCandidateDao,
         metadataDao: MetadataDao,
@@ -47,6 +83,7 @@ class MetadataStagingRepository {
         this.ioDispatcher = ioDispatcher
         this.externalMediaEntityDao = externalMediaEntityDao
         this.calibreSqliteBridge = calibreSqliteBridge
+        this.appDatabase = null
     }
 
     constructor(
@@ -54,7 +91,8 @@ class MetadataStagingRepository {
         metadataDao: MetadataDao,
         mediaItemDao: MediaItemDao,
         unifiedTagDao: UnifiedTagDao,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        appDatabase: AppDatabase? = null
     ) {
         this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
         this.metadataDao = metadataDao
@@ -63,6 +101,7 @@ class MetadataStagingRepository {
         this.ioDispatcher = ioDispatcher
         this.externalMediaEntityDao = null
         this.calibreSqliteBridge = null
+        this.appDatabase = appDatabase
     }
 
     /**
@@ -70,6 +109,13 @@ class MetadataStagingRepository {
      */
     fun observePendingCandidates(): Flow<List<StagedMetadataCandidate>> {
         return stagedMetadataCandidateDao.observePendingCandidates()
+    }
+
+    /**
+     * Observe live count of pending staged candidates for navigation badges and banners
+     */
+    fun observePendingCandidateCount(): Flow<Int> {
+        return stagedMetadataCandidateDao.observePendingCandidateCount()
     }
 
     /**
@@ -87,15 +133,29 @@ class MetadataStagingRepository {
     }
 
     /**
-     * Stage structured MetadataCommon candidate
+     * Stage structured MetadataCommon candidate with optional kind-aware [StagedMediaPayload].
      */
     suspend fun stageMetadataCommon(
         itemId: Long,
         metadata: MetadataCommon,
         source: String = "AUTOMATED_INGESTION",
-        confidenceScore: Float = 0.80f,
-        tags: String? = null
+        confidenceScore: Float = DEFAULT_CONFIDENCE_SCORE,
+        tags: String? = null,
+        mediaType: String? = null,
+        mediaPayload: StagedMediaPayload? = null
     ): Long = withContext(ioDispatcher) {
+        val resolvedMediaType = mediaType
+            ?: mediaPayload?.mediaType
+            ?: mediaItemDao.getMediaItemById(itemId)?.mediaType
+        val normalizedPayload = mediaPayload
+            ?.takeIf { it.hasContent() }
+            ?.let { payload ->
+                if (payload.mediaType == null && resolvedMediaType != null) {
+                    payload.copy(mediaType = resolvedMediaType)
+                } else {
+                    payload
+                }
+            }
         val candidate = StagedMetadataCandidate(
             itemId = itemId,
             title = metadata.title,
@@ -112,9 +172,11 @@ class MetadataStagingRepository {
             language = metadata.language,
             country = metadata.country,
             tags = tags,
+            mediaType = resolvedMediaType,
+            mediaPayloadJson = normalizedPayload?.toJson(),
             confidenceScore = confidenceScore,
             source = source,
-            status = "PENDING"
+            status = STATUS_PENDING
         )
         stagedMetadataCandidateDao.insertCandidate(candidate)
     }
@@ -125,51 +187,225 @@ class MetadataStagingRepository {
     suspend fun stageAITagSuggestions(
         itemId: Long,
         tags: List<String>,
-        confidenceScore: Float = 0.85f,
-        source: String = "AI:TagSuggestion"
+        confidenceScore: Float = DEFAULT_AI_CONFIDENCE_SCORE,
+        source: String = "AI:TagSuggestion",
+        mediaType: String? = null
     ): Long = withContext(ioDispatcher) {
+        val resolvedMediaType = mediaType ?: mediaItemDao.getMediaItemById(itemId)?.mediaType
         val candidate = StagedMetadataCandidate(
             itemId = itemId,
             tags = tags.joinToString(", "),
+            mediaType = resolvedMediaType,
             confidenceScore = confidenceScore,
             source = source,
-            status = "PENDING"
+            status = STATUS_PENDING
         )
         stagedMetadataCandidateDao.insertCandidate(candidate)
     }
 
+    private data class ApprovalCommitResult(
+        val itemId: Long,
+        val updatedMetadata: MetadataCommon,
+        val mediaItem: MediaItem?,
+        val approvedCandidateTags: List<String>
+    )
+
     /**
-     * Approve a candidate by ID: merges proposed values into MetadataCommon with isVerified = true,
-     * updates media item status, and deletes the staged candidate entry.
+     * Approve a candidate by ID atomically inside a Room transaction:
+     * merges proposed values into MetadataCommon (isVerified = true) and kind-specific tables
+     * (MetadataBook, MetadataMovie, MetadataMusicTrack, People, ItemPersonRole, Genre, ItemGenre,
+     * and UnifiedTagDao tags), updates media item status, and deletes the staged candidate entry.
      */
     suspend fun approveCandidate(candidateId: Long): Boolean = withContext(ioDispatcher) {
-        val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId) ?: return@withContext false
-        val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
-        val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)?.takeIf { it.isVerified }
+        val commitResult = runInDatabaseTransaction {
+            val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId)
+                ?: return@runInDatabaseTransaction null
+            val mediaItem = mediaItemDao.getMediaItemById(candidate.itemId)
+            val existing = metadataDao.getMetadataCommonByItemId(candidate.itemId)
+                ?.takeIf { it.isVerified }
 
-        val updatedMetadata = buildApprovedMetadata(
-            candidate = candidate,
-            existing = existing,
-            fallbackTitle = mediaItem?.fileName ?: "Untitled Item"
-        )
-        metadataDao.insertMetadataCommon(updatedMetadata)
+            val updatedMetadata = buildApprovedMetadata(
+                candidate = candidate,
+                existing = existing,
+                fallbackTitle = mediaItem?.fileName ?: "Untitled Item"
+            )
+            metadataDao.insertMetadataCommon(updatedMetadata)
 
-        // Mark media item as having metadata
-        if (mediaItem != null && !mediaItem.hasMetadata) {
-            mediaItemDao.updateMediaItem(mediaItem.copy(hasMetadata = true))
-        }
+            if (mediaItem != null && !mediaItem.hasMetadata) {
+                mediaItemDao.updateMediaItem(mediaItem.copy(hasMetadata = true))
+            }
 
-        val parsedTags = persistCandidateTags(candidate.itemId, candidate.tags)
+            val payload = StagedMediaPayload.fromJson(candidate.mediaPayloadJson)
+            if (payload != null) {
+                persistTypedMediaPayload(candidate.itemId, payload)
+            }
+
+            val parsedTags = persistCandidateTags(candidate.itemId, candidate.tags)
+            stagedMetadataCandidateDao.deleteCandidate(candidateId)
+
+            ApprovalCommitResult(
+                itemId = candidate.itemId,
+                updatedMetadata = updatedMetadata,
+                mediaItem = mediaItem,
+                approvedCandidateTags = parsedTags
+            )
+        } ?: return@withContext false
 
         writeBackApprovedCalibreMetadata(
-            itemId = candidate.itemId,
-            updatedMetadata = updatedMetadata,
-            mediaItem = mediaItem,
-            approvedCandidateTags = parsedTags
+            itemId = commitResult.itemId,
+            updatedMetadata = commitResult.updatedMetadata,
+            mediaItem = commitResult.mediaItem,
+            approvedCandidateTags = commitResult.approvedCandidateTags
         )
-
-        stagedMetadataCandidateDao.deleteCandidate(candidateId)
         true
+    }
+
+    private suspend fun <T> runInDatabaseTransaction(block: suspend () -> T): T {
+        val database = appDatabase
+        return if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+    }
+
+    private suspend fun persistTypedMediaPayload(
+        itemId: Long,
+        payload: StagedMediaPayload
+    ) {
+        payload.book?.takeIf { it.hasContent() }?.let { persistBookPayload(itemId, it) }
+        payload.movie?.takeIf { it.hasContent() }?.let { persistMoviePayload(itemId, it) }
+        payload.music?.takeIf { it.hasContent() }?.let { persistMusicPayload(itemId, it) }
+    }
+
+    private suspend fun persistBookPayload(itemId: Long, book: StagedBookPayload) {
+        val base = metadataDao.getMetadataBookByItemId(itemId) ?: MetadataBook(itemId = itemId)
+        metadataDao.insertMetadataBook(mergeBookRecord(base, book))
+        persistPeopleWithRole(itemId, book.authors, ROLE_AUTHOR)
+        persistGenres(itemId, book.genres, MEDIA_TYPE_BOOK)
+        persistBookSeries(itemId, book.series)
+    }
+
+    private fun mergeBookRecord(base: MetadataBook, book: StagedBookPayload): MetadataBook {
+        return base.copy(
+            subtitle = book.subtitle ?: base.subtitle,
+            publisher = book.publisher ?: base.publisher,
+            isbn = book.isbn ?: base.isbn,
+            isbn13 = book.isbn13 ?: base.isbn13,
+            asin = book.asin ?: base.asin,
+            pageCount = book.pageCount ?: base.pageCount,
+            wordCount = book.wordCount ?: base.wordCount,
+            chapterCount = book.chapterCount ?: base.chapterCount,
+            series = book.series ?: base.series,
+            seriesIndex = book.seriesIndex ?: base.seriesIndex,
+            format = book.format ?: base.format,
+            edition = book.edition ?: base.edition
+        )
+    }
+
+    private suspend fun persistBookSeries(itemId: Long, rawSeries: String?) {
+        val seriesName = rawSeries?.trim().orEmpty()
+        if (seriesName.isEmpty()) return
+        val seriesId = metadataDao.findSeriesByName(seriesName)
+            ?: metadataDao.insertSeries(Series(name = seriesName, mediaType = MEDIA_TYPE_BOOK))
+        if (seriesId > 0L) {
+            metadataDao.updateBookWithSeries(itemId, seriesId)
+        }
+    }
+
+    private suspend fun persistMoviePayload(itemId: Long, movie: StagedMoviePayload) {
+        val existing = metadataDao.getMetadataMovieByItemId(itemId)
+        val base = existing ?: MetadataMovie(itemId = itemId)
+        val merged = base.copy(
+            runtime = movie.runtime ?: base.runtime,
+            imdbId = movie.imdbId ?: base.imdbId,
+            tmdbId = movie.tmdbId ?: base.tmdbId,
+            collection = movie.collection ?: base.collection,
+            franchise = movie.franchise ?: base.franchise,
+            certification = movie.certification ?: base.certification,
+            contentRating = movie.contentRating ?: base.contentRating,
+            resolution = movie.resolution ?: base.resolution
+        )
+        metadataDao.insertMetadataMovie(merged)
+
+        val directors = movie.director
+            ?.split(',', ';')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        persistPeopleWithRole(itemId, directors, ROLE_DIRECTOR)
+        persistPeopleWithRole(itemId, movie.cast, ROLE_ACTOR)
+        persistGenres(itemId, movie.genres, MEDIA_TYPE_MOVIE)
+    }
+
+    private suspend fun persistMusicPayload(itemId: Long, music: StagedMusicPayload) {
+        val existing = metadataDao.getMetadataMusicTrackByItemId(itemId)
+        val base = existing ?: MetadataMusicTrack(itemId = itemId)
+        val merged = base.copy(
+            album = music.album ?: base.album,
+            albumArtist = music.albumArtist ?: base.albumArtist,
+            artist = music.artist ?: base.artist,
+            composer = music.composer ?: base.composer,
+            trackNumber = music.trackNumber ?: base.trackNumber,
+            totalTracks = music.totalTracks ?: base.totalTracks,
+            discNumber = music.discNumber ?: base.discNumber,
+            totalDiscs = music.totalDiscs ?: base.totalDiscs,
+            duration = music.durationMs ?: base.duration,
+            musicBrainzTrackId = music.musicBrainzTrackId ?: base.musicBrainzTrackId,
+            musicBrainzAlbumId = music.musicBrainzAlbumId ?: base.musicBrainzAlbumId,
+            musicBrainzArtistId = music.musicBrainzArtistId ?: base.musicBrainzArtistId
+        )
+        metadataDao.insertMetadataMusicTrack(merged)
+
+        persistPeopleWithRole(itemId, listOfNotNull(music.artist), ROLE_ARTIST)
+        persistPeopleWithRole(itemId, listOfNotNull(music.albumArtist), ROLE_ALBUM_ARTIST)
+        persistPeopleWithRole(itemId, listOfNotNull(music.composer), ROLE_COMPOSER)
+        persistGenres(itemId, music.genres, MEDIA_TYPE_MUSIC)
+    }
+
+    private suspend fun persistPeopleWithRole(
+        itemId: Long,
+        names: List<String>,
+        role: String
+    ) {
+        val cleanedNames = names
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+
+        cleanedNames.forEachIndexed { index, personName ->
+            val personId = metadataDao.findPersonByName(personName)
+                ?: metadataDao.insertPerson(People(name = personName))
+            if (personId > 0L) {
+                metadataDao.insertItemPersonRole(
+                    ItemPersonRole(
+                        itemId = itemId,
+                        personId = personId,
+                        role = role,
+                        roleOrder = index
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun persistGenres(
+        itemId: Long,
+        genres: List<String>,
+        mediaType: String
+    ) {
+        val cleanedGenres = genres
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+
+        for (genreName in cleanedGenres) {
+            val genreId = metadataDao.findGenreByName(genreName)
+                ?: metadataDao.insertGenre(Genre(name = genreName, mediaType = mediaType))
+            if (genreId > 0L) {
+                metadataDao.insertItemGenre(ItemGenre(itemId = itemId, genreId = genreId))
+            }
+        }
     }
 
     private fun buildApprovedMetadata(
@@ -216,14 +452,14 @@ class MetadataStagingRepository {
                 .split(',', ';', '|')
                 .map { it.trim().take(MAX_TAG_LENGTH) }
                 .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
         } else {
             emptyList()
         }
 
         for (tagName in parsedTags) {
             val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.USER_DEFINED)
-            if (tagId > 0) {
+            if (tagId > 0L) {
                 unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
                 unifiedTagDao.recalculateUsageCount(tagId)
             }
@@ -261,7 +497,7 @@ class MetadataStagingRepository {
         val resolvedTags = (approvedCandidateTags + itemTags)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
 
         bridge.updateBookMetadata(
             dbPath = calibreDbPath,
@@ -281,11 +517,6 @@ class MetadataStagingRepository {
                 )
             )
         }
-    }
-
-    companion object {
-        private const val CALIBRE_PROVIDER_ID = "calibre"
-        private const val MAX_TAG_LENGTH = 64
     }
 
     /**
@@ -326,5 +557,22 @@ class MetadataStagingRepository {
      */
     suspend fun cleanExpiredCandidates(): Int = withContext(ioDispatcher) {
         stagedMetadataCandidateDao.deleteExpiredCandidates()
+    }
+
+    companion object {
+        private const val CALIBRE_PROVIDER_ID = "calibre"
+        private const val MAX_TAG_LENGTH = 64
+        private const val DEFAULT_CONFIDENCE_SCORE = 0.80f
+        private const val DEFAULT_AI_CONFIDENCE_SCORE = 0.85f
+        private const val STATUS_PENDING = "PENDING"
+        private const val MEDIA_TYPE_BOOK = "BOOK"
+        private const val MEDIA_TYPE_MOVIE = "MOVIE"
+        private const val MEDIA_TYPE_MUSIC = "MUSIC"
+        private const val ROLE_AUTHOR = "AUTHOR"
+        private const val ROLE_DIRECTOR = "DIRECTOR"
+        private const val ROLE_ACTOR = "ACTOR"
+        private const val ROLE_ARTIST = "ARTIST"
+        private const val ROLE_ALBUM_ARTIST = "ALBUM_ARTIST"
+        private const val ROLE_COMPOSER = "COMPOSER"
     }
 }

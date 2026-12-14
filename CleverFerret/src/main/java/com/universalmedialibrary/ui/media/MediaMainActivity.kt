@@ -202,6 +202,18 @@ fun MediaMainScreen(
                             snackbarHostState.showSnackbar(message)
                         }
                     },
+                    onShowSnackbarWithAction = { message, actionLabel, onAction ->
+                        scope.launch {
+                            val result = snackbarHostState.showSnackbar(
+                                message = message,
+                                actionLabel = actionLabel,
+                                duration = SnackbarDuration.Long
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                onAction()
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(paddingValues)
                 )
             }
@@ -267,6 +279,18 @@ fun MediaMainScreen(
                         onShowSnackbar = { message ->
                             scope.launch {
                                 snackbarHostState.showSnackbar(message)
+                            }
+                        },
+                        onShowSnackbarWithAction = { message, actionLabel, onAction ->
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = message,
+                                    actionLabel = actionLabel,
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    onAction()
+                                }
                             }
                         },
                         modifier = Modifier.padding(paddingValues)

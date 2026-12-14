@@ -93,7 +93,7 @@ class CatalogingPipelineEngineTest {
         )
 
         coEvery { mediaItemDao.insertMediaItem(any()) } returns 100L
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 777L
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 777L
 
         val result = engine.execute(file, "BOOK", 1L)
 
@@ -111,6 +111,8 @@ class CatalogingPipelineEngineTest {
                 match { !it.isVerified && it.title == "The Great Gatsby" },
                 any(),
                 eq(0.85f),
+                any(),
+                any(),
                 any()
             )
         }
@@ -141,7 +143,7 @@ class CatalogingPipelineEngineTest {
         )
 
         coEvery { mediaItemDao.insertMediaItem(any()) } returns 200L
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 555L
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 555L
 
         val result = engine.execute(file, "BOOK", 1L)
 
@@ -150,7 +152,7 @@ class CatalogingPipelineEngineTest {
         assertEquals(PipelineStatus.STAGED, result.context.status)
         assertEquals(555L, result.context.stagedCandidateId)
 
-        coVerify { metadataStagingRepository.stageMetadataCommon(eq(200L), any(), any(), any(), any()) }
+        coVerify { metadataStagingRepository.stageMetadataCommon(eq(200L), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -176,7 +178,7 @@ class CatalogingPipelineEngineTest {
 
             val stagedTagsSlot = slot<String>()
             coEvery {
-                metadataStagingRepository.stageMetadataCommon(eq(300L), any(), any(), any(), capture(stagedTagsSlot))
+                metadataStagingRepository.stageMetadataCommon(eq(300L), any(), any(), any(), capture(stagedTagsSlot), any(), any())
             } returns 999L
 
             val fullEngine = CatalogingPipelineEngineImpl(
@@ -258,7 +260,9 @@ class CatalogingPipelineEngineTest {
                     any(),
                     any(),
                     any(),
-                    capture(stagedTagsSlot)
+                    capture(stagedTagsSlot),
+                    any(),
+                    any()
                 )
             } returns 1001L
 
