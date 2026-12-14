@@ -266,4 +266,23 @@ class AppDatabaseMigrationsTest {
             }
         ).isTrue()
     }
+
+    @Test
+    fun `migration 55_56 adds scheme and basePath columns to all media server tables`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_55_56.migrate(database)
+
+        assertThat(executedSql).hasSize(8)
+        assertThat(executedSql.any { it.contains("ALTER TABLE `emby_servers` ADD COLUMN `scheme`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `emby_servers` ADD COLUMN `basePath`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `jellyfin_servers` ADD COLUMN `scheme`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `jellyfin_servers` ADD COLUMN `basePath`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `plex_servers` ADD COLUMN `scheme`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `plex_servers` ADD COLUMN `basePath`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `scheme`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `basePath`") }).isTrue()
+    }
 }

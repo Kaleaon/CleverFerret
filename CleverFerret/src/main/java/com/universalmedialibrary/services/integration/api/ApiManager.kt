@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -75,17 +76,22 @@ class ApiManager @Inject constructor(
      */
     fun createPlexApi(baseUrl: String, token: String): PlexApiService {
         val plexClient = okHttpClient.newBuilder()
+            .connectTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .addHeader("X-Plex-Token", token)
+                val requestBuilder = chain.request().newBuilder()
                     .addHeader("Accept", "application/json")
-                    .build()
-                chain.proceed(request)
+                if (token.isNotBlank()) {
+                    requestBuilder.addHeader("X-Plex-Token", token)
+                }
+                chain.proceed(requestBuilder.build())
             }
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(baseUrl)
+            .baseUrl(normalizeBaseUrl(baseUrl))
             .client(plexClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
@@ -97,21 +103,38 @@ class ApiManager @Inject constructor(
      */
     fun createEmbyApi(baseUrl: String, apiKey: String): EmbyApiService {
         val embyClient = okHttpClient.newBuilder()
+            .connectTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(MEDIA_SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .addHeader("X-Emby-Token", apiKey)
+                val requestBuilder = chain.request().newBuilder()
                     .addHeader("Accept", "application/json")
-                    .build()
-                chain.proceed(request)
+                    .addHeader("X-Emby-Authorization", EMBY_CLIENT_AUTH_HEADER)
+                if (apiKey.isNotBlank()) {
+                    requestBuilder.addHeader("X-Emby-Token", apiKey)
+                }
+                chain.proceed(requestBuilder.build())
             }
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(baseUrl)
+            .baseUrl(normalizeBaseUrl(baseUrl))
             .client(embyClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(EmbyApiService::class.java)
+    }
+
+    private fun normalizeBaseUrl(baseUrl: String): String {
+        val trimmed = baseUrl.trim()
+        return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    }
+
+    companion object {
+        private const val MEDIA_SERVER_TIMEOUT_SECONDS = 10L
+        private const val EMBY_CLIENT_AUTH_HEADER =
+            "MediaBrowser Client=\"CleverFerret\", Device=\"Android\", DeviceId=\"CleverFerret-Android\", Version=\"1.0\""
     }
 
     /**
