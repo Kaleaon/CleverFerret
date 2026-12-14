@@ -62,6 +62,7 @@ import com.universalmedialibrary.ui.media.theme.*
  * Square card with 1:1 aspect ratio
  * Used for music albums, podcasts, radio stations
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaSquareCard(
     item: MediaItem,
@@ -69,7 +70,9 @@ fun MediaSquareCard(
     modifier: Modifier = Modifier,
     size: Dp = MediaSizes.CardMedium,
     showTitle: Boolean = true,
-    showSubtitle: Boolean = true
+    showSubtitle: Boolean = true,
+    showProgress: Boolean = true,
+    onLongClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -88,15 +91,26 @@ fun MediaSquareCard(
         label = "square_scale"
     )
     
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.accessibleClickable(
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(MediaCorners.Card),
+            onClick = onClick
+        )
+    }
+
     Column(
         modifier = modifier
             .width(size)
             .scale(scale)
-            .accessibleClickable(
-                interactionSource = interactionSource,
-                shape = RoundedCornerShape(MediaCorners.Card),
-                onClick = onClick
-            )
+            .then(clickModifier)
     ) {
         Box(
             modifier = Modifier
@@ -149,7 +163,12 @@ fun MediaSquareCard(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(MediaSpacing.XS),
+                        .padding(
+                            start = MediaSpacing.XS,
+                            top = MediaSpacing.XS,
+                            end = MediaSpacing.XS,
+                            bottom = if (showProgress && item.progress > 0f) MediaSpacing.SM else MediaSpacing.XS
+                        ),
                     shape = RoundedCornerShape(MediaCorners.XS),
                     color = Color.Black.copy(alpha = 0.7f)
                 ) {
@@ -160,6 +179,19 @@ fun MediaSquareCard(
                         modifier = Modifier.padding(horizontal = MediaSpacing.XS, vertical = 2.dp)
                     )
                 }
+            }
+
+            // Progress bar (bottom)
+            if (showProgress && item.progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { item.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp),
+                    color = MediaColors.AccentPrimary,
+                    trackColor = MediaColors.ProgressBackground
+                )
             }
         }
         

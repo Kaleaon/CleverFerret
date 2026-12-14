@@ -16,13 +16,19 @@ import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
 import com.universalmedialibrary.data.local.entity.PlexMediaItem
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.migrations.MIGRATION_46_47
+import com.universalmedialibrary.data.local.migrations.MIGRATION_52_53
+import com.universalmedialibrary.data.repository.TagRepository
 import com.universalmedialibrary.services.search.EnhancedSearchService
+import com.universalmedialibrary.services.search.FtsSearchFacade
 import com.universalmedialibrary.services.search.SearchQuery
+import com.universalmedialibrary.services.search.UniversalSearchEngine
+import com.universalmedialibrary.services.search.UniversalSearchQuery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -32,7 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
+@Config(manifest = Config.NONE, sdk = [34], application = android.app.Application::class)
 class MediaFtsDaoTest {
 
     private lateinit var database: AppDatabase
@@ -216,5 +222,238 @@ class MediaFtsDaoTest {
         results = mediaFtsDao.searchFts("Thrawn*")
         assertThat(results).hasSize(1)
         assertThat(results[0].title).contains("Heir to the Empire")
+    }
+
+    @Test
+    fun `fresh database with trigger callback installs all triggers and indexes inserts automatically`(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val freshDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val writableDb = freshDb.openHelper.writableDatabase
+            assertThat(MediaFtsTriggerInstaller.hasAllTriggers(writableDb)).isTrue()
+
+            val libId = freshDb.libraryDao().insertLibrary(
+                Library(name = "Fresh Lib", type = "GENERAL", path = "/fresh")
+            )
+            val itemId = freshDb.mediaItemDao().insertMediaItem(
+                MediaItem(
+                    libraryId = libId,
+                    filePath = "/fresh/hyperion.epub",
+                    fileName = "Hyperion.epub",
+                    fileExtension = "epub",
+                    fileSize = 1024,
+                    mediaType = "BOOK"
+                )
+            )
+            freshDb.metadataDao().insertMetadataCommon(
+                MetadataCommon(
+                    itemId = itemId,
+                    title = "Hyperion Cantos",
+                    summary = "Pilgrims travel to the Time Tombs.",
+                    isVerified = true
+                )
+            )
+
+            val results = freshDb.mediaFtsDao().searchMediaItemsFts("Hyperion*", limit = 20)
+            assertThat(results.map { it.itemId }).containsExactly(itemId)
+            Unit
+        } finally {
+            freshDb.close()
+        }
+    }
+
+    @Test
+    fun `migration 52 to 53 backfills verified items without duplicates and excludes unverified metadata`(): Unit = runBlocking {
+        val libId = database.libraryDao().insertLibrary(
+            Library(name = "Main", type = "GENERAL", path = "/main")
+        )
+        val verifiedItemId = mediaItemDao.insertMediaItem(
+            MediaItem(
+                libraryId = libId,
+                filePath = "/books/verified.epub",
+                fileName = "VerifiedBook.epub",
+                fileExtension = "epub",
+                fileSize = 512,
+                mediaType = "BOOK"
+            )
+        )
+        val unverifiedItemId = mediaItemDao.insertMediaItem(
+            MediaItem(
+                libraryId = libId,
+                filePath = "/books/draft.epub",
+                fileName = "DraftBook.epub",
+                fileExtension = "epub",
+                fileSize = 512,
+                mediaType = "BOOK"
+            )
+        )
+        database.metadataDao().insertMetadataCommon(
+            MetadataCommon(
+                itemId = verifiedItemId,
+                title = "Verified Nebula Chronicle",
+                isVerified = true
+            )
+        )
+        database.metadataDao().insertMetadataCommon(
+            MetadataCommon(
+                itemId = unverifiedItemId,
+                title = "Unverified Nebula Hallucination",
+                isVerified = false
+            )
+        )
+
+        val writableDb = database.openHelper.writableDatabase
+        MIGRATION_52_53.migrate(writableDb)
+        // Running backfill a second time must not duplicate rows
+        MIGRATION_52_53.migrate(writableDb)
+
+        val ftsResults = mediaFtsDao.searchMediaItemsFts("Nebula*", limit = 20)
+        assertThat(ftsResults.map { it.itemId }).containsExactly(verifiedItemId)
+
+        val suggestions = enhancedSearchService.getSuggestions("Nebula")
+        assertThat(suggestions.any { it.contains("Verified Nebula Chronicle") }).isTrue()
+        assertThat(suggestions.any { it.contains("Unverified Nebula Hallucination") }).isFalse()
+
+        val facade = FtsSearchFacade(mediaFtsDao, mediaItemDao, database.metadataDao())
+        val searchEngine = UniversalSearchEngine(
+            mediaItemDao = mediaItemDao,
+            metadataDao = database.metadataDao(),
+            tagRepository = TagRepository(database.unifiedTagDao()),
+            tagHierarchyDao = database.tagHierarchyDao(),
+            searchHistoryDao = database.searchHistoryDao(),
+            ftsSearchFacade = facade
+        )
+        val engineResults = searchEngine.search(UniversalSearchQuery(textQuery = "Nebula"))
+        assertThat(engineResults.results.map { it.itemId }).containsExactly(verifiedItemId)
+        Unit
+    }
+
+    @Test
+    fun `universal search engine hydrates creator genre duration and page count via FTS facade`() = runBlocking {
+        val libId = database.libraryDao().insertLibrary(
+            Library(name = "Main", type = "GENERAL", path = "/main")
+        )
+        val bookId = mediaItemDao.insertMediaItem(
+            MediaItem(
+                libraryId = libId,
+                filePath = "/books/neuromancer.epub",
+                fileName = "Neuromancer.epub",
+                fileExtension = "epub",
+                fileSize = 2048,
+                mediaType = "BOOK"
+            )
+        )
+        database.metadataDao().insertMetadataCommon(
+            MetadataCommon(
+                itemId = bookId,
+                title = "Neuromancer",
+                summary = "Case jacks into the matrix.",
+                isVerified = true
+            )
+        )
+        database.metadataDao().insertMetadataBook(
+            MetadataBook(
+                itemId = bookId,
+                pageCount = 271,
+                series = "Sprawl Trilogy",
+                additionalAuthors = "William Gibson"
+            )
+        )
+        val genreId = database.metadataDao().insertGenre(
+            com.universalmedialibrary.data.local.entity.Genre(name = "Cyberpunk")
+        )
+        database.metadataDao().insertItemGenre(
+            com.universalmedialibrary.data.local.entity.ItemGenre(itemId = bookId, genreId = genreId)
+        )
+        val tagId = database.unifiedTagDao().insertTag(
+            com.universalmedialibrary.data.local.entity.UnifiedTag(
+                name = "matrixtag",
+                type = com.universalmedialibrary.data.local.entity.TagType.USER_DEFINED
+            )
+        )
+        database.unifiedTagDao().addTagToItem(
+            com.universalmedialibrary.data.local.entity.ItemTag(itemId = bookId, tagId = tagId)
+        )
+
+        val trackId = mediaItemDao.insertMediaItem(
+            MediaItem(
+                libraryId = libId,
+                filePath = "/music/blade_runner.flac",
+                fileName = "BladeRunner.flac",
+                fileExtension = "flac",
+                fileSize = 4096,
+                mediaType = "MUSIC_TRACK"
+            )
+        )
+        database.metadataDao().insertMetadataCommon(
+            MetadataCommon(
+                itemId = trackId,
+                title = "Main Titles",
+                isVerified = true
+            )
+        )
+        database.metadataDao().insertMetadataMusicTrack(
+            MetadataMusicTrack(
+                itemId = trackId,
+                artist = "Vangelis",
+                album = "Blade Runner OST",
+                duration = 222_000L
+            )
+        )
+
+        MIGRATION_52_53.migrate(database.openHelper.writableDatabase)
+
+        val facade = FtsSearchFacade(mediaFtsDao, mediaItemDao, database.metadataDao())
+        val searchEngine = UniversalSearchEngine(
+            mediaItemDao = mediaItemDao,
+            metadataDao = database.metadataDao(),
+            tagRepository = TagRepository(database.unifiedTagDao()),
+            tagHierarchyDao = database.tagHierarchyDao(),
+            searchHistoryDao = database.searchHistoryDao(),
+            ftsSearchFacade = facade
+        )
+
+        // Match by title, creator, and tag in UniversalSearchEngine
+        for (query in listOf("Neuromancer", "Gibson", "matrixtag")) {
+            val results = searchEngine.search(UniversalSearchQuery(textQuery = query))
+            assertThat(results.results).hasSize(1)
+            val hit = results.results.first()
+            assertThat(hit.title).isEqualTo("Neuromancer")
+            assertThat(hit.metadata.creator).isEqualTo("William Gibson")
+            assertThat(hit.metadata.genres).contains("Cyberpunk")
+            assertThat(hit.metadata.pageCount).isEqualTo(271)
+            assertThat(hit.relevanceScore).isGreaterThan(0f)
+        }
+
+        // Verify duration hydration on music track
+        val trackResults = searchEngine.search(UniversalSearchQuery(textQuery = "Vangelis"))
+        assertThat(trackResults.results).hasSize(1)
+        assertThat(trackResults.results.first().metadata.creator).isEqualTo("Vangelis")
+        assertThat(trackResults.results.first().metadata.duration).isEqualTo(222_000L)
+
+        // Match by title, creator, and tag in core.UniversalSearchService via FtsSearchFacade
+        val coreService = com.universalmedialibrary.core.UniversalSearchService(
+            formatRegistry = com.universalmedialibrary.core.FormatRegistry(),
+            tagRegistry = mockk(relaxed = true),
+            mediaRepository = null,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            forTesting = true,
+            ftsSearchFacade = facade
+        )
+        for (query in listOf("Neuromancer", "Gibson", "matrixtag")) {
+            val coreHits = coreService.searchMedia(query).first()
+            assertThat(coreHits).hasSize(1)
+            val coreHit = coreHits.first()
+            assertThat(coreHit.metadata?.title).isEqualTo("Neuromancer")
+            assertThat(coreHit.creator).isEqualTo("William Gibson")
+            assertThat(coreHit.genres).contains("Cyberpunk")
+            assertThat(coreHit.pageCount).isEqualTo(271)
+        }
+        val coreTrackHits = coreService.searchMedia("Vangelis").first()
+        assertThat(coreTrackHits).hasSize(1)
+        assertThat(coreTrackHits.first().durationMs).isEqualTo(222_000L)
     }
 }

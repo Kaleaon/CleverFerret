@@ -9,6 +9,7 @@ import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.repository.MediaRepository
 import com.universalmedialibrary.data.toMediaTypeOrUnknown
+import com.universalmedialibrary.services.search.FtsSearchFacade
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,10 +35,27 @@ class UniversalSearchService private constructor(
     private val formatRegistry: FormatRegistry,
     private val tagRegistry: TagRegistry,
     private val mediaRepository: MediaRepository?,
+    private val ftsSearchFacade: FtsSearchFacade?,
     private val ioDispatcher: CoroutineDispatcher
 ) {
 
     @Inject
+    constructor(
+        formatRegistry: FormatRegistry,
+        tagRegistry: TagRegistry,
+        mediaRepository: MediaRepository,
+        ftsSearchFacade: FtsSearchFacade
+    ) : this(
+        formatRegistry = formatRegistry,
+        tagRegistry = tagRegistry,
+        mediaRepository = mediaRepository,
+        ftsSearchFacade = ftsSearchFacade,
+        ioDispatcher = Dispatchers.IO
+    )
+
+    /**
+     * Backwards-compatible constructor for callers that provide [MediaRepository] without [FtsSearchFacade].
+     */
     constructor(
         formatRegistry: FormatRegistry,
         tagRegistry: TagRegistry,
@@ -46,6 +64,7 @@ class UniversalSearchService private constructor(
         formatRegistry = formatRegistry,
         tagRegistry = tagRegistry,
         mediaRepository = mediaRepository,
+        ftsSearchFacade = null,
         ioDispatcher = Dispatchers.IO
     )
 
@@ -59,6 +78,7 @@ class UniversalSearchService private constructor(
         formatRegistry = formatRegistry,
         tagRegistry = tagRegistry,
         mediaRepository = null,
+        ftsSearchFacade = null,
         ioDispatcher = Dispatchers.IO
     )
 
@@ -67,11 +87,13 @@ class UniversalSearchService private constructor(
         tagRegistry: TagRegistry,
         mediaRepository: MediaRepository?,
         ioDispatcher: CoroutineDispatcher,
-        @Suppress("UNUSED_PARAMETER") forTesting: Boolean
+        @Suppress("UNUSED_PARAMETER") forTesting: Boolean,
+        ftsSearchFacade: FtsSearchFacade? = null
     ) : this(
         formatRegistry = formatRegistry,
         tagRegistry = tagRegistry,
         mediaRepository = mediaRepository,
+        ftsSearchFacade = ftsSearchFacade,
         ioDispatcher = ioDispatcher
     )
 
@@ -83,7 +105,11 @@ class UniversalSearchService private constructor(
         data class TagResult(val tag: UnifiedTagInfo) : SearchResult()
         data class MediaResult(
             val item: MediaItem,
-            val metadata: MetadataCommon? = null
+            val metadata: MetadataCommon? = null,
+            val creator: String? = null,
+            val genres: List<String> = emptyList(),
+            val durationMs: Long? = null,
+            val pageCount: Int? = null
         ) : SearchResult()
     }
 
@@ -149,35 +175,57 @@ class UniversalSearchService private constructor(
         category: FormatRegistry.FormatCategory? = null,
         limit: Int = DEFAULT_MEDIA_SEARCH_LIMIT
     ): Flow<List<SearchResult.MediaResult>> {
+        val facade = ftsSearchFacade
         val repository = mediaRepository
         val trimmedQuery = query.trim()
-        if (repository == null || trimmedQuery.isEmpty()) {
+        if ((facade == null && repository == null) || trimmedQuery.isEmpty()) {
             return flowOf(emptyList())
         }
 
         val effectiveLimit = limit.coerceIn(1, MAX_MEDIA_SEARCH_LIMIT)
         return flow {
-            val items = repository.searchMediaItems(trimmedQuery, effectiveLimit)
-            val filteredItems = if (category != null) {
-                items.filter { matchesCategory(it, category) }
-            } else {
-                items
-            }
-
-            val metadataById = if (filteredItems.isNotEmpty()) {
-                repository.getCommonMetadataBatch(filteredItems.map { it.itemId })
-            } else {
-                emptyMap()
-            }
-
-            emit(
-                filteredItems.map { item ->
-                    SearchResult.MediaResult(
-                        item = item,
-                        metadata = metadataById[item.itemId]
-                    )
+            if (facade != null) {
+                val hydrated = facade.search(query = trimmedQuery, limit = effectiveLimit).localMatches
+                val filtered = if (category != null) {
+                    hydrated.filter { matchesCategory(it.mediaItem, category) }
+                } else {
+                    hydrated
                 }
-            )
+                emit(
+                    filtered.map { match ->
+                        SearchResult.MediaResult(
+                            item = match.mediaItem,
+                            metadata = match.metadata,
+                            creator = match.creator,
+                            genres = match.genres,
+                            durationMs = match.durationMs,
+                            pageCount = match.pageCount
+                        )
+                    }
+                )
+            } else {
+                val items = repository!!.searchMediaItems(trimmedQuery, effectiveLimit)
+                val filteredItems = if (category != null) {
+                    items.filter { matchesCategory(it, category) }
+                } else {
+                    items
+                }
+
+                val metadataById = if (filteredItems.isNotEmpty()) {
+                    repository.getCommonMetadataBatch(filteredItems.map { it.itemId })
+                } else {
+                    emptyMap()
+                }
+
+                emit(
+                    filteredItems.map { item ->
+                        SearchResult.MediaResult(
+                            item = item,
+                            metadata = metadataById[item.itemId]
+                        )
+                    }
+                )
+            }
         }.flowOn(ioDispatcher)
     }
 

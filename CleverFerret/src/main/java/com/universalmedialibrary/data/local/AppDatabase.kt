@@ -219,7 +219,7 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         MediaProgress::class
 
     ],
-    version = 52,
+    version = 53,
     exportSchema = false
 )
 @TypeConverters(
@@ -398,8 +398,10 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_48_49,
                         AppDatabaseMigrations.MIGRATION_49_50,
                         AppDatabaseMigrations.MIGRATION_50_51,
-                        AppDatabaseMigrations.MIGRATION_51_52
+                        AppDatabaseMigrations.MIGRATION_51_52,
+                        AppDatabaseMigrations.MIGRATION_52_53
                     )
+                    .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
                 .build()
                 INSTANCE = instance

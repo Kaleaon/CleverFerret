@@ -276,7 +276,14 @@ fun NavGraphBuilder.legacyRoutes(
             onFilterChange = { viewModel.setFilter(it) },
             onSortChange = { viewModel.setSort(it) },
             onViewModeChange = { viewModel.setViewMode(it) },
-            onRefresh = { viewModel.refresh() }
+            onRefresh = { viewModel.refresh() },
+            onItemLongClick = { viewModel.enterSelectionMode(it.id) },
+            onToggleItemSelection = { viewModel.toggleItemSelection(it.id) },
+            onClearSelection = { viewModel.clearSelection() },
+            onBulkFavorite = { viewModel.bulkFavorite() },
+            onBulkMarkCompleted = { viewModel.bulkMarkCompleted() },
+            onBulkAddToCollection = { viewModel.bulkAddToCollection(it) },
+            onBulkRemove = { viewModel.bulkRemove() }
         )
     }
     

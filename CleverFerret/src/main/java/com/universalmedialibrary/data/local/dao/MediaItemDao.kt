@@ -21,6 +21,12 @@ interface MediaItemDao {
     @Query("SELECT * FROM media_items WHERE itemId = :itemId")
     suspend fun getMediaItemById(itemId: Long): MediaItem?
 
+    @Query("SELECT * FROM media_items WHERE itemId IN (:itemIds)")
+    suspend fun getMediaItemsByIds(itemIds: List<Long>): List<MediaItem>
+
+    @Query("DELETE FROM media_items WHERE itemId IN (:itemIds)")
+    suspend fun deleteMediaItemsByIds(itemIds: List<Long>)
+
     @Query("SELECT * FROM media_items WHERE filePath = :filePath")
     suspend fun getMediaItemByFilePath(filePath: String): MediaItem?
 
@@ -69,7 +75,7 @@ interface MediaItemDao {
      */
     @Query("""
         SELECT mi.* FROM media_items mi
-        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId
+        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId AND mc.isVerified = 1
         WHERE (mi.fileName LIKE :query OR mc.title LIKE :query OR mc.summary LIKE :query)
         AND (:mediaTypes IS NULL OR mi.mediaType IN (:mediaTypes))
         AND (:minRating IS NULL OR mc.rating >= :minRating OR mc.userRating >= :minRating)
@@ -257,7 +263,7 @@ interface MediaItemDao {
      */
     @Query("""
         SELECT mi.* FROM media_items mi
-        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId
+        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId AND mc.isVerified = 1
         WHERE mi.mediaType = :mediaType 
         AND (mi.fileName LIKE :query OR mc.title LIKE :query)
         ORDER BY mi.dateAdded DESC
@@ -270,7 +276,7 @@ interface MediaItemDao {
      */
     @Query("""
         SELECT mi.* FROM media_items mi
-        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId
+        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId AND mc.isVerified = 1
         WHERE mi.fileName LIKE :query OR mc.title LIKE :query
         ORDER BY mi.dateAdded DESC
         LIMIT :limit OFFSET :offset
@@ -314,7 +320,7 @@ interface MediaItemDao {
      */
     @Query("""
         SELECT mi.* FROM media_items mi
-        INNER JOIN metadata_common mc ON mi.itemId = mc.itemId
+        INNER JOIN metadata_common mc ON mi.itemId = mc.itemId AND mc.isVerified = 1
         WHERE (:mediaType IS NULL OR mi.mediaType = :mediaType)
         AND mc.rating IS NOT NULL AND mc.rating > 0
         ORDER BY mc.rating DESC
