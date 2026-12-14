@@ -234,32 +234,6 @@ class CollectionDetailViewModel @Inject constructor(
 }
 
 /**
- * Import/Export ViewModel (Simplified)
- */
-@HiltViewModel
-class ImportExportViewModel @Inject constructor() : ViewModel() {
-    
-    private val _uiState = MutableStateFlow(ImportExportScreenState())
-    val uiState: StateFlow<ImportExportScreenState> = _uiState.asStateFlow()
-    
-    fun startImport(type: ImportExportType) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isProcessing = true) }
-            // Perform import
-            _uiState.update { it.copy(isProcessing = false) }
-        }
-    }
-    
-    fun startExport(type: ImportExportType) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isProcessing = true) }
-            // Perform export
-            _uiState.update { it.copy(isProcessing = false) }
-        }
-    }
-}
-
-/**
  * Media Detail ViewModel (Simplified)
  */
 @HiltViewModel
@@ -311,5 +285,4 @@ data class MediaDetailViewState(
     val error: String? = null
 )
 
-// Note: CollectionDetailState, ImportExportScreenState, and ImportExportType
-// are defined in their respective screen files.
+// Note: CollectionDetailState is defined in its respective screen file.

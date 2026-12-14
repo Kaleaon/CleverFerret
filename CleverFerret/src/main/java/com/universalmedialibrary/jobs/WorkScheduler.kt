@@ -18,6 +18,7 @@ import com.universalmedialibrary.workers.ImportPlanWorker
 import com.universalmedialibrary.workers.OfflineBufferingWorker
 import com.universalmedialibrary.workers.PlexSyncWorker
 import com.universalmedialibrary.workers.PodcastAutoDownloadWorker
+import com.universalmedialibrary.workers.ScheduledBackupWorker
 import java.util.concurrent.TimeUnit
 
 object WorkScheduler {
@@ -26,6 +27,7 @@ object WorkScheduler {
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
     const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
+    const val SCHEDULED_BACKUP_WORK_NAME = ScheduledBackupWorker.UNIQUE_WORK_NAME
     const val PLEX_SYNC_WORK_NAME = PlexSyncWorker.UNIQUE_WORK_NAME
     private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
     private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
@@ -52,6 +54,13 @@ object WorkScheduler {
         uniqueName = CALIBRE_SYNC_WORK_NAME,
         trigger = JobTrigger.PERIODIC,
         tags = setOf(CalibreSyncWorker.TAG_CALIBRE_SYNC)
+    )
+
+    val scheduledBackupContract = JobContract(
+        type = JobContractType.SCHEDULED_LOCAL_BACKUP,
+        uniqueName = SCHEDULED_BACKUP_WORK_NAME,
+        trigger = JobTrigger.PERIODIC,
+        tags = setOf(ScheduledBackupWorker.TAG_SCHEDULED_BACKUP)
     )
 
     val plexLibrarySyncContract = JobContract(
@@ -423,6 +432,52 @@ object WorkScheduler {
                 state = JobExecutionState.CANCELLED,
                 jobId = calibreLibrarySyncContract.uniqueName,
                 message = "Periodic Calibre library sync cancelled"
+            )
+        )
+    }
+
+    fun schedulePeriodicBackup(
+        context: Context,
+        intervalHours: Long = ScheduledBackupWorker.DEFAULT_INTERVAL_HOURS,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
+    ) {
+        val effectiveIntervalHours = intervalHours.coerceAtLeast(ScheduledBackupWorker.MIN_INTERVAL_HOURS)
+        val constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .build()
+
+        val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(
+            effectiveIntervalHours,
+            TimeUnit.HOURS
+        )
+            .setConstraints(constraints)
+            .addTag(ScheduledBackupWorker.TAG_SCHEDULED_BACKUP)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            scheduledBackupContract.uniqueName,
+            policy,
+            request
+        )
+
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.SCHEDULED_LOCAL_BACKUP,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "Scheduled local backup every ${effectiveIntervalHours}h"
+            )
+        )
+    }
+
+    fun cancelPeriodicBackup(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(scheduledBackupContract.uniqueName)
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.SCHEDULED_LOCAL_BACKUP,
+                state = JobExecutionState.CANCELLED,
+                jobId = scheduledBackupContract.uniqueName,
+                message = "Scheduled local backup cancelled"
             )
         )
     }
