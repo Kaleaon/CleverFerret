@@ -6,12 +6,25 @@ import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.dao.UnifiedTagWithUsage
+import com.universalmedialibrary.data.local.entity.Genre
+import com.universalmedialibrary.data.local.entity.ItemGenre
+import com.universalmedialibrary.data.local.entity.ItemPersonRole
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.MetadataMovie
+import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
+import com.universalmedialibrary.data.local.entity.People
+import com.universalmedialibrary.data.local.entity.Series
+import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
+import com.universalmedialibrary.data.local.entity.StagedMoviePayload
+import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.data.local.entity.UnifiedTag
+import kotlinx.coroutines.flow.first
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +36,7 @@ import org.junit.Test
 class MetadataStagingRepositoryTest {
 
     private lateinit var stagedDao: FakeStagedMetadataCandidateDao
-    private lateinit var metadataDao: MetadataDao
+    private lateinit var metadataDao: FakeMetadataDao
     private lateinit var mediaItemDao: MediaItemDao
     private lateinit var tagDao: FakeUnifiedTagDao
     private lateinit var repository: MetadataStagingRepository
@@ -323,17 +336,301 @@ class MetadataStagingRepositoryTest {
         assertThat(persisted?.isVerified).isTrue()
     }
 
+    @Test
+    fun `observePendingCandidateCount emits live updates on stage and approve`() = runTest {
+        val item = MediaItem(
+            itemId = 500L,
+            libraryId = 1L,
+            filePath = "/path/live_count.epub",
+            fileName = "live_count.epub",
+            fileExtension = "epub",
+            fileSize = 1024L,
+            mediaType = "BOOK"
+        )
+        mediaItemDao.insertMediaItem(item)
+
+        assertThat(repository.observePendingCandidateCount().first()).isEqualTo(0)
+
+        val id1 = repository.stageMetadataCommon(
+            itemId = 500L,
+            metadata = MetadataCommon(itemId = 500L, title = "Book One"),
+            source = "API",
+            mediaType = "BOOK"
+        )
+        assertThat(repository.observePendingCandidateCount().first()).isEqualTo(1)
+
+        val id2 = repository.stageMetadataCommon(
+            itemId = 500L,
+            metadata = MetadataCommon(itemId = 500L, title = "Book Two"),
+            source = "API",
+            mediaType = "BOOK"
+        )
+        assertThat(repository.observePendingCandidateCount().first()).isEqualTo(2)
+
+        repository.approveCandidate(id1)
+        assertThat(repository.observePendingCandidateCount().first()).isEqualTo(1)
+
+        repository.discardCandidate(id2)
+        assertThat(repository.observePendingCandidateCount().first()).isEqualTo(0)
+    }
+
+    @Test
+    fun `approveCandidate commits book StagedMediaPayload to MetadataBook, People, Series, Genre, and Tags`() = runTest {
+        val item = MediaItem(
+            itemId = 501L,
+            libraryId = 1L,
+            filePath = "/path/dune.epub",
+            fileName = "dune.epub",
+            fileExtension = "epub",
+            fileSize = 2048L,
+            mediaType = "BOOK"
+        )
+        mediaItemDao.insertMediaItem(item)
+
+        val payload = StagedMediaPayload(
+            mediaType = "BOOK",
+            book = StagedBookPayload(
+                subtitle = "Book One of Dune",
+                publisher = "Chilton Books",
+                isbn = "0441172717",
+                isbn13 = "9780441172719",
+                pageCount = 412,
+                series = "Dune Chronicles",
+                seriesIndex = 1.0f,
+                authors = listOf("Frank Herbert"),
+                genres = listOf("Science Fiction", "Space Opera")
+            )
+        )
+
+        val candidateId = repository.stageMetadataCommon(
+            itemId = 501L,
+            metadata = MetadataCommon(itemId = 501L, title = "Dune", year = 1965),
+            source = "OpenLibrary",
+            confidenceScore = 0.92f,
+            tags = "Classic, Desert Planet",
+            mediaType = "BOOK",
+            mediaPayload = payload
+        )
+
+        assertThat(repository.approveCandidate(candidateId)).isTrue()
+
+        val book = metadataDao.getMetadataBookByItemId(501L)
+        assertThat(book).isNotNull()
+        assertThat(book?.subtitle).isEqualTo("Book One of Dune")
+        assertThat(book?.publisher).isEqualTo("Chilton Books")
+        assertThat(book?.isbn).isEqualTo("0441172717")
+        assertThat(book?.pageCount).isEqualTo(412)
+        assertThat(book?.series).isEqualTo("Dune Chronicles")
+        assertThat(book?.seriesIndex).isEqualTo(1.0f)
+
+        assertThat(metadataDao.getAuthorsByItemId(501L)).containsExactly("Frank Herbert")
+        assertThat(metadataDao.getGenresByItemId(501L)).containsExactly("Science Fiction", "Space Opera")
+        assertThat(tagDao.tags.values.map { it.name }).containsExactly("Classic", "Desert Planet")
+    }
+
+    @Test
+    fun `approveCandidate commits movie StagedMediaPayload to MetadataMovie, People, and Genre`() = runTest {
+        val item = MediaItem(
+            itemId = 502L,
+            libraryId = 1L,
+            filePath = "/path/matrix.mkv",
+            fileName = "matrix.mkv",
+            fileExtension = "mkv",
+            fileSize = 4096L,
+            mediaType = "MOVIE"
+        )
+        mediaItemDao.insertMediaItem(item)
+
+        val payload = StagedMediaPayload(
+            mediaType = "MOVIE",
+            movie = StagedMoviePayload(
+                director = "Lana Wachowski",
+                cast = listOf("Keanu Reeves", "Carrie-Anne Moss"),
+                runtime = 136,
+                collection = "The Matrix Collection",
+                certification = "R",
+                tmdbId = "603",
+                imdbId = "tt0133093",
+                genres = listOf("Sci-Fi", "Action")
+            )
+        )
+
+        val candidateId = repository.stageMetadataCommon(
+            itemId = 502L,
+            metadata = MetadataCommon(itemId = 502L, title = "The Matrix", year = 1999),
+            source = "TMDB",
+            confidenceScore = 0.95f,
+            mediaType = "MOVIE",
+            mediaPayload = payload
+        )
+
+        assertThat(repository.approveCandidate(candidateId)).isTrue()
+
+        val movie = metadataDao.getMetadataMovieByItemId(502L)
+        assertThat(movie).isNotNull()
+        assertThat(movie?.runtime).isEqualTo(136)
+        assertThat(movie?.collection).isEqualTo("The Matrix Collection")
+        assertThat(movie?.certification).isEqualTo("R")
+        assertThat(movie?.tmdbId).isEqualTo("603")
+        assertThat(movie?.imdbId).isEqualTo("tt0133093")
+        assertThat(metadataDao.getGenresByItemId(502L)).containsExactly("Sci-Fi", "Action")
+        val roles = metadataDao.getPeopleForItem(502L)
+        assertThat(roles.any { it.name == "Lana Wachowski" && it.role == "DIRECTOR" }).isTrue()
+        assertThat(roles.any { it.name == "Keanu Reeves" && it.role == "ACTOR" }).isTrue()
+    }
+
+    @Test
+    fun `approveCandidate commits music StagedMediaPayload to MetadataMusicTrack, People, and Genre`() = runTest {
+        val item = MediaItem(
+            itemId = 503L,
+            libraryId = 1L,
+            filePath = "/path/track.flac",
+            fileName = "track.flac",
+            fileExtension = "flac",
+            fileSize = 8192L,
+            mediaType = "MUSIC"
+        )
+        mediaItemDao.insertMediaItem(item)
+
+        val payload = StagedMediaPayload(
+            mediaType = "MUSIC",
+            music = StagedMusicPayload(
+                artist = "M83",
+                album = "Hurry Up, We're Dreaming",
+                albumArtist = "M83",
+                trackNumber = 2,
+                discNumber = 1,
+                durationMs = 243_000L,
+                musicBrainzTrackId = "mbid-123",
+                genres = listOf("Synthpop")
+            )
+        )
+
+        val candidateId = repository.stageMetadataCommon(
+            itemId = 503L,
+            metadata = MetadataCommon(itemId = 503L, title = "Midnight City", year = 2011),
+            source = "MusicBrainz",
+            confidenceScore = 0.91f,
+            mediaType = "MUSIC",
+            mediaPayload = payload
+        )
+
+        assertThat(repository.approveCandidate(candidateId)).isTrue()
+
+        val track = metadataDao.getMetadataMusicTrackByItemId(503L)
+        assertThat(track).isNotNull()
+        assertThat(track?.artist).isEqualTo("M83")
+        assertThat(track?.album).isEqualTo("Hurry Up, We're Dreaming")
+        assertThat(track?.trackNumber).isEqualTo(2)
+        assertThat(track?.duration).isEqualTo(243_000)
+        assertThat(track?.musicBrainzTrackId).isEqualTo("mbid-123")
+        assertThat(metadataDao.getGenresByItemId(503L)).containsExactly("Synthpop")
+    }
+
+    @Test
+    fun `approveCandidate preserves verified non-null fields when candidate omits optional fields`() = runTest {
+        val item = MediaItem(
+            itemId = 504L,
+            libraryId = 1L,
+            filePath = "/path/verified.epub",
+            fileName = "verified.epub",
+            fileExtension = "epub",
+            fileSize = 1024L,
+            mediaType = "BOOK",
+            hasMetadata = true
+        )
+        mediaItemDao.insertMediaItem(item)
+        metadataDao.insertMetadataCommon(
+            MetadataCommon(
+                itemId = 504L,
+                title = "Verified Title",
+                summary = "User Verified Summary",
+                year = 2020,
+                language = "en",
+                isVerified = true
+            )
+        )
+        metadataDao.insertMetadataBook(
+            MetadataBook(
+                itemId = 504L,
+                publisher = "Verified Publisher",
+                isbn = "9781234567897",
+                pageCount = 350
+            )
+        )
+
+        val partialPayload = StagedMediaPayload(
+            mediaType = "BOOK",
+            book = StagedBookPayload(
+                subtitle = "New Subtitle",
+                publisher = null,
+                isbn = null,
+                pageCount = null
+            )
+        )
+        val candidateId = stagedDao.insertCandidate(
+            StagedMetadataCandidate(
+                itemId = 504L,
+                title = "Updated Title",
+                summary = null,
+                year = null,
+                language = null,
+                mediaType = "BOOK",
+                mediaPayloadJson = partialPayload.toJson()
+            )
+        )
+
+        assertThat(repository.approveCandidate(candidateId)).isTrue()
+
+        val common = metadataDao.getMetadataCommonByItemId(504L)
+        assertThat(common?.title).isEqualTo("Updated Title")
+        assertThat(common?.summary).isEqualTo("User Verified Summary")
+        assertThat(common?.year).isEqualTo(2020)
+        assertThat(common?.language).isEqualTo("en")
+        assertThat(common?.isVerified).isTrue()
+
+        val book = metadataDao.getMetadataBookByItemId(504L)
+        assertThat(book?.subtitle).isEqualTo("New Subtitle")
+        assertThat(book?.publisher).isEqualTo("Verified Publisher")
+        assertThat(book?.isbn).isEqualTo("9781234567897")
+        assertThat(book?.pageCount).isEqualTo(350)
+    }
+
+    @Test
+    fun `StagedMediaPayload ignores unknown JSON keys and handles malformed JSON safely`() {
+        val futureJson = """
+            {"schemaVersion":2,"mediaType":"BOOK","unknownFutureField":true,"book":{"publisher":"Ace","futureBookKey":"ignored"}}
+        """.trimIndent()
+        val parsed = StagedMediaPayload.fromJson(futureJson)
+        assertThat(parsed).isNotNull()
+        assertThat(parsed?.mediaType).isEqualTo("BOOK")
+        assertThat(parsed?.book?.publisher).isEqualTo("Ace")
+
+        assertThat(StagedMediaPayload.fromJson("{not valid json")).isNull()
+        assertThat(StagedMediaPayload.fromJson(null)).isNull()
+        assertThat(StagedMediaPayload.fromJson("   ")).isNull()
+    }
+
     // --- Fake DAOs ---
 
     private class FakeStagedMetadataCandidateDao : StagedMetadataCandidateDao {
         private val list = mutableListOf<StagedMetadataCandidate>()
+        private val pendingFlow = MutableStateFlow<List<StagedMetadataCandidate>>(emptyList())
+        private val pendingCountFlow = MutableStateFlow(0)
         private var nextId = 1L
+
+        private fun refreshFlows() {
+            val pending = list.filter { it.status == "PENDING" }
+            pendingFlow.value = pending
+            pendingCountFlow.value = pending.size
+        }
 
         override suspend fun insertCandidate(candidate: StagedMetadataCandidate): Long {
             val id = if (candidate.candidateId == 0L) nextId++ else candidate.candidateId
             val copy = candidate.copy(candidateId = id)
             list.removeAll { it.candidateId == id }
             list.add(copy)
+            refreshFlows()
             return id
         }
 
@@ -344,15 +641,16 @@ class MetadataStagingRepositoryTest {
         override suspend fun updateCandidate(candidate: StagedMetadataCandidate) {
             list.removeAll { it.candidateId == candidate.candidateId }
             list.add(candidate)
+            refreshFlows()
         }
 
         override suspend fun getCandidateById(candidateId: Long): StagedMetadataCandidate? {
             return list.find { it.candidateId == candidateId }
         }
 
-        override fun observePendingCandidates(): Flow<List<StagedMetadataCandidate>> {
-            return MutableStateFlow(list.filter { it.status == "PENDING" })
-        }
+        override fun observePendingCandidates(): Flow<List<StagedMetadataCandidate>> = pendingFlow
+
+        override fun observePendingCandidateCount(): Flow<Int> = pendingCountFlow
 
         override suspend fun getPendingCandidates(): List<StagedMetadataCandidate> {
             return list.filter { it.status == "PENDING" }
@@ -364,29 +662,45 @@ class MetadataStagingRepositoryTest {
 
         override suspend fun deleteCandidate(candidateId: Long) {
             list.removeAll { it.candidateId == candidateId }
+            refreshFlows()
         }
 
         override suspend fun deleteCandidates(candidateIds: List<Long>) {
             list.removeAll { candidateIds.contains(it.candidateId) }
+            refreshFlows()
         }
 
         override suspend fun deleteCandidatesByItemId(itemId: Long) {
             list.removeAll { it.itemId == itemId }
+            refreshFlows()
         }
 
         override suspend fun deleteExpiredCandidates(nowEpochMs: Long): Int {
             val expired = list.filter { it.expiresAt < nowEpochMs }
             list.removeAll(expired)
+            refreshFlows()
             return expired.size
         }
 
         override suspend fun deleteAllCandidates() {
             list.clear()
+            refreshFlows()
         }
     }
 
     private class FakeMetadataDao : MetadataDao {
         private val map = mutableMapOf<Long, MetadataCommon>()
+        private val bookMap = mutableMapOf<Long, MetadataBook>()
+        private val movieMap = mutableMapOf<Long, MetadataMovie>()
+        private val musicMap = mutableMapOf<Long, MetadataMusicTrack>()
+        private val people = mutableMapOf<Long, People>()
+        private val itemPersonRoles = mutableListOf<ItemPersonRole>()
+        private val seriesMap = mutableMapOf<Long, Series>()
+        private val genres = mutableMapOf<Long, Genre>()
+        private val itemGenres = mutableListOf<ItemGenre>()
+        private var nextPersonId = 1L
+        private var nextSeriesId = 1L
+        private var nextGenreId = 1L
 
         override suspend fun insertMetadataCommon(metadataCommon: MetadataCommon) {
             map[metadataCommon.itemId] = metadataCommon
@@ -394,17 +708,24 @@ class MetadataStagingRepositoryTest {
 
         override suspend fun insertMetadataCommonList(items: List<MetadataCommon>) {
             items.forEach { map[it.itemId] = it }
-            items.forEach { insertMetadataCommon(it) }
         }
 
         override suspend fun updateMetadata(metadataCommon: MetadataCommon) {
             map[metadataCommon.itemId] = metadataCommon
         }
 
-        override suspend fun insertMetadataBook(metadataBook: com.universalmedialibrary.data.local.entity.MetadataBook) {}
-        override suspend fun insertMetadataBookList(items: List<com.universalmedialibrary.data.local.entity.MetadataBook>) {}
-        override suspend fun insertMetadataMovie(metadataMovie: com.universalmedialibrary.data.local.entity.MetadataMovie) {}
-        override suspend fun insertMetadataMusicTrack(metadataMusicTrack: com.universalmedialibrary.data.local.entity.MetadataMusicTrack) {}
+        override suspend fun insertMetadataBook(metadataBook: MetadataBook) {
+            bookMap[metadataBook.itemId] = metadataBook
+        }
+        override suspend fun insertMetadataBookList(items: List<MetadataBook>) {
+            items.forEach { bookMap[it.itemId] = it }
+        }
+        override suspend fun insertMetadataMovie(metadataMovie: MetadataMovie) {
+            movieMap[metadataMovie.itemId] = metadataMovie
+        }
+        override suspend fun insertMetadataMusicTrack(metadataMusicTrack: MetadataMusicTrack) {
+            musicMap[metadataMusicTrack.itemId] = metadataMusicTrack
+        }
 
         override suspend fun getMetadataCommonByItemId(itemId: Long): MetadataCommon? = map[itemId]
 
@@ -412,9 +733,9 @@ class MetadataStagingRepositoryTest {
             map[itemId]?.let { map[itemId] = it.copy(isFavorite = isFavorite) }
         }
 
-        override suspend fun getMetadataBookByItemId(itemId: Long): com.universalmedialibrary.data.local.entity.MetadataBook? = null
-        override suspend fun getMetadataMovieByItemId(itemId: Long): com.universalmedialibrary.data.local.entity.MetadataMovie? = null
-        override suspend fun getMetadataMusicTrackByItemId(itemId: Long): com.universalmedialibrary.data.local.entity.MetadataMusicTrack? = null
+        override suspend fun getMetadataBookByItemId(itemId: Long): MetadataBook? = bookMap[itemId]
+        override suspend fun getMetadataMovieByItemId(itemId: Long): MetadataMovie? = movieMap[itemId]
+        override suspend fun getMetadataMusicTrackByItemId(itemId: Long): MetadataMusicTrack? = musicMap[itemId]
 
         override suspend fun upsertWaveform(itemId: Long, waveformData: ByteArray?, sampleCount: Int, frameDurationMs: Int, offsetMs: Int, generatedAt: Long, version: Int) {}
         override suspend fun updateWaveformOffset(itemId: Long, offsetMs: Int) {}
@@ -431,25 +752,77 @@ class MetadataStagingRepositoryTest {
         override suspend fun searchByTitle(query: String): List<MetadataCommon> = map.values.filter { it.title.contains(query, true) }
         override suspend fun updateCommonMetadata(itemId: Long, title: String, summary: String?) {}
 
-        override suspend fun findPersonByName(name: String): Long? = null
-        override suspend fun insertPerson(person: com.universalmedialibrary.data.local.entity.People): Long = 1L
-        override suspend fun insertItemPersonRole(itemPersonRole: com.universalmedialibrary.data.local.entity.ItemPersonRole) {}
-        override suspend fun insertItemPersonRoleList(items: List<com.universalmedialibrary.data.local.entity.ItemPersonRole>) {}
+        override suspend fun findPersonByName(name: String): Long? =
+            people.values.find { it.name.equals(name, ignoreCase = true) }?.personId
 
-        override suspend fun findSeriesByName(name: String): Long? = null
-        override suspend fun insertSeries(series: com.universalmedialibrary.data.local.entity.Series): Long = 1L
-        override suspend fun updateBookWithSeries(itemId: Long, seriesId: Long) {}
+        override suspend fun insertPerson(person: People): Long {
+            val id = if (person.personId == 0L) nextPersonId++ else person.personId
+            people[id] = person.copy(personId = id)
+            return id
+        }
 
-        override suspend fun findGenreByName(name: String): Long? = null
-        override suspend fun insertGenre(genre: com.universalmedialibrary.data.local.entity.Genre): Long = 1L
-        override suspend fun insertItemGenre(itemGenre: com.universalmedialibrary.data.local.entity.ItemGenre) {}
-        override suspend fun insertItemGenreList(items: List<com.universalmedialibrary.data.local.entity.ItemGenre>) {}
+        override suspend fun insertItemPersonRole(itemPersonRole: ItemPersonRole) {
+            itemPersonRoles.removeAll {
+                it.itemId == itemPersonRole.itemId &&
+                    it.personId == itemPersonRole.personId &&
+                    it.role == itemPersonRole.role
+            }
+            itemPersonRoles.add(itemPersonRole)
+        }
 
-        override suspend fun getAuthorsByItemId(itemId: Long): List<String> = emptyList()
-        override suspend fun getSeriesByItemId(itemId: Long): String? = null
-        override suspend fun getGenresByItemId(itemId: Long): List<String> = emptyList()
-        override suspend fun deleteAuthorsByItemId(itemId: Long) {}
-        override suspend fun deleteGenresByItemId(itemId: Long) {}
+        override suspend fun insertItemPersonRoleList(items: List<ItemPersonRole>) {
+            items.forEach { insertItemPersonRole(it) }
+        }
+
+        override suspend fun findSeriesByName(name: String): Long? =
+            seriesMap.values.find { it.name.equals(name, ignoreCase = true) }?.seriesId
+
+        override suspend fun insertSeries(series: Series): Long {
+            val id = if (series.seriesId == 0L) nextSeriesId++ else series.seriesId
+            seriesMap[id] = series.copy(seriesId = id)
+            return id
+        }
+
+        override suspend fun updateBookWithSeries(itemId: Long, seriesId: Long) {
+            seriesMap[seriesId]?.let { series ->
+                bookMap[itemId]?.let { bookMap[itemId] = it.copy(series = series.name) }
+            }
+        }
+
+        override suspend fun findGenreByName(name: String): Long? =
+            genres.values.find { it.name.equals(name, ignoreCase = true) }?.genreId
+
+        override suspend fun insertGenre(genre: Genre): Long {
+            val id = if (genre.genreId == 0L) nextGenreId++ else genre.genreId
+            genres[id] = genre.copy(genreId = id)
+            return id
+        }
+
+        override suspend fun insertItemGenre(itemGenre: ItemGenre) {
+            itemGenres.removeAll { it.itemId == itemGenre.itemId && it.genreId == itemGenre.genreId }
+            itemGenres.add(itemGenre)
+        }
+
+        override suspend fun insertItemGenreList(items: List<ItemGenre>) {
+            items.forEach { insertItemGenre(it) }
+        }
+
+        override suspend fun getAuthorsByItemId(itemId: Long): List<String> =
+            itemPersonRoles.filter { it.itemId == itemId && it.role == "AUTHOR" }
+                .mapNotNull { people[it.personId]?.name }
+
+        override suspend fun getSeriesByItemId(itemId: Long): String? = bookMap[itemId]?.series
+
+        override suspend fun getGenresByItemId(itemId: Long): List<String> =
+            itemGenres.filter { it.itemId == itemId }.mapNotNull { genres[it.genreId]?.name }
+
+        override suspend fun deleteAuthorsByItemId(itemId: Long) {
+            itemPersonRoles.removeAll { it.itemId == itemId && it.role == "AUTHOR" }
+        }
+
+        override suspend fun deleteGenresByItemId(itemId: Long) {
+            itemGenres.removeAll { it.itemId == itemId }
+        }
 
         override suspend fun updateMetadataCommon(itemId: Long, title: String, sortTitle: String?, summary: String?, rating: Float?) {}
         override suspend fun updateMetadataBook(itemId: Long, subtitle: String?, publisher: String?, isbn: String?) {}
@@ -464,12 +837,12 @@ class MetadataStagingRepositoryTest {
 
         override suspend fun getAllMetadata(): List<MetadataCommon> = map.values.toList()
         override suspend fun getMetadataCommonById(itemId: Long): MetadataCommon? = map[itemId]
-        override suspend fun getMetadataBookById(itemId: Long): com.universalmedialibrary.data.local.entity.MetadataBook? = null
-        override suspend fun getItemAuthors(itemId: Long): List<String> = emptyList()
-        override suspend fun getItemGenres(itemId: Long): List<String> = emptyList()
+        override suspend fun getMetadataBookById(itemId: Long): MetadataBook? = bookMap[itemId]
+        override suspend fun getItemAuthors(itemId: Long): List<String> = getAuthorsByItemId(itemId)
+        override suspend fun getItemGenres(itemId: Long): List<String> = getGenresByItemId(itemId)
 
         override suspend fun getMetadataCommonBatch(itemIds: List<Long>): List<MetadataCommon> = itemIds.mapNotNull { map[it] }
-        override suspend fun getMetadataBookBatch(itemIds: List<Long>): List<com.universalmedialibrary.data.local.entity.MetadataBook> = emptyList()
+        override suspend fun getMetadataBookBatch(itemIds: List<Long>): List<MetadataBook> = itemIds.mapNotNull { bookMap[it] }
         override suspend fun getAuthorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
         override suspend fun getSeriesBatch(itemIds: List<Long>): List<MetadataDao.ItemSeries> = emptyList()
         override suspend fun getCreatorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
@@ -482,11 +855,27 @@ class MetadataStagingRepositoryTest {
         ): List<com.universalmedialibrary.data.local.entity.MetadataMusicTrack> = emptyList()
 
         override suspend fun getCommonMetadataByItemId(itemId: Long): MetadataCommon? = map[itemId]
-        override suspend fun getGenresForItem(itemId: Long): List<com.universalmedialibrary.data.local.entity.Genre> = emptyList()
-        override suspend fun getPeopleForItem(itemId: Long): List<MetadataDao.PersonWithRole> = emptyList()
-        override suspend fun getAllAuthors(): List<String> = emptyList()
-        override suspend fun getAllGenreNames(): List<String> = emptyList()
-        override suspend fun getSeriesByName(name: String): com.universalmedialibrary.data.local.entity.Series? = null
+        override suspend fun getGenresForItem(itemId: Long): List<Genre> =
+            itemGenres.filter { it.itemId == itemId }.mapNotNull { genres[it.genreId] }
+
+        override suspend fun getPeopleForItem(itemId: Long): List<MetadataDao.PersonWithRole> =
+            itemPersonRoles.filter { it.itemId == itemId }.mapNotNull { role ->
+                people[role.personId]?.let { person ->
+                    MetadataDao.PersonWithRole(
+                        personId = person.personId,
+                        name = person.name,
+                        sortName = person.sortName,
+                        photoPath = person.photoPath,
+                        biography = person.biography,
+                        role = role.role
+                    )
+                }
+            }
+
+        override suspend fun getAllAuthors(): List<String> = people.values.map { it.name }
+        override suspend fun getAllGenreNames(): List<String> = genres.values.map { it.name }
+        override suspend fun getSeriesByName(name: String): Series? =
+            seriesMap.values.find { it.name.equals(name, ignoreCase = true) }
     }
 
     private class FakeMediaItemDao : MediaItemDao {

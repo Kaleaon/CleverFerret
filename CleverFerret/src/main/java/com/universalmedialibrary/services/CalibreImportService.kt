@@ -273,12 +273,24 @@ class CalibreImportService {
                 calibreCommon = record.metadataCommon,
                 pipelineCommon = pipelineResult?.context?.normalizedCommon
             )
+            val calibrePayload = com.universalmedialibrary.data.local.entity.StagedMediaPayload(
+                mediaType = MEDIA_TYPE_BOOK,
+                book = com.universalmedialibrary.data.local.entity.StagedBookPayload(
+                    authors = record.rawBook.authorNames,
+                    publisher = record.rawBook.publisher,
+                    isbn = record.rawBook.isbn,
+                    series = record.rawBook.seriesName,
+                    seriesIndex = record.rawBook.seriesIndex?.toFloat()
+                )
+            )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = record.mediaItem.itemId,
                 metadata = mergedMetadata,
                 source = CALIBRE_METADATA_SOURCE,
                 confidenceScore = confidence,
-                tags = tagsString
+                tags = tagsString,
+                mediaType = MEDIA_TYPE_BOOK,
+                mediaPayload = calibrePayload
             )
         }
     }

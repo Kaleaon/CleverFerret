@@ -243,6 +243,10 @@ class IngestionStagingGatewaysTest {
             return flow
         }
 
+        override fun observePendingCandidateCount(): Flow<Int> {
+            return MutableStateFlow(list.count { it.status == "PENDING" })
+        }
+
         override suspend fun getPendingCandidates(): List<StagedMetadataCandidate> {
             return list.filter { it.status == "PENDING" }
         }

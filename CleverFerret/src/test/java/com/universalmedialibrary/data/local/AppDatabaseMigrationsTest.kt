@@ -245,4 +245,25 @@ class AppDatabaseMigrationsTest {
             }
         ).isTrue()
     }
+
+    @Test
+    fun `migration 54_55 adds mediaType and mediaPayloadJson columns to staged_metadata_candidates`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_54_55.migrate(database)
+
+        assertThat(executedSql).hasSize(2)
+        assertThat(
+            executedSql.any {
+                it.contains("ALTER TABLE `staged_metadata_candidates` ADD COLUMN `mediaType` TEXT DEFAULT NULL")
+            }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("ALTER TABLE `staged_metadata_candidates` ADD COLUMN `mediaPayloadJson` TEXT DEFAULT NULL")
+            }
+        ).isTrue()
+    }
 }

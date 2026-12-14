@@ -238,9 +238,12 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("free_audiobooks") {
+        val badgeViewModel: com.universalmedialibrary.ui.metadata.review.PendingMetadataBadgeViewModel = hiltViewModel()
+        val pendingCount by badgeViewModel.pendingCount.collectAsStateWithLifecycle()
         MediaDiscoverScreen(
             onNavigate = navController::navigate,
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.popBackStack() },
+            pendingMetadataReviewCount = pendingCount
         )
     }
     

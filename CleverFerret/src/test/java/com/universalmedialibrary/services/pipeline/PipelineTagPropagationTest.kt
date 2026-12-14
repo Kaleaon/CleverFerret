@@ -112,7 +112,7 @@ class PipelineTagPropagationTest {
 
     private fun createStagingApprovalHarness(file: java.io.File): StagingApprovalHarness {
         val mediaItemDao = mockk<MediaItemDao>()
-        val metadataDao = mockk<MetadataDao>()
+        val metadataDao = mockk<MetadataDao>(relaxed = true)
         val stagedDao = mockk<StagedMetadataCandidateDao>()
         val unifiedTagDao = mockk<UnifiedTagDao>()
         val savedItem = MediaItem(
@@ -194,7 +194,9 @@ class PipelineTagPropagationTest {
                     any(),
                     any(),
                     any(),
-                    capture(stagedTagsSlot)
+                    capture(stagedTagsSlot),
+                    any(),
+                    any()
                 )
             } returns CANDIDATE_ID_AUDIO
 
@@ -233,7 +235,7 @@ class PipelineTagPropagationTest {
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns null
             coEvery { mediaItemDao.insertMediaItem(any()) } returns ITEM_ID_AUDIO
             coEvery {
-                stagingRepository.stageMetadataCommon(eq(ITEM_ID_AUDIO), any(), any(), any(), isNull())
+                stagingRepository.stageMetadataCommon(eq(ITEM_ID_AUDIO), any(), any(), any(), isNull(), any(), any())
             } returns CANDIDATE_ID_AUDIO
 
             val engine = CatalogingPipelineEngineImpl(
@@ -251,7 +253,7 @@ class PipelineTagPropagationTest {
             assertTrue(result.context.tags.isEmpty())
             assertTrue(result.context.genres.isEmpty())
             coVerify {
-                stagingRepository.stageMetadataCommon(eq(ITEM_ID_AUDIO), any(), any(), any(), isNull())
+                stagingRepository.stageMetadataCommon(eq(ITEM_ID_AUDIO), any(), any(), any(), isNull(), any(), any())
             }
             assertNull(result.context.errors.firstOrNull())
         }

@@ -160,7 +160,7 @@ class ProcessorsTest {
         val dummyMediaItem = MediaItem(itemId = 300L, libraryId = 1L, filePath = file.absolutePath, fileName = file.name, fileExtension = "epub", fileSize = 100L, mediaType = "BOOK")
 
         coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns dummyMediaItem
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 888L
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 888L
 
         val context = CatalogingPipelineContext(
             file = file,
@@ -176,7 +176,7 @@ class ProcessorsTest {
         assertEquals(888L, result.stagedCandidateId)
 
         coVerify(exactly = 1) {
-            metadataStagingRepository.stageMetadataCommon(eq(300L), match { !it.isVerified }, any(), eq(0.65f), any())
+            metadataStagingRepository.stageMetadataCommon(eq(300L), match { !it.isVerified }, any(), eq(0.65f), any(), any(), any())
         }
     }
 
@@ -205,7 +205,7 @@ class ProcessorsTest {
             )
 
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns dummyMediaItem
-            coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 889L
+            coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 889L
 
             val context = CatalogingPipelineContext(
                 file = file,
@@ -227,7 +227,9 @@ class ProcessorsTest {
                     match { !it.isVerified },
                     any(),
                     eq(0.95f),
-                    isNull()
+                    isNull(),
+                    any(),
+                    any()
                 )
             }
         }
@@ -370,7 +372,7 @@ class ProcessorsTest {
             )
 
             coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns mediaItem
-            coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 901L
+            coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 901L
 
             val context = CatalogingPipelineContext(
                 file = file,
@@ -391,7 +393,9 @@ class ProcessorsTest {
                     any(),
                     any(),
                     eq(0.85f),
-                    eq("Sci-Fi, Space Opera, Classic")
+                    eq("Sci-Fi, Space Opera, Classic"),
+                    any(),
+                    any()
                 )
             }
         }
@@ -499,7 +503,7 @@ class ProcessorsTest {
         )
 
         coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns item
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 901L
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 901L
         coEvery { unifiedTagDao.getTagsForItemSync(400L) } returns listOf(existingUserTag)
         coEvery { unifiedTagDao.findOrCreateTag("Algorithms", TagType.AUTO_GENERATED) } returns 20L
         coEvery { unifiedTagDao.addTagToItem(any()) } returns Unit
@@ -523,7 +527,9 @@ class ProcessorsTest {
                 any(),
                 any(),
                 any(),
-                eq("Computer Science, Algorithms")
+                eq("Computer Science, Algorithms"),
+                any(),
+                any()
             )
         }
         // Existing user tag on item must not be overwritten or re-added
@@ -557,7 +563,7 @@ class ProcessorsTest {
         )
 
         coEvery { mediaItemDao.getItemByPath(file.absolutePath) } returns item
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 902L
+        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any()) } returns 902L
         coEvery { unifiedTagDao.getTagsForItemSync(401L) } returns emptyList()
         coEvery { unifiedTagDao.findOrCreateTag(any(), any(), any()) } throws RuntimeException("DB locked")
 
