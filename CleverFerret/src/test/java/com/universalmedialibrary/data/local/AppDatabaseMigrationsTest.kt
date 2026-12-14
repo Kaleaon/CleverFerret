@@ -219,4 +219,30 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("index_scan_cursor_checkpoints_sessionId_cursorType") }).isTrue()
         assertThat(executedSql.any { it.contains("index_scan_mutation_journals_idempotencyKey") }).isTrue()
     }
+
+    @Test
+    fun `migration 53_54 installs all canonical FTS triggers and runs verified backfill`() {
+        val database = mockk<SupportSQLiteDatabase>(relaxed = true)
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_53_54.migrate(database)
+
+        MediaFtsTriggerInstaller.EXPECTED_TRIGGER_NAMES.forEach { triggerName ->
+            assertThat(
+                executedSql.any { it.contains("CREATE TRIGGER IF NOT EXISTS $triggerName") }
+            ).isTrue()
+        }
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE TRIGGER IF NOT EXISTS metadata_common_ai") &&
+                    it.contains("WHEN NEW.isVerified = 1")
+            }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("INSERT INTO media_fts") && it.contains("mc.isVerified = 1")
+            }
+        ).isTrue()
+    }
 }

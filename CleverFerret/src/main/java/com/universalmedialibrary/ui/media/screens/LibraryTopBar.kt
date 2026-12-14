@@ -99,3 +99,72 @@ internal fun LibraryTopBar(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ContextualSelectionTopBar(
+    selectedCount: Int,
+    onClearSelection: () -> Unit,
+    onFavoriteClick: () -> Unit,
+    onMarkCompletedClick: () -> Unit,
+    onAddToCollectionClick: () -> Unit,
+    onRemoveClick: () -> Unit
+) {
+    Surface(
+        color = MediaColors.BackgroundElevated,
+        tonalElevation = MediaElevation.MD
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = "$selectedCount selected",
+                    style = MediaTypography.TitleMedium,
+                    color = MediaColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onClearSelection) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear selection",
+                        tint = MediaColors.TextPrimary
+                    )
+                }
+            },
+            actions = {
+                IconButton(onClick = onFavoriteClick) {
+                    Icon(
+                        imageVector = Icons.Default.FavoriteBorder,
+                        contentDescription = "Favorite selected",
+                        tint = MediaColors.TextPrimary
+                    )
+                }
+                IconButton(onClick = onMarkCompletedClick) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircleOutline,
+                        contentDescription = "Mark selected completed",
+                        tint = MediaColors.TextPrimary
+                    )
+                }
+                IconButton(onClick = onAddToCollectionClick) {
+                    Icon(
+                        imageVector = Icons.Default.PlaylistAdd,
+                        contentDescription = "Add selected to collection",
+                        tint = MediaColors.TextPrimary
+                    )
+                }
+                IconButton(onClick = onRemoveClick) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Remove selected",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent
+            )
+        )
+    }
+}
