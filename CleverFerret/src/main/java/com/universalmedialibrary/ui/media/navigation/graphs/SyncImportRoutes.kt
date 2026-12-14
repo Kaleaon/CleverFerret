@@ -13,10 +13,9 @@ import com.universalmedialibrary.ui.folderimport.FolderImportScreen
 import com.universalmedialibrary.ui.media.MediaSyncScreen
 import com.universalmedialibrary.ui.media.MediaSyncViewModel
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
-import com.universalmedialibrary.ui.media.screens.ImportExportScreen
-import com.universalmedialibrary.ui.media.viewmodels.ImportExportViewModel
 import com.universalmedialibrary.ui.metadata.review.MetadataReviewQueueScreen
 import com.universalmedialibrary.ui.metadata.review.MetadataReviewQueueViewModel
+import com.universalmedialibrary.ui.settings.ImportExportScreen
 import java.net.URLEncoder
 import kotlinx.coroutines.launch
 
@@ -37,14 +36,8 @@ fun NavGraphBuilder.syncImportRoutes(
     }
     
     composable(MediaRoutes.IMPORT_EXPORT) {
-        val viewModel: ImportExportViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
         ImportExportScreen(
-            state = state,
-            onImport = { type -> viewModel.startImport(type) },
-            onExport = { type -> viewModel.startExport(type) },
-            onBackClick = { navController.popBackStack() }
+            onNavigateBack = { navController.popBackStack() }
         )
     }
     

@@ -161,6 +161,37 @@ fun LazyListScope.libraryStorageSection(
 
     item {
         MetallicCard(
+            onClick = { navController.navigate("settings/import_export") }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Backup, Restore & Migration Hub",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Portable SAF backups, scheduled local backups, Goodreads CSV, OPML, and Calibre migration.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.Backup,
+                    contentDescription = "Backup and Migration Hub"
+                )
+            }
+        }
+    }
+
+    item {
+        MetallicCard(
             onClick = { navController.navigate("settings/import_history") }
         ) {
             Row(

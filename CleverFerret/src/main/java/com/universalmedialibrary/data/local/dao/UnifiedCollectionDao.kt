@@ -16,6 +16,12 @@ interface UnifiedCollectionDao {
     @Query("SELECT * FROM unified_collections WHERE collectionId = :id")
     fun getCollection(id: Long): Flow<UnifiedCollection?>
 
+    @Query("SELECT * FROM unified_collections WHERE name = :name LIMIT 1")
+    suspend fun getCollectionByName(name: String): UnifiedCollection?
+
+    @Query("SELECT * FROM item_collections ORDER BY collectionId ASC, sortOrder ASC")
+    suspend fun getAllCollectionLinks(): List<ItemCollection>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(collection: UnifiedCollection): Long
 
