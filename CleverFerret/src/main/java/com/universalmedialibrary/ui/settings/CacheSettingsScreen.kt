@@ -31,10 +31,14 @@ import com.universalmedialibrary.data.settings.BottomGearPosition
 import com.universalmedialibrary.data.settings.MiniPlayerBackgroundMode
 import com.universalmedialibrary.services.MediaScannerService
 import com.universalmedialibrary.services.debug.DebugBugReportService
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.utils.PermissionsHandler
 import com.universalmedialibrary.utils.rememberPermissionsHandler
 import com.universalmedialibrary.jobs.WorkScheduler
-import com.universalmedialibrary.ui.components.ConfirmationDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -55,9 +59,10 @@ fun CacheSettingsScreen(
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var cacheSizeText by remember { mutableStateOf("…") }
     var availableSpaceText by remember { mutableStateOf("…") }
-    var showClearCacheConfirmation by remember { mutableStateOf(false) }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
 
     // Slider is local to avoid spamming DataStore writes while dragging.
     var sliderMb by remember { mutableStateOf(state.maxCacheSizeMb.coerceIn(512, 10_240)) }
@@ -79,6 +84,9 @@ fun CacheSettingsScreen(
     }
 
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = { Text("Cache") },
@@ -172,7 +180,7 @@ fun CacheSettingsScreen(
             )
 
             Button(
-                onClick = { showClearCacheConfirmation = true },
+                onClick = { showClearCacheDialog = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.DeleteSweep, contentDescription = "Clear cache")
@@ -182,11 +190,11 @@ fun CacheSettingsScreen(
         }
     }
 
-    if (showClearCacheConfirmation) {
+    if (showClearCacheDialog) {
         val locationLabel = if (state.cacheLocation == CacheLocation.INTERNAL) "Local" else "SD card"
         ConfirmationDialog(
             title = "Clear cache?",
-            message = "This will delete cached thumbnails, artwork, and temporary files.",
+            message = "Delete $cacheSizeText of cached media files? Files will be re-downloaded when needed.",
             confirmLabel = "Clear cache",
             dismissLabel = "Cancel",
             impactDetails = listOf(
@@ -194,16 +202,32 @@ fun CacheSettingsScreen(
                 "Cache location: $locationLabel"
             ),
             onConfirm = {
-                showClearCacheConfirmation = false
+                val clearedSize = cacheSizeText
+                showClearCacheDialog = false
                 scope.launch {
-                    val newSize = withContext(Dispatchers.IO) {
+                    val (newSize, availableMb) = withContext(Dispatchers.IO) {
                         clearCache(context, state.cacheLocation)
-                        calculateCacheSize(context, state.cacheLocation).toHumanReadable()
+                        val dir = getCacheDirectoryForLocation(context, state.cacheLocation)
+                        val updatedSize = calculateCacheSize(context, state.cacheLocation).toHumanReadable()
+                        val updatedAvailable = runCatching {
+                            android.os.StatFs(dir.path).availableBytes / (1024L * 1024L)
+                        }.getOrDefault(0L)
+                        updatedSize to updatedAvailable
                     }
                     cacheSizeText = newSize
+                    availableSpaceText = "${availableMb} MB"
+                    snackbarHostState.showUserFeedback(
+                        UserFeedbackMessage(
+                            title = "Cache cleared",
+                            body = "Cleared $clearedSize (now $newSize)",
+                            severity = UserFeedbackSeverity.SUCCESS,
+                            withDismissAction = false,
+                            duration = SnackbarDuration.Short
+                        )
+                    )
                 }
             },
-            onDismiss = { showClearCacheConfirmation = false }
+            onDismiss = { showClearCacheDialog = false }
         )
     }
 }

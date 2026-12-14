@@ -17,6 +17,10 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.duplicates.DuplicateGroup
 import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.utils.formatFileSize
 
@@ -40,11 +44,32 @@ fun DuplicateDetectionScreen(
     val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val threshold by viewModel.duplicateThreshold.collectAsStateWithLifecycle()
-    
+    val pendingDeletion by viewModel.pendingDuplicateDeletion.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var showThresholdDialog by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<PendingDuplicateAction?>(null) }
-    
+
+    LaunchedEffect(pendingDeletion?.token) {
+        val current = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Deleted duplicate",
+                body = current.item.title,
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoPendingDuplicateDeletion(current.token)
+        } else {
+            viewModel.commitPendingDuplicateDeletion(current.token)
+        }
+    }
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = { 
@@ -60,7 +85,12 @@ fun DuplicateDetectionScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingDuplicateDeletion()
+                            onNavigateBack()
+                        }
+                    ) {
                         Icon(PhosphorIcons.ArrowLeft, "Back")
                     }
                 },
@@ -111,7 +141,7 @@ fun DuplicateDetectionScreen(
             }
         }
     }
-    
+
     if (showThresholdDialog) {
         ThresholdDialog(
             currentThreshold = threshold,
@@ -138,7 +168,7 @@ fun DuplicateDetectionScreen(
                     "Match basis: ${matchReasons.joinToString(" • ")}"
                 ),
                 onConfirm = {
-                    viewModel.deleteMediaItem(action.item.itemId.toString())
+                    viewModel.stageDeleteMediaItem(action.item)
                     pendingAction = null
                 },
                 onDismiss = { pendingAction = null }

@@ -1,9 +1,17 @@
 package com.universalmedialibrary.ui.reader
 
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.*
@@ -13,20 +21,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.navigation.NavController
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.universalmedialibrary.data.local.entity.ReaderSettings
 import com.universalmedialibrary.services.reader.SearchResult
+import com.universalmedialibrary.ui.reader.typography.CustomFontWebViewClient
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPicker
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerCallbacks
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerState
+import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
+import java.util.Locale
 
 private val SEARCH_RESULTS_MAX_HEIGHT = 280.dp
 private val SEARCH_CONTENT_SPACING = 12.dp
@@ -46,7 +55,17 @@ fun EPUBReaderScreen(
 ) {
     val context = LocalContext.current
     val readerState by viewModel.uiState.collectAsStateWithLifecycle()
-    var uiSettings by remember { mutableStateOf(ReaderSettings()) }
+    val uiSettings by viewModel.readerSettings.collectAsStateWithLifecycle()
+    val customFonts by viewModel.customFonts.collectAsStateWithLifecycle()
+    val canUseBookSpecificSettings by viewModel.canUseBookSpecificSettings.collectAsStateWithLifecycle()
+    val useBookSpecificSettings by viewModel.useBookSpecificSettings.collectAsStateWithLifecycle()
+    val latestCustomFonts by rememberUpdatedState(customFonts)
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importCustomFont(it) }
+    }
 
     var showToc by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -203,14 +222,19 @@ fun EPUBReaderScreen(
                 else -> {
                     // WebView for EPUB content
                     AndroidView(
-                        factory = { context ->
-                            WebView(context).apply {
-                                webViewClient = EPUBWebViewClient()
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                webViewClient = CustomFontWebViewClient(
+                                    context = ctx,
+                                    fontsProvider = { latestCustomFonts }
+                                )
                                 settings.apply {
                                     // Security hardening - disable JS and file access
                                     javaScriptEnabled = false
                                     allowFileAccess = false
+                                    @Suppress("DEPRECATION")
                                     allowFileAccessFromFileURLs = false
+                                    @Suppress("DEPRECATION")
                                     allowUniversalAccessFromFileURLs = false
                                     allowContentAccess = false
 
@@ -231,17 +255,21 @@ fun EPUBReaderScreen(
                         },
                         update = { view ->
                             // Load current chapter content with styling
-                            val htmlContent = buildHTMLContent(
-                                readerState.currentContent,
-                                uiSettings
+                            val htmlContent = ReaderHtmlBuilder.buildFromReaderSettings(
+                                content = readerState.currentContent,
+                                settings = uiSettings,
+                                customFonts = customFonts
                             )
-                            view.loadDataWithBaseURL(
-                                null,
-                                htmlContent,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
+                            if (view.tag != htmlContent) {
+                                view.tag = htmlContent
+                                view.loadDataWithBaseURL(
+                                    ReaderHtmlBuilder.BASE_URL,
+                                    htmlContent,
+                                    "text/html",
+                                    "UTF-8",
+                                    null
+                                )
+                            }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -267,8 +295,21 @@ fun EPUBReaderScreen(
     if (showSettings) {
         ReaderSettingsDialog(
             settings = uiSettings,
-            onSettingsChanged = { uiSettings = it },
-            onDismiss = { showSettings = false }
+            fontPickerState = ReaderFontPickerState(
+                selectedFontKey = uiSettings.fontFamily,
+                customFonts = customFonts,
+                canUseBookSpecificScope = canUseBookSpecificSettings,
+                useBookSpecificScope = useBookSpecificSettings
+            ),
+            callbacks = EpubSettingsDialogCallbacks(
+                onFontSizeChanged = { viewModel.updateFontSize(it) },
+                onLineHeightChanged = { viewModel.updateLineHeight(it) },
+                onThemeChanged = { viewModel.updateTheme(it) },
+                onFontSelected = { viewModel.updateFontFamily(it) },
+                onImportFontClick = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                onScopeChange = { viewModel.setBookSpecificScope(it) },
+                onDismiss = { showSettings = false }
+            )
         )
     }
 
@@ -386,64 +427,84 @@ private fun TableOfContentsDialog(
     )
 }
 
+private data class EpubSettingsDialogCallbacks(
+    val onFontSizeChanged: (Int) -> Unit,
+    val onLineHeightChanged: (Float) -> Unit,
+    val onThemeChanged: (String) -> Unit,
+    val onFontSelected: (String) -> Unit,
+    val onImportFontClick: () -> Unit,
+    val onScopeChange: (Boolean) -> Unit,
+    val onDismiss: () -> Unit
+)
+
+@Suppress("FunctionNaming")
 @Composable
 private fun ReaderSettingsDialog(
     settings: ReaderSettings,
-    onSettingsChanged: (ReaderSettings) -> Unit,
-    onDismiss: () -> Unit
+    fontPickerState: ReaderFontPickerState,
+    callbacks: EpubSettingsDialogCallbacks
 ) {
+    val normalizedTheme = settings.theme.trim().lowercase(Locale.ROOT)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = callbacks.onDismiss,
         title = { Text("Reader Settings") },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ReaderFontPicker(
+                    state = fontPickerState,
+                    callbacks = ReaderFontPickerCallbacks(
+                        onFontSelected = callbacks.onFontSelected,
+                        onImportFontClick = callbacks.onImportFontClick,
+                        onScopeChange = callbacks.onScopeChange
+                    )
+                )
+
                 // Font Size
-                Text("Font Size")
+                Text("Font Size (${settings.fontSize}px)")
                 Slider(
                     value = settings.fontSize.toFloat(),
-                    onValueChange = {
-                        onSettingsChanged(settings.copy(fontSize = it.toInt()))
-                    },
+                    onValueChange = { callbacks.onFontSizeChanged(it.toInt()) },
                     valueRange = 12f..32f,
                     steps = 19
                 )
 
                 // Line Height
-                Text("Line Height")
+                Text("Line Height (${String.format(Locale.getDefault(), "%.1f", settings.lineHeight)})")
                 Slider(
                     value = settings.lineHeight,
-                    onValueChange = {
-                        onSettingsChanged(settings.copy(lineHeight = it))
-                    },
+                    onValueChange = { callbacks.onLineHeightChanged(it) },
                     valueRange = 1.0f..2.0f,
                     steps = 9
                 )
 
                 // Theme
                 Text("Theme")
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = settings.theme == "light",
-                        onClick = { onSettingsChanged(settings.copy(theme = "light")) },
+                        selected = normalizedTheme == "light" || normalizedTheme == "auto",
+                        onClick = { callbacks.onThemeChanged("Light") },
                         label = { Text("Light") }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     FilterChip(
-                        selected = settings.theme == "dark",
-                        onClick = { onSettingsChanged(settings.copy(theme = "dark")) },
+                        selected = normalizedTheme == "dark",
+                        onClick = { callbacks.onThemeChanged("Dark") },
                         label = { Text("Dark") }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     FilterChip(
-                        selected = settings.theme == "sepia",
-                        onClick = { onSettingsChanged(settings.copy(theme = "sepia")) },
+                        selected = normalizedTheme == "sepia",
+                        onClick = { callbacks.onThemeChanged("Sepia") },
                         label = { Text("Sepia") }
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = callbacks.onDismiss) {
                 Text("Done")
             }
         }
@@ -601,69 +662,6 @@ private fun SearchResultsList(
     }
 }
 
-private class EPUBWebViewClient : WebViewClient() {
-    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-        // Handle internal navigation
-        return false
-    }
-}
-
-private fun buildHTMLContent(
-    content: String,
-    settings: ReaderSettings
-): String {
-    val backgroundColor = when (settings.theme) {
-        "dark" -> "#1a1a1a"
-        "sepia" -> "#f4ecd8"
-        else -> "#ffffff"
-    }
-
-    val textColor = when (settings.theme) {
-        "dark" -> "#e0e0e0"
-        "sepia" -> "#5c4b37"
-        else -> "#000000"
-    }
-
-    return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                body {
-                    font-family: ${settings.fontFamily};
-                    font-size: ${settings.fontSize}px;
-                    line-height: ${settings.lineHeight};
-                    background-color: $backgroundColor;
-                    color: $textColor;
-                    padding: 20px;
-                    margin: 0;
-                    text-align: justify;
-                }
-                p {
-                    margin: 0 0 1em 0;
-                }
-                h1, h2, h3, h4, h5, h6 {
-                    margin: 1em 0 0.5em 0;
-                    font-weight: bold;
-                }
-                img {
-                    max-width: 100%;
-                    height: auto;
-                }
-                a {
-                    color: #4a90e2;
-                }
-            </style>
-        </head>
-        <body>
-            $content
-        </body>
-        </html>
-    """.trimIndent()
-}
-
 data class EpubReaderUiState(
     val bookTitle: String = "",
     val bookAuthor: String = "",
@@ -677,13 +675,4 @@ data class EpubReaderUiState(
     val searchResults: List<SearchResult> = emptyList(),
     val isSearching: Boolean = false,
     val hasSearched: Boolean = false
-)
-
-data class ReaderSettings(
-    val fontSize: Int = 16,
-    val lineHeight: Float = 1.5f,
-    val fontFamily: String = "serif",
-    val theme: String = "light",
-    val marginHorizontal: Int = 20,
-    val marginVertical: Int = 20
 )

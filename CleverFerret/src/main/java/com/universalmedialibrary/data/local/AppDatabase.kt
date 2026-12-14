@@ -216,10 +216,16 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ProgressSyncJournal::class,
 
         // Centralized Cross-Media Progress
-        MediaProgress::class
+        MediaProgress::class,
+
+        // Persistent Scan Checkpoint Store
+        ScanSession::class,
+        ScanWorkItem::class,
+        ScanCursorCheckpoint::class,
+        ScanMutationJournal::class
 
     ],
-    version = 52,
+    version = 53,
     exportSchema = false
 )
 @TypeConverters(
@@ -347,6 +353,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tagHierarchyDao(): TagHierarchyDao
     abstract fun smartCollectionDao(): SmartCollectionDao
 
+    // Persistent Scan Checkpoint Store DAO
+    abstract fun scanCheckpointDao(): ScanCheckpointDao
+
 
     companion object {
         const val DATABASE_NAME = "universal-media-library.db"
@@ -398,7 +407,8 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_48_49,
                         AppDatabaseMigrations.MIGRATION_49_50,
                         AppDatabaseMigrations.MIGRATION_50_51,
-                        AppDatabaseMigrations.MIGRATION_51_52
+                        AppDatabaseMigrations.MIGRATION_51_52,
+                        AppDatabaseMigrations.MIGRATION_52_53
                     )
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
                 .build()

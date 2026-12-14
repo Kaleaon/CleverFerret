@@ -40,6 +40,12 @@
     
     <!-- Android Auto - MEDIA_CONTENT_CONTROL removed as it's only granted to system apps -->
 
+    <!-- Package visibility for Poweramp ContentProvider catalog sync (Android 11+) -->
+    <queries>
+        <package android:name="com.maxmpz.audioplayer" />
+        <provider android:authorities="com.maxmpz.audioplayer.data" />
+    </queries>
+
     <application
         android:name=".CleverFerretApplication"
         android:allowBackup="true"

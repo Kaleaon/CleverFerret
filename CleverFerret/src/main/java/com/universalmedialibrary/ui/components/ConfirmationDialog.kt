@@ -23,13 +23,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
-private val ImpactCardCornerRadius = 10.dp
-private val ImpactCardPadding = 12.dp
-private val ImpactContentSpacing = 12.dp
-private val ImpactItemSpacing = 4.dp
+private val ImpactCardCornerRadius = AppCornerRadius.Medium
+private val ImpactCardPadding = AppSpacing.ListItemVerticalPadding
+private val ImpactContentSpacing = AppSpacing.ListItemVerticalPadding
+private val ImpactItemSpacing = AppSpacing.ExtraSmall
 
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable

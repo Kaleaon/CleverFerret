@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.ui.theme.*
 
 /**
@@ -30,11 +34,33 @@ fun NetworkStorageSettingsScreen(
     viewModel: NetworkStorageSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingDeletion by viewModel.pendingStorageDeletion.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showAddStorageDialog by remember { mutableStateOf(false) }
     var selectedStorageType by remember { mutableStateOf(StorageType.SMB) }
-    var pendingDeleteStorage by remember { mutableStateOf<NetworkStorageInfo?>(null) }
+    var storagePendingConfirmation by remember { mutableStateOf<NetworkStorageInfo?>(null) }
+
+    LaunchedEffect(pendingDeletion?.token) {
+        val current = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Removed storage",
+                body = "${current.item.name} (${current.item.url})",
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoPendingStorageDeletion(current.token)
+        } else {
+            viewModel.commitPendingStorageDeletion(current.token)
+        }
+    }
 
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             MetallicTopAppBar(
                 title = {
@@ -44,7 +70,12 @@ fun NetworkStorageSettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingStorageDeletion()
+                            onBack()
+                        }
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 }
@@ -83,7 +114,7 @@ fun NetworkStorageSettingsScreen(
                     isConnected = share.isConnected,
                     onTest = { viewModel.testConnection(share) },
                     onBrowse = { viewModel.browseStorage(share) },
-                    onDelete = { pendingDeleteStorage = share }
+                    onDelete = { storagePendingConfirmation = share }
                 )
             }
 
@@ -110,7 +141,7 @@ fun NetworkStorageSettingsScreen(
                     isConnected = storage.isConnected,
                     onTest = { viewModel.testConnection(storage) },
                     onBrowse = { viewModel.browseStorage(storage) },
-                    onDelete = { pendingDeleteStorage = storage }
+                    onDelete = { storagePendingConfirmation = storage }
                 )
             }
 
@@ -122,6 +153,24 @@ fun NetworkStorageSettingsScreen(
         }
     }
 
+    storagePendingConfirmation?.let { storage ->
+        ConfirmationDialog(
+            title = "Delete ${storage.type.displayName} storage?",
+            message = "Remove \"${storage.name}\" (${storage.url}) and its saved credentials?",
+            confirmLabel = "Delete share",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Share: ${storage.name}",
+                "Location: ${storage.url}"
+            ),
+            onConfirm = {
+                viewModel.stageDeleteStorage(storage)
+                storagePendingConfirmation = null
+            },
+            onDismiss = { storagePendingConfirmation = null }
+        )
+    }
+
     if (showAddStorageDialog) {
         AddNetworkStorageDialog(
             storageType = selectedStorageType,
@@ -131,24 +180,6 @@ fun NetworkStorageSettingsScreen(
                 viewModel.addStorage(selectedStorageType, name, server, share, domain, username, password, port)
                 showAddStorageDialog = false
             }
-        )
-    }
-
-    pendingDeleteStorage?.let { storage ->
-        ConfirmationDialog(
-            title = "Delete network share?",
-            message = "Remove \"${storage.name}\" from your configured network storage?",
-            confirmLabel = "Delete share",
-            dismissLabel = "Cancel",
-            impactDetails = listOf(
-                "Share: ${storage.name}",
-                "Location: ${storage.url}"
-            ),
-            onConfirm = {
-                viewModel.deleteStorage(storage)
-                pendingDeleteStorage = null
-            },
-            onDismiss = { pendingDeleteStorage = null }
         )
     }
 }

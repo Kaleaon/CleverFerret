@@ -20,6 +20,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.theme.*
 import com.universalmedialibrary.ui.components.AccessibleOutlinedTextField
 import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 
 /**
  * Media Server Settings Screen
@@ -32,11 +36,33 @@ fun MediaServerSettingsScreen(
     viewModel: MediaServerSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingDeletion by viewModel.pendingServerDeletion.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showAddServerDialog by remember { mutableStateOf(false) }
     var selectedServerType by remember { mutableStateOf(ServerType.JELLYFIN) }
-    var pendingDeleteServer by remember { mutableStateOf<ServerInfo?>(null) }
+    var serverPendingConfirmation by remember { mutableStateOf<ServerInfo?>(null) }
+
+    LaunchedEffect(pendingDeletion?.token) {
+        val current = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Removed server",
+                body = "${current.item.name} (${current.item.url})",
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoPendingServerDeletion(current.token)
+        } else {
+            viewModel.commitPendingServerDeletion(current.token)
+        }
+    }
 
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             MetallicTopAppBar(
                 title = {
@@ -46,7 +72,12 @@ fun MediaServerSettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingServerDeletion()
+                            onBack()
+                        }
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 }
@@ -101,7 +132,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { pendingDeleteServer = server }
+                    onDelete = { serverPendingConfirmation = server }
                 )
             }
 
@@ -126,7 +157,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { pendingDeleteServer = server }
+                    onDelete = { serverPendingConfirmation = server }
                 )
             }
 
@@ -151,7 +182,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { pendingDeleteServer = server }
+                    onDelete = { serverPendingConfirmation = server }
                 )
             }
 
@@ -176,7 +207,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { pendingDeleteServer = server }
+                    onDelete = { serverPendingConfirmation = server }
                 )
             }
 
@@ -188,6 +219,24 @@ fun MediaServerSettingsScreen(
         }
     }
 
+    serverPendingConfirmation?.let { server ->
+        ConfirmationDialog(
+            title = "Delete ${server.type.displayName} server?",
+            message = "Remove \"${server.name}\" (${server.url}) and its saved credentials?",
+            confirmLabel = "Delete server",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Server: ${server.name}",
+                "URL: ${server.url}"
+            ),
+            onConfirm = {
+                viewModel.stageDeleteServer(server)
+                serverPendingConfirmation = null
+            },
+            onDismiss = { serverPendingConfirmation = null }
+        )
+    }
+
     if (showAddServerDialog) {
         AddServerDialog(
             serverType = selectedServerType,
@@ -197,24 +246,6 @@ fun MediaServerSettingsScreen(
                 viewModel.addServer(selectedServerType, name, url, username, password, apiKey)
                 showAddServerDialog = false
             }
-        )
-    }
-
-    pendingDeleteServer?.let { server ->
-        ConfirmationDialog(
-            title = "Delete server?",
-            message = "Remove \"${server.name}\" from your configured media servers?",
-            confirmLabel = "Delete server",
-            dismissLabel = "Cancel",
-            impactDetails = listOf(
-                "Server: ${server.name}",
-                "URL: ${server.url}"
-            ),
-            onConfirm = {
-                viewModel.deleteServer(server)
-                pendingDeleteServer = null
-            },
-            onDismiss = { pendingDeleteServer = null }
         )
     }
 }
