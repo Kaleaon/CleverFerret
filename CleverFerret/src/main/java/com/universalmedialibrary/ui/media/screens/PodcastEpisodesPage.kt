@@ -27,19 +27,28 @@ import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 import kotlinx.coroutines.launch
 
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 internal fun PodcastEpisodesPage(
     episodes: List<PodcastEpisode>,
     onEpisodeClick: (PodcastEpisode) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit,
     onDownloadEpisode: (PodcastEpisode) -> Unit,
-    currentEpisode: PodcastEpisode?
+    currentEpisode: PodcastEpisode?,
+    onPlayNextEpisode: (PodcastEpisode) -> Unit = {},
+    onAddToQueue: (PodcastEpisode) -> Unit = {},
+    onDiscoverClick: (() -> Unit)? = null,
+    onImportOPML: (() -> Unit)? = null
 ) {
     if (episodes.isEmpty()) {
         PodcastEmptyState(
             icon = Icons.Outlined.Headphones,
             title = "No episodes yet",
-            subtitle = "Subscribe to shows to see new episodes"
+            subtitle = "Subscribe to shows to see new episodes",
+            primaryActionLabel = if (onDiscoverClick != null) "Discover Podcasts" else null,
+            onPrimaryAction = onDiscoverClick,
+            secondaryActionLabel = if (onImportOPML != null) "Import OPML" else null,
+            onSecondaryAction = onImportOPML
         )
         return
     }
@@ -54,7 +63,9 @@ internal fun PodcastEpisodesPage(
                 isPlaying = currentEpisode?.id == episode.id,
                 onClick = { onEpisodeClick(episode) },
                 onPlay = { onPlayEpisode(episode) },
-                onDownload = { onDownloadEpisode(episode) }
+                onDownload = { onDownloadEpisode(episode) },
+                onPlayNext = { onPlayNextEpisode(episode) },
+                onAddToQueue = { onAddToQueue(episode) }
             )
         }
     }

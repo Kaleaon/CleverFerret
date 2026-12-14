@@ -188,7 +188,7 @@ fun MediaSquareCard(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(3.dp),
+                        .height(MediaSizes.ProgressHeight),
                     color = MediaColors.AccentPrimary,
                     trackColor = MediaColors.ProgressBackground
                 )

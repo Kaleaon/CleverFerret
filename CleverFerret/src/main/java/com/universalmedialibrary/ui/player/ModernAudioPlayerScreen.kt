@@ -421,8 +421,7 @@ fun ModernAudioPlayerScreen(
                 QueueSheet(
                     entries = uiState.queueEntries,
                     onPlay = viewModel::playQueueItem,
-                    onMoveUp = { index -> viewModel.moveQueueItem(index, index - 1) },
-                    onMoveDown = { index -> viewModel.moveQueueItem(index, index + 1) },
+                    onMove = viewModel::moveQueueItem,
                     onRemove = viewModel::removeQueueItem,
                     onClose = {
                         coroutineScope.launch {

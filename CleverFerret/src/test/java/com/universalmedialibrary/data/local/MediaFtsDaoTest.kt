@@ -16,7 +16,7 @@ import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
 import com.universalmedialibrary.data.local.entity.PlexMediaItem
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.migrations.MIGRATION_46_47
-import com.universalmedialibrary.data.local.migrations.MIGRATION_52_53
+import com.universalmedialibrary.data.local.migrations.MIGRATION_53_54
 import com.universalmedialibrary.data.repository.TagRepository
 import com.universalmedialibrary.services.search.EnhancedSearchService
 import com.universalmedialibrary.services.search.FtsSearchFacade
@@ -306,9 +306,9 @@ class MediaFtsDaoTest {
         )
 
         val writableDb = database.openHelper.writableDatabase
-        MIGRATION_52_53.migrate(writableDb)
+        MIGRATION_53_54.migrate(writableDb)
         // Running backfill a second time must not duplicate rows
-        MIGRATION_52_53.migrate(writableDb)
+        MIGRATION_53_54.migrate(writableDb)
 
         val ftsResults = mediaFtsDao.searchMediaItemsFts("Nebula*", limit = 20)
         assertThat(ftsResults.map { it.itemId }).containsExactly(verifiedItemId)
@@ -404,7 +404,7 @@ class MediaFtsDaoTest {
             )
         )
 
-        MIGRATION_52_53.migrate(database.openHelper.writableDatabase)
+        MIGRATION_53_54.migrate(database.openHelper.writableDatabase)
 
         val facade = FtsSearchFacade(mediaFtsDao, mediaItemDao, database.metadataDao())
         val searchEngine = UniversalSearchEngine(

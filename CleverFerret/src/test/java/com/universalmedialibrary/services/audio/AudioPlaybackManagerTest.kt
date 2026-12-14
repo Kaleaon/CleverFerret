@@ -53,4 +53,14 @@ class AudioPlaybackManagerTest {
         assertThat(AudioPlaybackManager.isTransientNetworkError(networkTimeout, isStream = false)).isFalse()
         assertThat(AudioPlaybackManager.isTransientNetworkError(networkFailed, isStream = false)).isFalse()
     }
+
+    @Test
+    fun calculatePlayNextIndex_handlesEmptyMiddleEndAndOutOfBoundsIndices() {
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 0, currentIndex = 0)).isEqualTo(0)
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 3, currentIndex = 0)).isEqualTo(1)
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 3, currentIndex = 1)).isEqualTo(2)
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 3, currentIndex = 2)).isEqualTo(3)
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 3, currentIndex = -1)).isEqualTo(1)
+        assertThat(AudioPlaybackManager.calculatePlayNextIndex(queueSize = 3, currentIndex = 99)).isEqualTo(3)
+    }
 }

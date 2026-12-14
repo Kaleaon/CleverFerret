@@ -25,16 +25,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.universalmedialibrary.data.local.entity.CustomFontEntity
 import com.universalmedialibrary.ui.media.theme.*
-import androidx.compose.ui.viewinterop.AndroidView
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
+import com.universalmedialibrary.ui.reader.typography.ReaderTypefaceCache
 
+@Suppress("FunctionNaming")
 @Composable
 internal fun ReaderContent(
     content: ReaderContent,
     theme: ReaderTheme,
     typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList(),
     isComic: Boolean,
     currentPage: Int,
     degradedWarning: String?
@@ -50,9 +52,17 @@ internal fun ReaderContent(
             HtmlReaderContent(
                 htmlContent = content.htmlContent,
                 theme = theme,
-                typography = typography
+                typography = typography,
+                customFonts = customFonts
             )
         } else {
+            val resolvedFontFamily = remember(typography.fontFamilyKey, customFonts) {
+                ReaderTypefaceCache.resolveComposeFontFamily(
+                    fontKey = typography.fontFamilyKey,
+                    customFonts = customFonts,
+                    defaultKey = ReaderFontConstants.FONT_SERIF
+                )
+            }
             // Text content
             LazyColumn(
                 modifier = Modifier
@@ -83,7 +93,7 @@ internal fun ReaderContent(
                         color = theme.textColor,
                         fontSize = typography.fontSize.sp,
                         lineHeight = (typography.fontSize * typography.lineHeight).sp,
-                        fontFamily = typography.fontFamily,
+                        fontFamily = resolvedFontFamily,
                         letterSpacing = typography.letterSpacing.sp,
                         textAlign = when (typography.textAlign) {
                             TextAlignment.LEFT -> TextAlign.Start

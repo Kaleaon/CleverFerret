@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
  * Used by:
  * - [RoomDatabase.Callback.onCreate] on fresh database installs
  * - [RoomDatabase.Callback.onOpen] to verify trigger presence and backfill asynchronously if missing
- * - [com.universalmedialibrary.data.local.migrations.MIGRATION_52_53] during schema upgrades
+ * - [com.universalmedialibrary.data.local.migrations.MIGRATION_53_54] during schema upgrades
  */
 object MediaFtsTriggerInstaller {
 

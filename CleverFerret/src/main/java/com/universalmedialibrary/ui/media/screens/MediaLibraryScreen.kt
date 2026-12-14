@@ -59,6 +59,7 @@ data class LibraryCollectionOption(
  * - Bulk selection and actions
  */
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
@@ -80,6 +81,10 @@ fun MediaLibraryScreen(
     onBulkMarkCompleted: () -> Unit = {},
     onBulkAddToCollection: (Long) -> Unit = {},
     onBulkRemove: () -> Unit = {},
+    onImportFolder: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
@@ -154,7 +159,12 @@ fun MediaLibraryScreen(
                 state.items.isEmpty() -> {
                     LibraryEmptyState(
                         mediaType = state.mediaType,
-                        hasFilter = state.currentFilter != LibraryFilter.ALL
+                        hasFilter = state.currentFilter != LibraryFilter.ALL,
+                        onClearFilters = { onFilterChange(LibraryFilter.ALL) },
+                        onImportFolder = onImportFolder,
+                        onConnectServer = onConnectServer,
+                        onRestoreBackup = onRestoreBackup,
+                        onScanStorage = onScanStorage
                     )
                 }
                 else -> {
@@ -404,7 +414,7 @@ private fun SelectableGridCardWrapper(
             .then(
                 if (isSelected) {
                     Modifier.border(
-                        width = 2.dp,
+                        width = MediaSpacing.XXS,
                         color = MediaColors.AccentPrimary,
                         shape = RoundedCornerShape(MediaCorners.Card)
                     )
@@ -419,7 +429,7 @@ private fun SelectableGridCardWrapper(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(MediaSpacing.XS)
-                    .size(24.dp)
+                    .size(MediaSizes.IconMD)
                     .clip(CircleShape)
                     .background(
                         if (isSelected) MediaColors.AccentPrimary
@@ -431,7 +441,7 @@ private fun SelectableGridCardWrapper(
                     imageVector = if (isSelected) Icons.Default.Check else Icons.Outlined.RadioButtonUnchecked,
                     contentDescription = if (isSelected) "Selected" else "Not selected",
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(MediaSizes.IconXS)
                 )
             }
         }
@@ -549,7 +559,7 @@ private fun CollectionPickerDialog(
                                     imageVector = Icons.Default.CollectionsBookmark,
                                     contentDescription = null,
                                     tint = MediaColors.AccentPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(MediaSizes.IconSM)
                                 )
                                 Spacer(modifier = Modifier.width(MediaSpacing.SM))
                                 Text(
