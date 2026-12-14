@@ -191,11 +191,16 @@ fun CacheSettingsScreen(
     }
 
     if (showClearCacheDialog) {
+        val locationLabel = if (state.cacheLocation == CacheLocation.INTERNAL) "Local" else "SD card"
         ConfirmationDialog(
             title = "Clear cache?",
             message = "Delete $cacheSizeText of cached media files? Files will be re-downloaded when needed.",
             confirmLabel = "Clear cache",
             dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Current cache size: $cacheSizeText",
+                "Cache location: $locationLabel"
+            ),
             onConfirm = {
                 val clearedSize = cacheSizeText
                 showClearCacheDialog = false
