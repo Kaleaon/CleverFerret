@@ -97,13 +97,17 @@ class IngestionPipeline @Inject constructor(
         itemId: Long,
         metadata: com.universalmedialibrary.data.local.entity.MetadataCommon,
         sourceId: String,
-        confidenceScore: Float = 0.80f
+        confidenceScore: Float = 0.80f,
+        mediaType: String? = null,
+        mediaPayload: com.universalmedialibrary.data.local.entity.StagedMediaPayload? = null
     ): Long {
         return metadataStagingRepository.stageMetadataCommon(
             itemId = itemId,
             metadata = metadata,
             source = "IngestionPipeline:$sourceId",
-            confidenceScore = confidenceScore
+            confidenceScore = confidenceScore,
+            mediaType = mediaType,
+            mediaPayload = mediaPayload
         )
     }
 

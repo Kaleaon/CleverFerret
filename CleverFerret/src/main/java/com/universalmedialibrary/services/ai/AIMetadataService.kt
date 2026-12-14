@@ -37,7 +37,8 @@ class AIMetadataService @Inject constructor(
                     itemId = mediaItem.itemId,
                     tags = tags,
                     confidenceScore = 0.85f,
-                    source = "AI:TagSuggestion"
+                    source = "AI:TagSuggestion",
+                    mediaType = mediaItem.mediaType
                 )
             }
             tags

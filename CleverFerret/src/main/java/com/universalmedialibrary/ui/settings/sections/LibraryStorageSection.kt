@@ -46,6 +46,56 @@ fun LazyListScope.libraryStorageSection(
         )
     }
     
+    // Metadata Review Queue - Verify staged metadata candidates
+    item {
+        MetallicCard(
+            onClick = {
+                navController.navigate(
+                    com.universalmedialibrary.ui.media.navigation.MediaRoutes.METADATA_REVIEW_QUEUE
+                )
+            }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Metadata Review Queue",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (uiState.pendingMetadataReviewCount > 0) {
+                            "${uiState.pendingMetadataReviewCount} staged metadata candidate(s) awaiting review"
+                        } else {
+                            "Review and approve staged metadata before committing to your library"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (uiState.pendingMetadataReviewCount > 0) {
+                        Badge {
+                            Text(text = uiState.pendingMetadataReviewCount.toString())
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.FactCheck,
+                        contentDescription = "Metadata Review Queue"
+                    )
+                }
+            }
+        }
+    }
+
     // Quick Import - Add Media to Library
     item {
         MetallicCard(

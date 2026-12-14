@@ -23,6 +23,9 @@ import com.universalmedialibrary.ui.media.navigation.graphs.*
 fun MediaAppNavHost(
     navController: NavHostController,
     onShowSnackbar: (String) -> Unit,
+    onShowSnackbarWithAction: (String, String, () -> Unit) -> Unit = { message, _, _ ->
+        onShowSnackbar(message)
+    },
     startDestination: String = MediaRoutes.HOME,
     modifier: Modifier = Modifier
 ) {
@@ -37,7 +40,7 @@ fun MediaAppNavHost(
         playerRoutes(navController, onShowSnackbar)
         detailRoutes(navController, onShowSnackbar)
         collectionsOrgRoutes(navController, onShowSnackbar)
-        syncImportRoutes(navController, onShowSnackbar)
+        syncImportRoutes(navController, onShowSnackbar, onShowSnackbarWithAction)
         onboardingLandseekRoutes(navController, onShowSnackbar)
         debugMenuRoutes(navController, onShowSnackbar)
         legacyRoutes(navController, onShowSnackbar)

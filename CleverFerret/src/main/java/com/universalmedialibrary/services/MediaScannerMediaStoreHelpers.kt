@@ -238,6 +238,14 @@ internal suspend fun MediaScannerService.processMediaStoreItem(
             )
         }
 
+        val extendedProps = buildMap {
+            if (!mimeType.isNullOrBlank()) put("mimeType", mimeType)
+            if (extension.isNotBlank()) put("fileExtension", extension)
+        }
+        val stagedPayload = com.universalmedialibrary.data.local.entity.StagedMediaPayload(
+            mediaType = mediaType,
+            extendedProperties = extendedProps
+        )
         metadataStagingRepository.stageMetadataCommon(
             itemId = newId,
             metadata = MetadataCommon(
@@ -261,7 +269,9 @@ internal suspend fun MediaScannerService.processMediaStoreItem(
                 metadataSource = "MediaStore",
                 externalId = null
             ),
-            source = "MediaStore"
+            source = "MediaStore",
+            mediaType = mediaType,
+            mediaPayload = stagedPayload
         )
         notifyTagIndexingListener(inserted)
         inserted

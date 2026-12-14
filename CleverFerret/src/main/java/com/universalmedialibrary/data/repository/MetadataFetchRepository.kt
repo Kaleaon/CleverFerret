@@ -3,6 +3,10 @@ package com.universalmedialibrary.data.repository
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedMediaPayload
+import com.universalmedialibrary.data.local.entity.StagedMoviePayload
+import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.services.metadata.UnifiedMetadataFacade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -97,11 +101,25 @@ class MetadataFetchRepository @Inject constructor(
             }
 
             // Save candidate to staged metadata table for user review
+            val bookPayload = StagedMediaPayload(
+                mediaType = MEDIA_TYPE_BOOK,
+                book = StagedBookPayload(
+                    authors = bookMetadata.authors,
+                    publisher = bookMetadata.publisher,
+                    isbn = bookMetadata.isbn10,
+                    isbn13 = bookMetadata.isbn13,
+                    pageCount = bookMetadata.pageCount,
+                    genres = bookMetadata.categories
+                )
+            )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "BOOK_API" },
-                confidenceScore = 0.85f
+                confidenceScore = DEFAULT_API_CONFIDENCE,
+                tags = bookMetadata.categories.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                mediaType = MEDIA_TYPE_BOOK,
+                mediaPayload = bookPayload
             )
 
             MetadataFetchResult.Success(
@@ -174,11 +192,26 @@ class MetadataFetchRepository @Inject constructor(
                 )
             }
 
+            val movieGenres = parseCommaSeparatedList(movieMetadata.genre)
+            val moviePayload = StagedMediaPayload(
+                mediaType = MEDIA_TYPE_MOVIE,
+                movie = StagedMoviePayload(
+                    director = movieMetadata.director,
+                    cast = parseCommaSeparatedList(movieMetadata.actors),
+                    runtime = parseRuntimeMinutes(movieMetadata.runtime),
+                    imdbId = movieMetadata.imdbId,
+                    tmdbId = movieMetadata.tmdbId,
+                    genres = movieGenres
+                )
+            )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "MOVIE_API" },
-                confidenceScore = 0.85f
+                confidenceScore = DEFAULT_API_CONFIDENCE,
+                tags = movieGenres.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                mediaType = MEDIA_TYPE_MOVIE,
+                mediaPayload = moviePayload
             )
 
             MetadataFetchResult.Success(
@@ -249,11 +282,21 @@ class MetadataFetchRepository @Inject constructor(
                 )
             }
 
+            val musicPayload = StagedMediaPayload(
+                mediaType = MEDIA_TYPE_MUSIC,
+                music = StagedMusicPayload(
+                    artist = musicMetadata.artist,
+                    album = musicMetadata.album,
+                    musicBrainzTrackId = musicMetadata.mbid
+                )
+            )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "MUSIC_API" },
-                confidenceScore = 0.85f
+                confidenceScore = DEFAULT_API_CONFIDENCE,
+                mediaType = MEDIA_TYPE_MUSIC,
+                mediaPayload = musicPayload
             )
 
             MetadataFetchResult.Success(
@@ -367,6 +410,27 @@ class MetadataFetchRepository @Inject constructor(
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun parseCommaSeparatedList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(',', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    private fun parseRuntimeMinutes(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        return RUNTIME_DIGITS_REGEX.find(raw)?.value?.toIntOrNull()
+    }
+
+    companion object {
+        private const val DEFAULT_API_CONFIDENCE = 0.85f
+        private const val MEDIA_TYPE_BOOK = "BOOK"
+        private const val MEDIA_TYPE_MOVIE = "MOVIE"
+        private const val MEDIA_TYPE_MUSIC = "MUSIC"
+        private val RUNTIME_DIGITS_REGEX = Regex("\\d+")
     }
 }
 

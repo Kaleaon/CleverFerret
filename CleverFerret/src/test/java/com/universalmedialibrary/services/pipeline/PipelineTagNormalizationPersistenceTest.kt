@@ -188,7 +188,9 @@ class PipelineTagNormalizationPersistenceTest {
             mediaType = "DOCUMENT"
         )
 
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 901L
+        coEvery {
+            metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any())
+        } returns 901L
 
         val processor = StagingPersistenceProcessor(
             mediaItemDao,
@@ -217,7 +219,9 @@ class PipelineTagNormalizationPersistenceTest {
                 any(),
                 any(),
                 any(),
-                eq("Computer Science, Machine Learning")
+                eq("Computer Science, Machine Learning"),
+                any(),
+                any()
             )
         }
 
@@ -252,7 +256,9 @@ class PipelineTagNormalizationPersistenceTest {
             mediaType = "BOOK"
         )
 
-        coEvery { metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any()) } returns 902L
+        coEvery {
+            metadataStagingRepository.stageMetadataCommon(any(), any(), any(), any(), any(), any(), any())
+        } returns 902L
         coEvery { unifiedTagDao.getTagsForItemSync(501L) } returns emptyList()
         coEvery { unifiedTagDao.findOrCreateTag(any(), any(), any()) } throws RuntimeException("SQLite busy")
 

@@ -34,6 +34,7 @@ import com.universalmedialibrary.ui.media.theme.MediaTypography
 fun MediaDiscoverScreen(
     onNavigate: (String) -> Unit,
     onBackClick: () -> Unit,
+    pendingMetadataReviewCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -149,6 +150,21 @@ fun MediaDiscoverScreen(
 
             item {
                 FeatureCard(
+                    title = "Metadata Review Queue",
+                    subtitle = if (pendingMetadataReviewCount > 0) {
+                        "$pendingMetadataReviewCount pending candidate(s) ready to verify"
+                    } else {
+                        "Verify staged book, movie, and music metadata"
+                    },
+                    icon = Icons.Outlined.FactCheck,
+                    iconTint = MediaColors.AccentPrimary,
+                    badgeCount = pendingMetadataReviewCount,
+                    onClick = { onNavigate(MediaRoutes.METADATA_REVIEW_QUEUE) }
+                )
+            }
+
+            item {
+                FeatureCard(
                     title = "Sync & Backup",
                     subtitle = "Sync progress and libraries across services",
                     icon = Icons.Outlined.Sync,
@@ -190,6 +206,7 @@ private fun FeatureCard(
     subtitle: String,
     icon: ImageVector,
     iconTint: Color,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
     Surface(
@@ -232,6 +249,16 @@ private fun FeatureCard(
                     style = MediaTypography.BodySmall,
                     color = MediaColors.TextSecondary
                 )
+            }
+
+            if (badgeCount > 0) {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Text(text = badgeCount.toString())
+                }
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
             }
 
             Icon(
