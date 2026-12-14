@@ -16,6 +16,7 @@ import com.universalmedialibrary.workers.AutoScanWorker
 import com.universalmedialibrary.workers.CalibreSyncWorker
 import com.universalmedialibrary.workers.ImportPlanWorker
 import com.universalmedialibrary.workers.OfflineBufferingWorker
+import com.universalmedialibrary.workers.PlexSyncWorker
 import com.universalmedialibrary.workers.PodcastAutoDownloadWorker
 import java.util.concurrent.TimeUnit
 
@@ -25,6 +26,7 @@ object WorkScheduler {
     private const val MANGA_UPDATE_WORK_NAME = "manga_update_check"
     private const val PODCAST_AUTO_DOWNLOAD_WORK_NAME = "podcast_auto_download"
     const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
+    const val PLEX_SYNC_WORK_NAME = PlexSyncWorker.UNIQUE_WORK_NAME
     private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
     private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
     private const val MIN_PERIODIC_INTERVAL_MINUTES = 15L
@@ -32,6 +34,8 @@ object WorkScheduler {
 
     const val MIN_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.MIN_SYNC_INTERVAL_MINUTES
     const val DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES = RemoteSyncWorker.DEFAULT_SYNC_INTERVAL_MINUTES
+    const val MIN_PLEX_SYNC_INTERVAL_MINUTES = PlexSyncWorker.MIN_SYNC_INTERVAL_MINUTES
+    const val DEFAULT_PLEX_SYNC_INTERVAL_MINUTES = PlexSyncWorker.DEFAULT_SYNC_INTERVAL_MINUTES
 
     val remoteServerSyncContract = JobContract(
         type = JobContractType.REMOTE_SERVER_SYNC,
@@ -48,6 +52,16 @@ object WorkScheduler {
         uniqueName = CALIBRE_SYNC_WORK_NAME,
         trigger = JobTrigger.PERIODIC,
         tags = setOf(CalibreSyncWorker.TAG_CALIBRE_SYNC)
+    )
+
+    val plexLibrarySyncContract = JobContract(
+        type = JobContractType.PLEX_LIBRARY_SYNC,
+        uniqueName = PLEX_SYNC_WORK_NAME,
+        trigger = JobTrigger.PERIODIC,
+        tags = setOf(
+            PlexSyncWorker.TAG_PLEX_SYNC,
+            PlexSyncWorker.TAG_PERIODIC_PLEX_SYNC
+        )
     )
 
     val podcastAutoDownloadContract = JobContract(
@@ -409,6 +423,79 @@ object WorkScheduler {
                 state = JobExecutionState.CANCELLED,
                 jobId = calibreLibrarySyncContract.uniqueName,
                 message = "Periodic Calibre library sync cancelled"
+            )
+        )
+    }
+
+    fun schedulePeriodicPlexSync(
+        context: Context,
+        intervalMinutes: Long = DEFAULT_PLEX_SYNC_INTERVAL_MINUTES,
+        wifiOnly: Boolean = false,
+        requiresBatteryNotLow: Boolean = true,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
+    ) {
+        val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(MIN_PLEX_SYNC_INTERVAL_MINUTES)
+        val request = PlexSyncWorker.buildPeriodicWorkRequest(
+            intervalMinutes = effectiveIntervalMinutes,
+            wifiOnly = wifiOnly,
+            requiresBatteryNotLow = requiresBatteryNotLow
+        )
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            plexLibrarySyncContract.uniqueName,
+            policy,
+            request
+        )
+
+        val networkLabel = if (wifiOnly) "Wi-Fi only" else "any network"
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.PLEX_LIBRARY_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "Periodic Plex library sync scheduled every $effectiveIntervalMinutes min ($networkLabel)"
+            )
+        )
+    }
+
+    fun cancelPeriodicPlexSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(plexLibrarySyncContract.uniqueName)
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.PLEX_LIBRARY_SYNC,
+                state = JobExecutionState.CANCELLED,
+                jobId = plexLibrarySyncContract.uniqueName,
+                message = "Periodic Plex library sync cancelled"
+            )
+        )
+    }
+
+    fun scheduleOneOffPlexSync(
+        context: Context,
+        serverId: Long? = null,
+        ratingKey: String? = null,
+        wifiOnly: Boolean = false,
+        requiresBatteryNotLow: Boolean = false
+    ) {
+        val request = PlexSyncWorker.buildOneTimeWorkRequest(
+            serverId = serverId,
+            ratingKey = ratingKey,
+            wifiOnly = wifiOnly,
+            requiresBatteryNotLow = requiresBatteryNotLow
+        )
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            PlexSyncWorker.ONE_OFF_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+
+        JobStatusBus.publish(
+            JobStatusEvent(
+                contractType = JobContractType.PLEX_LIBRARY_SYNC,
+                state = JobExecutionState.QUEUED,
+                jobId = request.id.toString(),
+                message = "One-off Plex library sync scheduled"
             )
         )
     }

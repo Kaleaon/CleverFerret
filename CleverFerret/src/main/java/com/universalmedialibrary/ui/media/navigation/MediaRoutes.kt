@@ -38,6 +38,7 @@ object MediaRoutes {
     // Player routes
     const val READER = "reader/{mediaType}/{mediaId}"
     const val AUDIO_PLAYER = "player/audio/{playerType}"
+    const val AUDIO_QUEUE = "player/audio/queue"
     const val VIDEO_PLAYER = "player/video/{videoId}"
     // File/URI based viewers (arguments are URL-encoded; replace the legacy epub_reader, pdf_reader
     // and comic_reader routes)

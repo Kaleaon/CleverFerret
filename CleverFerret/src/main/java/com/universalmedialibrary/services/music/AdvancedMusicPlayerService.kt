@@ -8,6 +8,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.universalmedialibrary.api.MediaCommandAPI
 import com.universalmedialibrary.core.FeatureFlags
 import com.universalmedialibrary.data.local.entity.MediaItem as LocalMediaItem
+import com.universalmedialibrary.data.preferences.AudioQueuePreferencesStore
+import com.universalmedialibrary.data.preferences.PersistedQueueItem
+import com.universalmedialibrary.data.preferences.PersistedQueueSnapshot
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
 import com.universalmedialibrary.services.media.MediaController
 import com.universalmedialibrary.services.media.MediaServiceType
@@ -48,7 +51,16 @@ class AdvancedMusicPlayerService @Inject constructor(
     private val mediaRepository: com.universalmedialibrary.data.repository.MediaRepository,
     private val audioEffectsController: AudioEffectsController,
     private val scrobbleManager: LastFmScrobbleManager,
+    private val queueStore: AudioQueuePreferencesStore,
 ) : MediaCommandAPI {
+
+    companion object {
+        fun calculatePlayNextIndex(queueSize: Int, currentIndex: Int): Int {
+            if (queueSize <= 0) return 0
+            val safeCurrent = currentIndex.coerceIn(0, queueSize - 1)
+            return (safeCurrent + 1).coerceAtMost(queueSize)
+        }
+    }
 
     private val _playbackState = MutableStateFlow(AdvancedPlaybackState())
     val playbackState: StateFlow<AdvancedPlaybackState> = _playbackState.asStateFlow()
@@ -64,6 +76,7 @@ class AdvancedMusicPlayerService @Inject constructor(
 
     private var currentQueueIndex = 0
     private var originalQueue: List<TrackInfo> = emptyList()
+    private var needsPlayerSync = false
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -71,6 +84,9 @@ class AdvancedMusicPlayerService @Inject constructor(
         audioEffectsController.loadPreferences()
         scrobbleManager.initialize()
         audioProfileService.initialize()
+        serviceScope.launch {
+            restorePersistedQueue()
+        }
     }
 
     /**
@@ -93,8 +109,11 @@ class AdvancedMusicPlayerService @Inject constructor(
 
             // Set single track queue
             _queue.value = listOf(trackInfo)
+            originalQueue = listOf(trackInfo)
             _currentTrack.value = trackInfo
             currentQueueIndex = 0
+            needsPlayerSync = false
+            persistQueueSnapshot()
 
             // Load artwork from media file
             val artwork = artworkLoader.loadArtwork(
@@ -157,8 +176,11 @@ class AdvancedMusicPlayerService @Inject constructor(
 
             // Set single track queue
             _queue.value = listOf(trackInfo)
+            originalQueue = listOf(trackInfo)
             _currentTrack.value = trackInfo
             currentQueueIndex = 0
+            needsPlayerSync = false
+            persistQueueSnapshot()
 
             // Use the MediaSession-integrated method
             exoPlayerService.loadMediaWithSession(
@@ -202,6 +224,8 @@ class AdvancedMusicPlayerService @Inject constructor(
             originalQueue = trackInfos
             currentQueueIndex = startIndex.coerceIn(0, trackInfos.size - 1)
             _currentTrack.value = trackInfos.getOrNull(currentQueueIndex)
+            needsPlayerSync = false
+            persistQueueSnapshot()
 
             // Prepare ExoPlayer with queue
             val exoMediaItems = trackInfos.map { MediaItem.fromUri(it.filePath) }
@@ -231,6 +255,13 @@ class AdvancedMusicPlayerService @Inject constructor(
      * Start playback
      */
     override fun play() {
+        val currentQueue = _queue.value
+        if (needsPlayerSync && currentQueue.isNotEmpty()) {
+            val safeIndex = currentQueueIndex.coerceIn(0, currentQueue.lastIndex)
+            val exoMediaItems = currentQueue.map { MediaItem.fromUri(it.filePath) }
+            exoPlayerService.preparePlaylist(exoMediaItems, safeIndex)
+            needsPlayerSync = false
+        }
         exoPlayerService.play()
         updatePlaybackState(isPlaying = true)
     }
@@ -249,8 +280,11 @@ class AdvancedMusicPlayerService @Inject constructor(
     override fun stop() {
         exoPlayerService.stop() // This will also stop MediaController
         _queue.value = emptyList()
+        originalQueue = emptyList()
         _currentTrack.value = null
         currentQueueIndex = 0
+        needsPlayerSync = false
+        persistQueueSnapshot()
         updatePlaybackState(isPlaying = false)
     }
 
@@ -279,6 +313,11 @@ class AdvancedMusicPlayerService @Inject constructor(
                     val currentQueue = _queue.value.toMutableList()
                     currentQueue.add(trackInfo)
                     _queue.value = currentQueue
+                    if (originalQueue.isNotEmpty()) {
+                        originalQueue = originalQueue + trackInfo
+                    }
+                    needsPlayerSync = true
+                    persistQueueSnapshot()
                     Log.d("AdvancedMusicPlayer", "Added item ${mediaItem.id} to queue. Queue size: ${currentQueue.size}")
                 } else {
                     Log.w("AdvancedMusicPlayer", "Media item not found: $mediaIdLong")
@@ -290,13 +329,62 @@ class AdvancedMusicPlayerService @Inject constructor(
     }
 
     /**
+     * Insert a media item to play immediately after the active track
+     */
+    fun playNext(mediaItem: LocalMediaItem) {
+        playNext(createTrackInfo(mediaItem))
+    }
+
+    /**
+     * Insert a track to play immediately after the active track
+     */
+    fun playNext(trackInfo: TrackInfo) {
+        val currentQueue = _queue.value.toMutableList()
+        val insertIndex = calculatePlayNextIndex(currentQueue.size, currentQueueIndex)
+        currentQueue.add(insertIndex, trackInfo.copy(queuePosition = insertIndex))
+        val reindexed = currentQueue.mapIndexed { idx, item -> item.copy(queuePosition = idx) }
+        _queue.value = reindexed
+
+        if (reindexed.size == 1) {
+            currentQueueIndex = 0
+            _currentTrack.value = reindexed.first()
+        }
+        originalQueue = if (originalQueue.isEmpty()) {
+            reindexed
+        } else {
+            val origMutable = originalQueue.toMutableList()
+            val origInsertIndex = calculatePlayNextIndex(origMutable.size, currentQueueIndex)
+            origMutable.add(origInsertIndex, trackInfo)
+            origMutable
+        }
+        needsPlayerSync = true
+        persistQueueSnapshot()
+    }
+
+    /**
      * Remove track from queue
      */
     override fun removeFromQueue(index: Int) {
-        val currentQueue = _queue.value
+        val currentQueue = _queue.value.toMutableList()
         if (index < 0 || index >= currentQueue.size) return
-        
-        _queue.value = currentQueue.filterIndexed { i, _ -> i != index }
+
+        val removed = currentQueue.removeAt(index)
+        val reindexed = currentQueue.mapIndexed { idx, item -> item.copy(queuePosition = idx) }
+        _queue.value = reindexed
+        originalQueue = originalQueue.filterNot { it.id == removed.id }
+
+        if (reindexed.isEmpty()) {
+            stop()
+            return
+        }
+        if (index < currentQueueIndex) {
+            currentQueueIndex--
+        } else if (index == currentQueueIndex) {
+            currentQueueIndex = currentQueueIndex.coerceIn(0, reindexed.lastIndex)
+            _currentTrack.value = reindexed[currentQueueIndex]
+        }
+        needsPlayerSync = true
+        persistQueueSnapshot()
     }
 
     /**
@@ -304,11 +392,25 @@ class AdvancedMusicPlayerService @Inject constructor(
      */
     override fun moveInQueue(from: Int, to: Int) {
         val currentQueue = _queue.value.toMutableList()
-        if (from < 0 || from >= currentQueue.size || to < 0 || to >= currentQueue.size) return
-        
+        val isValidMove = from != to && from in currentQueue.indices && to in currentQueue.indices
+        if (!isValidMove) return
+
         val item = currentQueue.removeAt(from)
         currentQueue.add(to, item)
-        _queue.value = currentQueue
+        val reindexed = currentQueue.mapIndexed { idx, track -> track.copy(queuePosition = idx) }
+        _queue.value = reindexed
+
+        currentQueueIndex = when {
+            from == currentQueueIndex -> to
+            from < currentQueueIndex && to >= currentQueueIndex -> currentQueueIndex - 1
+            from > currentQueueIndex && to <= currentQueueIndex -> currentQueueIndex + 1
+            else -> currentQueueIndex
+        }
+        if (_playlistMode.value != PlaylistMode.SHUFFLE) {
+            originalQueue = reindexed
+        }
+        needsPlayerSync = true
+        persistQueueSnapshot()
     }
 
     /**
@@ -317,8 +419,9 @@ class AdvancedMusicPlayerService @Inject constructor(
     override fun skipToQueuePosition(index: Int) {
         val currentQueue = _queue.value
         if (index < 0 || index >= currentQueue.size) return
-        
+
         currentQueueIndex = index
+        persistQueueSnapshot()
         playCurrentTrack()
     }
 
@@ -458,32 +561,20 @@ class AdvancedMusicPlayerService @Inject constructor(
         if (originalQueue.isNotEmpty()) {
             originalQueue = originalQueue + trackInfo
         }
+        needsPlayerSync = true
+        persistQueueSnapshot()
     }
 
     /**
      * Remove track from queue
      */
     fun removeFromQueue(trackId: String) {
-        val currentQueue = _queue.value.toMutableList()
-        val removedIndex = currentQueue.indexOfFirst { it.id == trackId }
-
+        val removedIndex = _queue.value.indexOfFirst { it.id == trackId }
         if (removedIndex >= 0) {
-            currentQueue.removeAt(removedIndex)
-            _queue.value = currentQueue
-
-            // Adjust current index if needed
-            if (removedIndex < currentQueueIndex) {
-                currentQueueIndex--
-            } else if (removedIndex == currentQueueIndex) {
-                // Current track was removed, play next or stop
-                if (currentQueue.isEmpty()) {
-                    stop()
-                } else {
-                    if (currentQueueIndex >= currentQueue.size) {
-                        currentQueueIndex = 0
-                    }
-                    playCurrentTrack()
-                }
+            val wasCurrent = removedIndex == currentQueueIndex
+            removeFromQueue(removedIndex)
+            if (wasCurrent && _queue.value.isNotEmpty() && _playbackState.value.isPlaying) {
+                playCurrentTrack()
             }
         }
     }
@@ -535,10 +626,63 @@ class AdvancedMusicPlayerService @Inject constructor(
             _currentTrack.value = currentTrack
             applyReplayGain(currentTrack)
             scrobbleManager.startScrobbling(currentTrack)
-            exoPlayerService.seekToMediaItem(currentQueueIndex)
+            if (needsPlayerSync) {
+                val exoMediaItems = queue.map { MediaItem.fromUri(it.filePath) }
+                exoPlayerService.preparePlaylist(exoMediaItems, currentQueueIndex)
+                needsPlayerSync = false
+            } else {
+                exoPlayerService.seekToMediaItem(currentQueueIndex)
+            }
+            persistQueueSnapshot()
             if (!_playbackState.value.isPlaying) {
                 play()
             }
+        }
+    }
+
+    private suspend fun restorePersistedQueue() {
+        val snapshot = queueStore.loadMusicServiceQueue()
+        val filtered = AudioQueuePreferencesStore.filterValidItemsAndRemapIndex(snapshot)
+        if (filtered.items.isEmpty() || _queue.value.isNotEmpty()) return
+
+        val restoredTracks = filtered.items.mapIndexed { index, item ->
+            TrackInfo(
+                id = item.id.ifBlank { item.uri.hashCode().toString() },
+                title = item.title,
+                artist = item.artist,
+                album = item.album,
+                duration = item.durationMs,
+                filePath = item.uri,
+                albumArtUrl = item.artworkUri,
+                queuePosition = index
+            )
+        }
+        val restoredIndex = filtered.activeIndex.coerceIn(0, restoredTracks.lastIndex)
+        _queue.value = restoredTracks
+        originalQueue = restoredTracks
+        currentQueueIndex = restoredIndex
+        _currentTrack.value = restoredTracks[restoredIndex]
+        needsPlayerSync = true
+    }
+
+    private fun persistQueueSnapshot() {
+        val items = _queue.value
+        val snapshot = PersistedQueueSnapshot(
+            items = items.map { track ->
+                PersistedQueueItem(
+                    id = track.id,
+                    uri = track.filePath,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    artworkUri = track.albumArtUrl,
+                    durationMs = track.duration
+                )
+            },
+            activeIndex = if (items.isEmpty()) 0 else currentQueueIndex.coerceIn(0, items.lastIndex)
+        )
+        serviceScope.launch {
+            queueStore.saveMusicServiceQueue(snapshot)
         }
     }
     
@@ -566,7 +710,8 @@ class AdvancedMusicPlayerService @Inject constructor(
 
     override fun shuffleQueue() {
         val currentTrack = _currentTrack.value
-        val shuffledQueue = originalQueue.shuffled()
+        val sourceQueue = if (originalQueue.isNotEmpty()) originalQueue else _queue.value
+        val shuffledQueue = sourceQueue.shuffled()
 
         // Ensure current track is first in shuffled queue
         if (currentTrack != null) {
@@ -578,6 +723,8 @@ class AdvancedMusicPlayerService @Inject constructor(
         } else {
             _queue.value = shuffledQueue
         }
+        needsPlayerSync = true
+        persistQueueSnapshot()
     }
 
     private fun skipToNextShuffled() {

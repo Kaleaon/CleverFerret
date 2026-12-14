@@ -17,6 +17,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cleverferret.core.designsystem.tokens.DesignTokensV1
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.ui.theme.*
 
 /**
@@ -31,8 +36,28 @@ fun NetworkStorageSettingsScreen(
     viewModel: NetworkStorageSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingDeletion by viewModel.pendingStorageDeletion.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showAddStorageDialog by remember { mutableStateOf(false) }
     var selectedStorageType by remember { mutableStateOf(StorageType.SMB) }
+    var storagePendingConfirmation by remember { mutableStateOf<NetworkStorageInfo?>(null) }
+
+    LaunchedEffect(pendingDeletion?.token) {
+        val current = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Removed storage",
+                body = "${current.item.name} (${current.item.url})",
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoPendingStorageDeletion(current.token)
+        } else {
+            viewModel.commitPendingStorageDeletion(current.token)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.browseEvents.collect { event ->
@@ -41,6 +66,9 @@ fun NetworkStorageSettingsScreen(
     }
 
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             MetallicTopAppBar(
                 title = {
@@ -50,7 +78,12 @@ fun NetworkStorageSettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingStorageDeletion()
+                            onBack()
+                        }
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 }
@@ -87,7 +120,7 @@ fun NetworkStorageSettingsScreen(
                     storageTypeLabel = "SMB/CIFS",
                     onTest = { viewModel.testConnection(share) },
                     onBrowse = { viewModel.browseStorage(share) },
-                    onDelete = { viewModel.deleteStorage(share) }
+                    onDelete = { storagePendingConfirmation = share }
                 )
             }
 
@@ -112,7 +145,7 @@ fun NetworkStorageSettingsScreen(
                     storageTypeLabel = "WebDAV",
                     onTest = { viewModel.testConnection(storage) },
                     onBrowse = { viewModel.browseStorage(storage) },
-                    onDelete = { viewModel.deleteStorage(storage) }
+                    onDelete = { storagePendingConfirmation = storage }
                 )
             }
 
@@ -122,6 +155,20 @@ fun NetworkStorageSettingsScreen(
                 }
             }
         }
+    }
+
+    storagePendingConfirmation?.let { storage ->
+        ConfirmationDialog(
+            title = "Delete ${storage.type.displayName} storage?",
+            message = "Remove \"${storage.name}\" (${storage.url}) and its saved credentials?",
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                viewModel.stageDeleteStorage(storage)
+                storagePendingConfirmation = null
+            },
+            onDismiss = { storagePendingConfirmation = null }
+        )
     }
 
     if (showAddStorageDialog) {

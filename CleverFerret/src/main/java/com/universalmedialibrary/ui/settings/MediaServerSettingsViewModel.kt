@@ -10,6 +10,8 @@ import com.universalmedialibrary.data.local.entity.YaaccServer
 import com.universalmedialibrary.data.local.entity.parseServerUrl
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.ui.components.PendingDeletion
+import com.universalmedialibrary.ui.components.PendingDeletionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +53,10 @@ class MediaServerSettingsViewModel @Inject constructor(
 
     private val testingServerKeys = MutableStateFlow<Set<String>>(emptySet())
     private val serverErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    internal val pendingDeletionCoordinator = PendingDeletionCoordinator<Pair<ServerType, Long>, ServerInfo>()
+    val pendingServerDeletion: StateFlow<PendingDeletion<Pair<ServerType, Long>, ServerInfo>?> =
+        pendingDeletionCoordinator.pending
 
     private val _uiState = MutableStateFlow(MediaServerSettingsUiState())
     val uiState: StateFlow<MediaServerSettingsUiState> = _uiState.asStateFlow()
@@ -126,95 +132,58 @@ class MediaServerSettingsViewModel @Inject constructor(
     }
 
     private fun loadServers() {
-        viewModelScope.launch {
-            combine(
-                mediaServerRepository.getAllJellyfinServers(),
-                testingServerKeys,
-                serverErrors
-            ) { servers, testing, errors ->
-                servers.map { server ->
-                    val key = serverKey(ServerType.JELLYFIN, server.id)
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        isTesting = key in testing,
-                        errorMessage = errors[key],
-                        type = ServerType.JELLYFIN
-                    )
-                }
-            }.collect { list ->
-                _uiState.update { it.copy(jellyfinServers = list) }
-            }
-        }
+        observeServerList(
+            source = mediaServerRepository.getAllJellyfinServers(),
+            serverType = ServerType.JELLYFIN,
+            idSelector = { it.id },
+            mapper = { s, testing, err -> ServerInfo(s.id, s.name, s.url, s.isActive, testing, err, ServerType.JELLYFIN) },
+            updater = { state, servers -> state.copy(jellyfinServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllPlexServers(),
+            serverType = ServerType.PLEX,
+            idSelector = { it.serverId },
+            mapper = { s, testing, err -> ServerInfo(s.serverId, s.name, s.url, s.isActive, testing, err, ServerType.PLEX) },
+            updater = { state, servers -> state.copy(plexServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllEmbyServers(),
+            serverType = ServerType.EMBY,
+            idSelector = { it.id },
+            mapper = { s, testing, err -> ServerInfo(s.id, s.name, s.url, s.isActive, testing, err, ServerType.EMBY) },
+            updater = { state, servers -> state.copy(embyServers = servers) }
+        )
+        observeServerList(
+            source = mediaServerRepository.getAllYaaccServers(),
+            serverType = ServerType.YAACC,
+            idSelector = { it.id },
+            mapper = { s, testing, err -> ServerInfo(s.id, s.name, s.url, s.isActive, testing, err, ServerType.YAACC) },
+            updater = { state, servers -> state.copy(yaaccServers = servers) }
+        )
+    }
 
+    private fun <T> observeServerList(
+        source: kotlinx.coroutines.flow.Flow<List<T>>,
+        serverType: ServerType,
+        idSelector: (T) -> Long,
+        mapper: (T, Boolean, String?) -> ServerInfo,
+        updater: (MediaServerSettingsUiState, List<ServerInfo>) -> MediaServerSettingsUiState
+    ) {
         viewModelScope.launch {
             combine(
-                mediaServerRepository.getAllPlexServers(),
+                source,
+                pendingDeletionCoordinator.hiddenKeys,
                 testingServerKeys,
                 serverErrors
-            ) { servers, testing, errors ->
-                servers.map { server ->
-                    val key = serverKey(ServerType.PLEX, server.serverId)
-                    ServerInfo(
-                        id = server.serverId,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        isTesting = key in testing,
-                        errorMessage = errors[key],
-                        type = ServerType.PLEX
-                    )
-                }
-            }.collect { list ->
-                _uiState.update { it.copy(plexServers = list) }
-            }
-        }
-
-        viewModelScope.launch {
-            combine(
-                mediaServerRepository.getAllEmbyServers(),
-                testingServerKeys,
-                serverErrors
-            ) { servers, testing, errors ->
-                servers.map { server ->
-                    val key = serverKey(ServerType.EMBY, server.id)
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        isTesting = key in testing,
-                        errorMessage = errors[key],
-                        type = ServerType.EMBY
-                    )
-                }
-            }.collect { list ->
-                _uiState.update { it.copy(embyServers = list) }
-            }
-        }
-
-        viewModelScope.launch {
-            combine(
-                mediaServerRepository.getAllYaaccServers(),
-                testingServerKeys,
-                serverErrors
-            ) { servers, testing, errors ->
-                servers.map { server ->
-                    val key = serverKey(ServerType.YAACC, server.id)
-                    ServerInfo(
-                        id = server.id,
-                        name = server.name,
-                        url = server.url,
-                        isConnected = server.isActive,
-                        isTesting = key in testing,
-                        errorMessage = errors[key],
-                        type = ServerType.YAACC
-                    )
-                }
-            }.collect { list ->
-                _uiState.update { it.copy(yaaccServers = list) }
+            ) { servers, hiddenKeys, testing, errors ->
+                servers
+                    .filterNot { (serverType to idSelector(it)) in hiddenKeys }
+                    .map { server ->
+                        val key = serverKey(serverType, idSelector(server))
+                        mapper(server, key in testing, errors[key])
+                    }
+            }.collect { visibleServers ->
+                _uiState.update { state -> updater(state, visibleServers) }
             }
         }
     }
@@ -462,15 +431,43 @@ class MediaServerSettingsViewModel @Inject constructor(
         }
     }
 
+    fun stageDeleteServer(server: ServerInfo) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.stage(
+                key = server.type to server.id,
+                item = server,
+                onCommit = { deleteServerNow(server) }
+            )
+        }
+    }
+
+    fun undoPendingServerDeletion(token: Long) {
+        pendingDeletionCoordinator.undo(token)
+    }
+
+    fun commitPendingServerDeletion(token: Long) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.commit(token)
+        }
+    }
+
+    fun flushPendingServerDeletion() {
+        pendingDeletionCoordinator.flushPending()
+    }
+
     fun deleteServer(server: ServerInfo) {
         viewModelScope.launch {
-            clearServerError(server.type, server.id)
-            when (server.type) {
-                ServerType.JELLYFIN -> mediaServerRepository.deleteJellyfinServerById(server.id)
-                ServerType.PLEX -> mediaServerRepository.deletePlexServerById(server.id)
-                ServerType.EMBY -> mediaServerRepository.deleteEmbyServerById(server.id)
-                ServerType.YAACC -> mediaServerRepository.deleteYaaccServerById(server.id)
-            }
+            deleteServerNow(server)
+        }
+    }
+
+    private suspend fun deleteServerNow(server: ServerInfo) {
+        clearServerError(server.type, server.id)
+        when (server.type) {
+            ServerType.JELLYFIN -> mediaServerRepository.deleteJellyfinServerById(server.id)
+            ServerType.PLEX -> mediaServerRepository.deletePlexServerById(server.id)
+            ServerType.EMBY -> mediaServerRepository.deleteEmbyServerById(server.id)
+            ServerType.YAACC -> mediaServerRepository.deleteYaaccServerById(server.id)
         }
     }
 
@@ -482,6 +479,11 @@ class MediaServerSettingsViewModel @Inject constructor(
 
     private fun clearServerError(type: ServerType, id: Long) {
         serverErrors.update { it - serverKey(type, id) }
+    }
+
+    override fun onCleared() {
+        flushPendingServerDeletion()
+        super.onCleared()
     }
 }
 

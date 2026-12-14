@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.repository.NetworkStorageRepository
 import com.universalmedialibrary.services.network.NetworkStorageConfig
 import com.universalmedialibrary.services.network.WebDavConfig
+import com.universalmedialibrary.ui.components.PendingDeletion
+import com.universalmedialibrary.ui.components.PendingDeletionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +57,11 @@ class NetworkStorageSettingsViewModel @Inject constructor(
     private val testingKeys = MutableStateFlow<Set<String>>(emptySet())
     private val errorMessages = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    internal val pendingDeletionCoordinator =
+        PendingDeletionCoordinator<Pair<StorageType, Long>, NetworkStorageInfo>()
+    val pendingStorageDeletion: StateFlow<PendingDeletion<Pair<StorageType, Long>, NetworkStorageInfo>?> =
+        pendingDeletionCoordinator.pending
+
     private val _uiState = MutableStateFlow(NetworkStorageSettingsUiState())
     val uiState: StateFlow<NetworkStorageSettingsUiState> = _uiState.asStateFlow()
 
@@ -71,8 +78,9 @@ class NetworkStorageSettingsViewModel @Inject constructor(
                 networkStorageRepository.getSmbConfigs(),
                 connectionStatus,
                 testingKeys,
-                errorMessages
-            ) { configs, connectedMap, testing, errors ->
+                errorMessages,
+                pendingDeletionCoordinator.hiddenKeys
+            ) { configs, connectedMap, testing, errors, hiddenKeys ->
                 configs.mapIndexed { index, config ->
                     val key = storageKey(StorageType.SMB, index)
                     NetworkStorageInfo(
@@ -84,9 +92,9 @@ class NetworkStorageSettingsViewModel @Inject constructor(
                         errorMessage = errors[key],
                         type = StorageType.SMB
                     )
-                }
-            }.collect { shares ->
-                _uiState.update { it.copy(smbShares = shares) }
+                }.filterNot { (StorageType.SMB to it.id) in hiddenKeys }
+            }.collect { visibleShares ->
+                _uiState.update { state -> state.copy(smbShares = visibleShares) }
             }
         }
 
@@ -95,8 +103,9 @@ class NetworkStorageSettingsViewModel @Inject constructor(
                 networkStorageRepository.getWebDavConfigs(),
                 connectionStatus,
                 testingKeys,
-                errorMessages
-            ) { configs, connectedMap, testing, errors ->
+                errorMessages,
+                pendingDeletionCoordinator.hiddenKeys
+            ) { configs, connectedMap, testing, errors, hiddenKeys ->
                 configs.mapIndexed { index, config ->
                     val key = storageKey(StorageType.WEBDAV, index)
                     NetworkStorageInfo(
@@ -108,9 +117,9 @@ class NetworkStorageSettingsViewModel @Inject constructor(
                         errorMessage = errors[key],
                         type = StorageType.WEBDAV
                     )
-                }
-            }.collect { storages ->
-                _uiState.update { it.copy(webdavStorage = storages) }
+                }.filterNot { (StorageType.WEBDAV to it.id) in hiddenKeys }
+            }.collect { visibleStorage ->
+                _uiState.update { state -> state.copy(webdavStorage = visibleStorage) }
             }
         }
     }
@@ -249,15 +258,43 @@ class NetworkStorageSettingsViewModel @Inject constructor(
         _browseEvents.tryEmit(BrowseStorageEvent(type = storage.type, index = storage.id.toInt()))
     }
 
-    fun deleteStorage(storage: NetworkStorageInfo) {
-        val index = storage.id.toInt()
+    fun stageDeleteStorage(storage: NetworkStorageInfo) {
         viewModelScope.launch {
-            when (storage.type) {
-                StorageType.SMB -> networkStorageRepository.deleteSmbConfig(index)
-                StorageType.WEBDAV -> networkStorageRepository.deleteWebDavConfig(index)
-            }
-            reindexStateAfterDeletion(storage.type, index)
+            pendingDeletionCoordinator.stage(
+                key = storage.type to storage.id,
+                item = storage,
+                onCommit = { deleteStorageNow(storage) }
+            )
         }
+    }
+
+    fun undoPendingStorageDeletion(token: Long) {
+        pendingDeletionCoordinator.undo(token)
+    }
+
+    fun commitPendingStorageDeletion(token: Long) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.commit(token)
+        }
+    }
+
+    fun flushPendingStorageDeletion() {
+        pendingDeletionCoordinator.flushPending()
+    }
+
+    fun deleteStorage(storage: NetworkStorageInfo) {
+        viewModelScope.launch {
+            deleteStorageNow(storage)
+        }
+    }
+
+    private suspend fun deleteStorageNow(storage: NetworkStorageInfo) {
+        val index = storage.id.toInt()
+        when (storage.type) {
+            StorageType.SMB -> networkStorageRepository.deleteSmbConfig(index)
+            StorageType.WEBDAV -> networkStorageRepository.deleteWebDavConfig(index)
+        }
+        reindexStateAfterDeletion(storage.type, index)
     }
 
     private fun reindexStateAfterDeletion(type: StorageType, deletedIndex: Int) {
@@ -306,6 +343,11 @@ class NetworkStorageSettingsViewModel @Inject constructor(
     }
 
     private fun storageKey(type: StorageType, index: Int): String = "${type.name}:$index"
+
+    override fun onCleared() {
+        flushPendingStorageDeletion()
+        super.onCleared()
+    }
 }
 
 data class NetworkStorageSettingsUiState(

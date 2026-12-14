@@ -5,29 +5,33 @@ import com.universalmedialibrary.data.repository.NetworkStorageRepository
 import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.services.network.NetworkStorageConfig
 import com.universalmedialibrary.services.network.WebDavConfig
+import com.universalmedialibrary.testing.MainDispatcherRule
 import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.net.ConnectException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NetworkStorageSettingsViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
     private lateinit var networkStorageRepository: NetworkStorageRepository
     private lateinit var settingsRepository: SettingsRepository
 
@@ -36,9 +40,11 @@ class NetworkStorageSettingsViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         networkStorageRepository = mockk(relaxed = true)
         settingsRepository = mockk(relaxed = true)
+
+        smbFlow.value = emptyList()
+        webDavFlow.value = emptyList()
 
         every { networkStorageRepository.getSmbConfigs() } returns smbFlow
         every { networkStorageRepository.getWebDavConfigs() } returns webDavFlow
@@ -46,9 +52,24 @@ class NetworkStorageSettingsViewModelTest {
         every { settingsRepository.darkModeFlow } returns flowOf(true)
     }
 
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
+    private fun seedDefaultShares() {
+        smbFlow.value = listOf(
+            NetworkStorageConfig(
+                name = "Home NAS",
+                serverAddress = "192.168.1.50",
+                shareName = "media",
+                username = "reader",
+                password = "secret-password"
+            )
+        )
+        webDavFlow.value = listOf(
+            WebDavConfig(
+                name = "Nextcloud Books",
+                serverUrl = "https://cloud.example.com/dav",
+                username = "reader",
+                password = "secret-webdav-password"
+            )
+        )
     }
 
     @Test
@@ -147,5 +168,68 @@ class NetworkStorageSettingsViewModelTest {
 
         assertThat(events).containsExactly(BrowseStorageEvent(StorageType.WEBDAV, 1))
         job.cancel()
+    }
+
+    @Test
+    fun `stageDeleteStorage hides SMB share and undo preserves DataStore credentials`() = runTest {
+        seedDefaultShares()
+        val viewModel = NetworkStorageSettingsViewModel(networkStorageRepository, settingsRepository)
+        advanceUntilIdle()
+        val smbShare = viewModel.uiState.value.smbShares.single()
+
+        viewModel.stageDeleteStorage(smbShare)
+        advanceUntilIdle()
+
+        val pending = viewModel.pendingStorageDeletion.value
+        assertNotNull(pending)
+        assertTrue(viewModel.uiState.value.smbShares.isEmpty())
+        assertEquals(1, viewModel.uiState.value.webdavStorage.size)
+        coVerify(exactly = 0) { networkStorageRepository.deleteSmbConfig(any()) }
+
+        viewModel.undoPendingStorageDeletion(pending!!.token)
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingStorageDeletion.value)
+        assertEquals(1, viewModel.uiState.value.smbShares.size)
+        coVerify(exactly = 0) { networkStorageRepository.deleteSmbConfig(any()) }
+    }
+
+    @Test
+    fun `commitPendingStorageDeletion deletes SMB and WebDAV configs`() = runTest {
+        seedDefaultShares()
+        val viewModel = NetworkStorageSettingsViewModel(networkStorageRepository, settingsRepository)
+        advanceUntilIdle()
+        val smbShare = viewModel.uiState.value.smbShares.single()
+        val webdav = viewModel.uiState.value.webdavStorage.single()
+
+        viewModel.stageDeleteStorage(smbShare)
+        advanceUntilIdle()
+        viewModel.commitPendingStorageDeletion(viewModel.pendingStorageDeletion.value!!.token)
+        advanceUntilIdle()
+
+        viewModel.stageDeleteStorage(webdav)
+        advanceUntilIdle()
+        viewModel.commitPendingStorageDeletion(viewModel.pendingStorageDeletion.value!!.token)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { networkStorageRepository.deleteSmbConfig(0) }
+        coVerify(exactly = 1) { networkStorageRepository.deleteWebDavConfig(0) }
+    }
+
+    @Test
+    fun `flushPendingStorageDeletion commits staged WebDAV delete on exit`() = runTest {
+        seedDefaultShares()
+        val viewModel = NetworkStorageSettingsViewModel(networkStorageRepository, settingsRepository)
+        viewModel.pendingDeletionCoordinator.flushScope = backgroundScope
+        advanceUntilIdle()
+        val webdav = viewModel.uiState.value.webdavStorage.single()
+
+        viewModel.stageDeleteStorage(webdav)
+        advanceUntilIdle()
+
+        viewModel.flushPendingStorageDeletion()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { networkStorageRepository.deleteWebDavConfig(0) }
     }
 }

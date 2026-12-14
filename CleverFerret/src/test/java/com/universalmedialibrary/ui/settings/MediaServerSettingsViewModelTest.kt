@@ -4,52 +4,61 @@ import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.JellyfinServer
+import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.YaaccServer
 import com.universalmedialibrary.data.repository.EmbyAuthResult
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinAuthResult
+import com.universalmedialibrary.testing.MainDispatcherRule
 import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.net.ConnectException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaServerSettingsViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
     private lateinit var context: Context
     private lateinit var mediaServerRepository: MediaServerRepository
     private lateinit var settingsRepository: SettingsRepository
 
     private val jellyfinFlow = MutableStateFlow<List<JellyfinServer>>(emptyList())
+    private val plexFlow = MutableStateFlow<List<PlexServer>>(emptyList())
     private val embyFlow = MutableStateFlow<List<EmbyServer>>(emptyList())
     private val yaaccFlow = MutableStateFlow<List<YaaccServer>>(emptyList())
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         context = mockk(relaxed = true)
         mediaServerRepository = mockk(relaxed = true)
         settingsRepository = mockk(relaxed = true)
 
+        jellyfinFlow.value = emptyList()
+        plexFlow.value = emptyList()
+        embyFlow.value = emptyList()
+        yaaccFlow.value = emptyList()
+
         every { mediaServerRepository.getAllJellyfinServers() } returns jellyfinFlow
-        every { mediaServerRepository.getAllPlexServers() } returns flowOf(emptyList())
+        every { mediaServerRepository.getAllPlexServers() } returns plexFlow
         every { mediaServerRepository.getAllEmbyServers() } returns embyFlow
         every { mediaServerRepository.getAllYaaccServers() } returns yaaccFlow
         every { settingsRepository.themeFlow } returns flowOf(CleverFerretTheme.NAVY_GOLD)
@@ -59,9 +68,19 @@ class MediaServerSettingsViewModelTest {
         every { settingsRepository.remoteSyncWifiOnlyFlow } returns flowOf(false)
     }
 
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
+    private fun seedAllFourServerTypes() {
+        jellyfinFlow.value = listOf(
+            JellyfinServer(id = 1L, name = "Home Jellyfin", host = "192.168.1.10", port = 8096, apiKey = "secret-jf")
+        )
+        plexFlow.value = listOf(
+            PlexServer(serverId = 1L, name = "Home Plex", host = "192.168.1.11", port = 32400, token = "secret-plex")
+        )
+        embyFlow.value = listOf(
+            EmbyServer(id = 1L, name = "Home Emby", host = "192.168.1.12", port = 8096, apiKey = "secret-emby")
+        )
+        yaaccFlow.value = listOf(
+            YaaccServer(id = 1L, name = "Living Room DLNA", host = "192.168.1.13", port = 8200)
+        )
     }
 
     @Test
@@ -160,5 +179,74 @@ class MediaServerSettingsViewModelTest {
         val updatedCard = viewModel.uiState.value.yaaccServers.single()
         assertThat(updatedCard.isTesting).isFalse()
         assertThat(updatedCard.errorMessage).contains("Couldn't reach 192.168.1.40")
+    }
+
+    @Test
+    fun `stageDeleteServer hides only matching server type and undo preserves credentials`() = runTest {
+        seedAllFourServerTypes()
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        advanceUntilIdle()
+        val plexServer = viewModel.uiState.value.plexServers.single()
+
+        viewModel.stageDeleteServer(plexServer)
+        advanceUntilIdle()
+
+        val pending = viewModel.pendingServerDeletion.value
+        assertNotNull(pending)
+        assertTrue(viewModel.uiState.value.plexServers.isEmpty())
+        assertEquals(1, viewModel.uiState.value.jellyfinServers.size)
+        assertEquals(1, viewModel.uiState.value.embyServers.size)
+        assertEquals(1, viewModel.uiState.value.yaaccServers.size)
+        coVerify(exactly = 0) { mediaServerRepository.deletePlexServerById(any()) }
+
+        viewModel.undoPendingServerDeletion(pending!!.token)
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingServerDeletion.value)
+        assertEquals(1, viewModel.uiState.value.plexServers.size)
+        coVerify(exactly = 0) { mediaServerRepository.deletePlexServerById(any()) }
+    }
+
+    @Test
+    fun `commitPendingServerDeletion deletes server across all four server types`() = runTest {
+        seedAllFourServerTypes()
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        advanceUntilIdle()
+        val targets = listOf(
+            viewModel.uiState.value.jellyfinServers.single(),
+            viewModel.uiState.value.plexServers.single(),
+            viewModel.uiState.value.embyServers.single(),
+            viewModel.uiState.value.yaaccServers.single()
+        )
+
+        targets.forEach { server ->
+            viewModel.stageDeleteServer(server)
+            advanceUntilIdle()
+            val token = viewModel.pendingServerDeletion.value!!.token
+            viewModel.commitPendingServerDeletion(token)
+            advanceUntilIdle()
+        }
+
+        coVerify(exactly = 1) { mediaServerRepository.deleteJellyfinServerById(1L) }
+        coVerify(exactly = 1) { mediaServerRepository.deletePlexServerById(1L) }
+        coVerify(exactly = 1) { mediaServerRepository.deleteEmbyServerById(1L) }
+        coVerify(exactly = 1) { mediaServerRepository.deleteYaaccServerById(1L) }
+    }
+
+    @Test
+    fun `flushPendingServerDeletion commits staged server delete on exit`() = runTest {
+        seedAllFourServerTypes()
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        viewModel.pendingDeletionCoordinator.flushScope = backgroundScope
+        advanceUntilIdle()
+        val embyServer = viewModel.uiState.value.embyServers.single()
+
+        viewModel.stageDeleteServer(embyServer)
+        advanceUntilIdle()
+
+        viewModel.flushPendingServerDeletion()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mediaServerRepository.deleteEmbyServerById(1L) }
     }
 }
