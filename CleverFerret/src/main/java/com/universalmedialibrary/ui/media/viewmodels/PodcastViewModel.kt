@@ -10,8 +10,10 @@ import com.universalmedialibrary.services.podcast.Podcast as DomainPodcast
 import com.universalmedialibrary.services.podcast.PodcastEpisode as DomainEpisode
 import com.universalmedialibrary.ui.media.screens.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import com.universalmedialibrary.utils.formatFileSize
 import java.text.SimpleDateFormat
@@ -76,7 +78,10 @@ class PodcastViewModel @Inject constructor(
                 .map { it.toUiEpisode(podcastsById) }
 
             val queued = snapshot.queuedEpisodes
-                .sortedByDescending { it.publishDate }
+                .sortedWith(
+                    compareBy<DomainEpisode> { it.queuePosition ?: Int.MAX_VALUE }
+                        .thenByDescending { it.publishDate }
+                )
                 .map { it.toUiEpisode(podcastsById) }
 
             val downloaded = snapshot.downloadedEpisodes
@@ -126,16 +131,60 @@ class PodcastViewModel @Inject constructor(
     fun addToQueue(episode: PodcastEpisode) {
         viewModelScope.launch {
             val episodeId = episode.id.toLongOrNull() ?: return@launch
-            // Put at end; DB ordering is handled by queuePosition.
-            val position = uiState.value.queuedEpisodes.size + 1
-            episodeDao.updateQueueStatus(id = episodeId, queued = true, position = position)
+            val currentIds = uiState.value.queuedEpisodes.mapNotNull { it.id.toLongOrNull() }
+            if (episodeId in currentIds) return@launch
+            val updatedIds = currentIds + episodeId
+            withContext(Dispatchers.IO) {
+                episodeDao.updateQueuePositionsAtomically(updatedIds)
+            }
         }
     }
-    
+
+    fun playNext(episode: PodcastEpisode) {
+        viewModelScope.launch {
+            val episodeId = episode.id.toLongOrNull() ?: return@launch
+            val currentIds = uiState.value.queuedEpisodes
+                .mapNotNull { it.id.toLongOrNull() }
+                .filterNot { it == episodeId }
+            val activeId = nowPlaying.value?.id?.toLongOrNull()
+            val insertIndex = if (activeId != null && currentIds.firstOrNull() == activeId) 1 else 0
+            val updatedIds = currentIds.toMutableList().apply {
+                add(insertIndex.coerceIn(0, size), episodeId)
+            }
+            withContext(Dispatchers.IO) {
+                episodeDao.updateQueuePositionsAtomically(updatedIds)
+            }
+        }
+    }
+
+    fun reorderQueue(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            val currentIds = uiState.value.queuedEpisodes
+                .mapNotNull { it.id.toLongOrNull() }
+                .toMutableList()
+            if (fromIndex == toIndex || fromIndex !in currentIds.indices || toIndex !in currentIds.indices) {
+                return@launch
+            }
+            val moved = currentIds.removeAt(fromIndex)
+            currentIds.add(toIndex, moved)
+            withContext(Dispatchers.IO) {
+                episodeDao.updateQueuePositionsAtomically(currentIds)
+            }
+        }
+    }
+
     fun removeFromQueue(episode: PodcastEpisode) {
         viewModelScope.launch {
             val episodeId = episode.id.toLongOrNull() ?: return@launch
-            episodeDao.updateQueueStatus(id = episodeId, queued = false, position = null)
+            val remainingIds = uiState.value.queuedEpisodes
+                .mapNotNull { it.id.toLongOrNull() }
+                .filterNot { it == episodeId }
+            withContext(Dispatchers.IO) {
+                episodeDao.updateQueueStatus(id = episodeId, queued = false, position = null)
+                if (remainingIds.isNotEmpty()) {
+                    episodeDao.updateQueuePositionsAtomically(remainingIds)
+                }
+            }
         }
     }
     

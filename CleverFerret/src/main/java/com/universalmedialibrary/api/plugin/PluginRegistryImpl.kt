@@ -1,6 +1,9 @@
 package com.universalmedialibrary.api.plugin
 
 import android.util.Log
+import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptor
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptorRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +22,9 @@ import javax.inject.Singleton
  * lifecycle, configuration, and event dispatching.
  */
 @Singleton
-class PluginRegistryImpl @Inject constructor() : PluginRegistry {
+class PluginRegistryImpl @Inject constructor(
+    private val interceptorRegistry: PipelineStageInterceptorRegistry = PipelineStageInterceptorRegistry()
+) : PluginRegistry {
     
     companion object {
         const val DEFAULT_HOST_API_VERSION = "1.0.0"
@@ -90,6 +95,36 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
             } else if (!enabled && wasEnabled) {
                 deindexFormatExtractor(plugin)
             }
+        }
+    }
+
+    private fun extractStageInterceptors(plugin: Plugin): List<PipelineStageInterceptor> {
+        return buildList {
+            if (plugin is PipelineInterceptorPlugin) {
+                addAll(plugin.getStageInterceptors())
+            }
+            if (plugin is PipelineStageInterceptor && none { it === plugin }) {
+                add(plugin)
+            }
+        }
+    }
+
+    private fun registerPluginStageInterceptors(plugin: Plugin) {
+        extractStageInterceptors(plugin).forEach { interceptor ->
+            interceptorRegistry.register(
+                interceptor = interceptor,
+                stages = interceptor.targetStages,
+                priority = interceptor.priority,
+                ownerPluginId = plugin.id
+            )
+        }
+    }
+
+    private fun handleStageInterceptorStateChange(plugin: Plugin, enabled: Boolean, wasEnabled: Boolean) {
+        if (enabled && !wasEnabled) {
+            registerPluginStageInterceptors(plugin)
+        } else if (!enabled && wasEnabled) {
+            interceptorRegistry.unregisterForOwner(plugin.id)
         }
     }
     
@@ -189,6 +224,32 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
     override fun unregisterFormatExtractor(id: String) {
         unregisterPlugin(id)
     }
+
+    override fun registerStageInterceptor(
+        interceptor: PipelineStageInterceptor,
+        stages: Set<PipelineStage>,
+        priority: Int,
+        pluginId: String?
+    ) {
+        interceptorRegistry.register(
+            interceptor = interceptor,
+            stages = stages,
+            priority = priority,
+            ownerPluginId = pluginId
+        )
+    }
+
+    override fun unregisterStageInterceptor(interceptor: PipelineStageInterceptor) {
+        interceptorRegistry.unregister(interceptor)
+    }
+
+    override fun unregisterPluginStageInterceptors(pluginId: String) {
+        interceptorRegistry.unregisterForOwner(pluginId)
+    }
+
+    override fun getStageInterceptors(stage: PipelineStage): List<PipelineStageInterceptor> {
+        return interceptorRegistry.getInterceptorsForStage(stage)
+    }
     
     override fun registerPlugin(plugin: Plugin) {
         val validationResult = PluginManifestValidator.validate(plugin.manifest, hostApiVersion)
@@ -212,6 +273,9 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
         if (plugin is FormatExtractorPlugin && plugin.isEnabled) {
             indexFormatExtractor(plugin)
         }
+        if (plugin.isEnabled) {
+            registerPluginStageInterceptors(plugin)
+        }
         
         // Initialize default config
         val defaultConfig = mutableMapOf<String, Any>()
@@ -234,9 +298,11 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
                 try {
                     val initResult = plugin.initialize()
                     if (initResult.isFailure) {
+                        interceptorRegistry.unregisterForOwner(plugin.id)
                         _events.emit(PluginEvent.PluginError(plugin.id, initResult.exceptionOrNull() ?: Exception("Plugin initialization failed")))
                     }
                 } catch (e: Exception) {
+                    interceptorRegistry.unregisterForOwner(plugin.id)
                     _events.emit(PluginEvent.PluginError(plugin.id, e))
                 }
             }
@@ -248,6 +314,7 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
             if (plugin is FormatExtractorPlugin) {
                 deindexFormatExtractor(plugin)
             }
+            interceptorRegistry.unregisterForOwner(id)
             scope.launch {
                 try {
                     plugin.shutdown()
@@ -266,16 +333,27 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
             val wasEnabled = plugin.isEnabled
             plugin.isEnabled = enabled
             handleExtractorStateChange(plugin, enabled, wasEnabled)
+            handleStageInterceptorStateChange(plugin, enabled, wasEnabled)
             
             if (enabled && !wasEnabled) {
                 scope.launch {
                     try {
-                        plugin.initialize()
-                        lifecycleCallbacks.forEach { it.onPluginEnabled(plugin) }
-                        _events.emit(PluginEvent.PluginEnabled(id))
+                        val initResult = plugin.initialize()
+                        if (initResult.isFailure) {
+                            plugin.isEnabled = false
+                            handleExtractorStateChange(plugin, enabled = false, wasEnabled = true)
+                            interceptorRegistry.unregisterForOwner(id)
+                            val error = initResult.exceptionOrNull()
+                                ?: IllegalStateException("Plugin initialization failed")
+                            _events.emit(PluginEvent.PluginError(id, error))
+                        } else {
+                            lifecycleCallbacks.forEach { it.onPluginEnabled(plugin) }
+                            _events.emit(PluginEvent.PluginEnabled(id))
+                        }
                     } catch (e: Exception) {
                         plugin.isEnabled = false
                         handleExtractorStateChange(plugin, enabled = false, wasEnabled = true)
+                        interceptorRegistry.unregisterForOwner(id)
                         _events.emit(PluginEvent.PluginError(id, e))
                     }
                 }

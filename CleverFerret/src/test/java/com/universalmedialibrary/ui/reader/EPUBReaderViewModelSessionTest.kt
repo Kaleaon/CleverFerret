@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.reader
 
+import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.EpubReaderState
@@ -14,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -50,6 +53,7 @@ class EPUBReaderViewModelSessionTest {
 
     private val epubReaderService: EpubReaderService = mockk(relaxed = true)
     private val annotationService: AnnotationService = mockk(relaxed = true)
+    private val readerSettingsRepository: ReaderSettingsRepository = mockk(relaxed = true)
     private val readerStateFlow = MutableStateFlow(
         EpubReaderState(
             isLoaded = true,
@@ -63,9 +67,14 @@ class EPUBReaderViewModelSessionTest {
     @Before
     fun setup() {
         every { epubReaderService.readerState } returns readerStateFlow
+        every { readerSettingsRepository.getGlobalSettingsFlow() } returns flowOf(ReaderSettings.default())
+        every { readerSettingsRepository.getReaderSettingsFlow(any()) } returns flowOf(
+            ReaderSettings.fromEntity(ReaderSettings.default())
+        )
+        every { readerSettingsRepository.getCustomFontsFlow() } returns flowOf(emptyList())
         coEvery { epubReaderService.loadEPUB(any<android.net.Uri>()) } returns true
         coEvery { epubReaderService.loadEPUB(any<java.io.File>()) } returns true
-        viewModel = EPUBReaderViewModel(epubReaderService, annotationService)
+        viewModel = EPUBReaderViewModel(epubReaderService, annotationService, readerSettingsRepository)
     }
 
     @Test
