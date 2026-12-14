@@ -72,9 +72,14 @@ class SettingsBackupService @Inject constructor(
     }
 
     /**
-     * Create a complete backup of all settings
+     * Create a complete backup of all settings.
+     *
+     * @param includeEncryptedApiKeys When false, omits encrypted API keys so the backup
+     * can be safely shared or moved without exposing secrets.
      */
-    suspend fun createBackup(): SettingsBackup = withContext(Dispatchers.IO) {
+    suspend fun createBackup(
+        includeEncryptedApiKeys: Boolean = true
+    ): SettingsBackup = withContext(Dispatchers.IO) {
         SettingsBackup(
             version = BACKUP_VERSION,
             timestamp = System.currentTimeMillis(),
@@ -83,12 +88,12 @@ class SettingsBackupService @Inject constructor(
             securitySettings = securitySettingsDao.getSettings().first(),
             apiSettings = apiSettingsDao.getAllSettings().first(),
 
-            encryptedApiKeys = exportAndEncryptApiKeys(),
+            encryptedApiKeys = if (includeEncryptedApiKeys) exportAndEncryptApiKeys() else "",
 
             metadata = BackupMetadata(
                 deviceModel = android.os.Build.MODEL,
                 androidVersion = android.os.Build.VERSION.SDK_INT,
-                backupType = "full"
+                backupType = if (includeEncryptedApiKeys) "full" else "portable_no_secrets"
             )
         )
     }

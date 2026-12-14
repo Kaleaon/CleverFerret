@@ -15,7 +15,8 @@ enum class JobContractType {
     PODCAST_AUTO_DOWNLOAD,
     CALIBRE_LIBRARY_SYNC,
     PLEX_LIBRARY_SYNC,
-    REMOTE_SERVER_SYNC
+    REMOTE_SERVER_SYNC,
+    SCHEDULED_LOCAL_BACKUP
 }
 
 enum class JobTrigger {

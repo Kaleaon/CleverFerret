@@ -225,8 +225,12 @@ fun CollectionDetailScreen(
         ConfirmationDialog(
             title = "Delete collection?",
             message = "Delete \"$collectionName\" ($itemLabel)? Library items will not be deleted.",
-            confirmLabel = "Delete",
+            confirmLabel = "Delete collection",
             dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Collection: $collectionName",
+                "$itemLabel in collection"
+            ),
             onConfirm = {
                 showDeleteCollectionDialog = false
                 viewModel.deleteCollection()

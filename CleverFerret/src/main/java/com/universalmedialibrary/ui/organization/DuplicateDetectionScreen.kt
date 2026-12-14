@@ -24,11 +24,16 @@ import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.utils.formatFileSize
 
-private data class PendingKeepOnlyConfirmation(
-    val keepItem: MediaItem,
-    val groupIndex: Int,
-    val removeCount: Int
-)
+private const val FINGERPRINT_PREVIEW_LENGTH = 12
+
+private sealed interface PendingDuplicateAction {
+    data class DeleteSingle(val item: MediaItem, val group: DuplicateGroup) : PendingDuplicateAction
+    data class KeepOnlyThis(
+        val keepItem: MediaItem,
+        val groupIndex: Int,
+        val group: DuplicateGroup
+    ) : PendingDuplicateAction
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,7 +48,7 @@ fun DuplicateDetectionScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showThresholdDialog by remember { mutableStateOf(false) }
-    var pendingKeepOnly by remember { mutableStateOf<PendingKeepOnlyConfirmation?>(null) }
+    var pendingAction by remember { mutableStateOf<PendingDuplicateAction?>(null) }
 
     LaunchedEffect(pendingDeletion?.token) {
         val current = pendingDeletion ?: return@LaunchedEffect
@@ -61,7 +66,6 @@ fun DuplicateDetectionScreen(
             viewModel.commitPendingDuplicateDeletion(current.token)
         }
     }
-
     Scaffold(
         snackbarHost = {
             UserFeedbackSnackbarHost(hostState = snackbarHostState)
@@ -126,13 +130,11 @@ fun DuplicateDetectionScreen(
                 else -> {
                     DuplicateList(
                         duplicateGroups = duplicateGroups,
-                        onDeleteBook = { item -> viewModel.stageDeleteMediaItem(item) },
-                        onKeepBook = { item, groupIndex, removeCount ->
-                            pendingKeepOnly = PendingKeepOnlyConfirmation(
-                                keepItem = item,
-                                groupIndex = groupIndex,
-                                removeCount = removeCount
-                            )
+                        onDeleteBook = { item, group ->
+                            pendingAction = PendingDuplicateAction.DeleteSingle(item, group)
+                        },
+                        onKeepBook = { item, groupIndex, group ->
+                            pendingAction = PendingDuplicateAction.KeepOnlyThis(item, groupIndex, group)
                         }
                     )
                 }
@@ -140,28 +142,6 @@ fun DuplicateDetectionScreen(
         }
     }
 
-    pendingKeepOnly?.let { confirmation ->
-        val copyLabel = if (confirmation.removeCount == 1) {
-            "1 duplicate copy"
-        } else {
-            "${confirmation.removeCount} duplicate copies"
-        }
-        ConfirmationDialog(
-            title = "Keep only this copy?",
-            message = "Keep \"${confirmation.keepItem.title}\" and delete $copyLabel?",
-            confirmLabel = "Delete duplicates",
-            dismissLabel = "Cancel",
-            onConfirm = {
-                viewModel.keepOneDeleteOthers(
-                    keepItemId = confirmation.keepItem.itemId.toString(),
-                    groupIndex = confirmation.groupIndex
-                )
-                pendingKeepOnly = null
-            },
-            onDismiss = { pendingKeepOnly = null }
-        )
-    }
-    
     if (showThresholdDialog) {
         ThresholdDialog(
             currentThreshold = threshold,
@@ -172,6 +152,49 @@ fun DuplicateDetectionScreen(
                 showThresholdDialog = false
             }
         )
+    }
+
+    when (val action = pendingAction) {
+        is PendingDuplicateAction.DeleteSingle -> {
+            val matchReasons = buildMatchReasons(action.group, action.item)
+            ConfirmationDialog(
+                title = "Delete duplicate item?",
+                message = "Remove \"${action.item.title}\" from your library?",
+                confirmLabel = "Delete",
+                dismissLabel = "Cancel",
+                impactDetails = listOf(
+                    "1 item will be deleted",
+                    "File size: ${formatFileSize(action.item.fileSize)}",
+                    "Match basis: ${matchReasons.joinToString(" • ")}"
+                ),
+                onConfirm = {
+                    viewModel.stageDeleteMediaItem(action.item)
+                    pendingAction = null
+                },
+                onDismiss = { pendingAction = null }
+            )
+        }
+        is PendingDuplicateAction.KeepOnlyThis -> {
+            val deleteCount = (action.group.items.size - 1).coerceAtLeast(0)
+            val itemWord = if (deleteCount == 1) "item" else "items"
+            ConfirmationDialog(
+                title = "Keep only this copy?",
+                message = "Keep \"${action.keepItem.title}\" and delete $deleteCount other duplicate $itemWord?",
+                confirmLabel = "Delete $deleteCount $itemWord",
+                dismissLabel = "Cancel",
+                impactDetails = listOf(
+                    "$deleteCount $itemWord will be deleted",
+                    "Keeping: ${action.keepItem.title}",
+                    "Reclaimable space: ${formatFileSize(action.group.wastedSpace)}"
+                ),
+                onConfirm = {
+                    viewModel.keepOneDeleteOthers(action.keepItem.itemId.toString(), action.groupIndex)
+                    pendingAction = null
+                },
+                onDismiss = { pendingAction = null }
+            )
+        }
+        null -> Unit
     }
 }
 
@@ -223,8 +246,8 @@ private fun EmptyState(
 @Composable
 private fun DuplicateList(
     duplicateGroups: List<DuplicateGroup>,
-    onDeleteBook: (MediaItem) -> Unit,
-    onKeepBook: (MediaItem, Int, Int) -> Unit
+    onDeleteBook: (MediaItem, DuplicateGroup) -> Unit,
+    onKeepBook: (MediaItem, Int, DuplicateGroup) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -237,11 +260,8 @@ private fun DuplicateList(
             DuplicateGroupCard(
                 group = group,
                 groupIndex = index,
-                onDeleteBook = onDeleteBook,
-                onKeepBook = { item ->
-                    val removeCount = (group.items.size - 1).coerceAtLeast(0)
-                    onKeepBook(item, index, removeCount)
-                }
+                onDeleteBook = { item -> onDeleteBook(item, group) },
+                onKeepBook = { item -> onKeepBook(item, index, group) }
             )
         }
     }
@@ -297,8 +317,8 @@ private fun DuplicateGroupCard(
                 group.items.forEachIndexed { index, item ->
                     DuplicateBookItem(
                         item = item,
-                        similarity = 1.0f, // Simplified - no similarity score in new model
-                        reasons = listOf("Same file hash"), // Simplified
+                        similarity = group.similarity,
+                        reasons = buildMatchReasons(group, item),
                         onDelete = { onDeleteBook(item) },
                         onKeep = { onKeepBook(item) }
                     )
@@ -372,7 +392,7 @@ private fun DuplicateBookItem(
             }
             
             Text(
-                reasons.joinToString(" • "),
+                "${(similarity * 100).toInt()}% match • ${reasons.joinToString(" • ")}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -404,6 +424,26 @@ private fun DuplicateBookItem(
             }
         }
     }
+}
+
+private fun buildMatchReasons(group: DuplicateGroup, item: MediaItem): List<String> {
+    val reasons = mutableListOf(group.matchType)
+    val fp = group.fingerprint
+    if (fp.isNotBlank() && fp != item.filePath) {
+        val preview = if (fp.length > FINGERPRINT_PREVIEW_LENGTH) {
+            "${fp.take(FINGERPRINT_PREVIEW_LENGTH)}…"
+        } else {
+            fp
+        }
+        reasons.add("ID: $preview")
+    }
+    if (item.fileSize > 0L) {
+        reasons.add(formatFileSize(item.fileSize))
+    }
+    if (item.fileExtension.isNotBlank()) {
+        reasons.add(item.fileExtension.uppercase())
+    }
+    return reasons
 }
 
 @Composable
