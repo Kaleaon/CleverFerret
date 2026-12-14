@@ -36,9 +36,11 @@ object ErrorLogger {
         }
         Log.e(tag, message, throwable)
 
-        // Report to crash analytics if available
-        throwable?.let {
-            crashReporter?.recordException(it, message)
+        // Report to crash analytics / production diagnostic buffer if available
+        if (throwable != null) {
+            crashReporter?.recordException(throwable, message)
+        } else {
+            crashReporter?.recordError(tag, message)
         }
     }
 
@@ -128,6 +130,7 @@ object ErrorLogger {
  */
 interface CrashReporter {
     fun recordException(throwable: Throwable, message: String? = null)
+    fun recordError(tag: String, message: String) = Unit
     fun setUserId(userId: String)
     fun setCustomKey(key: String, value: String)
 }

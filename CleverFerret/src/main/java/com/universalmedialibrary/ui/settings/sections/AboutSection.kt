@@ -1,41 +1,36 @@
 package com.universalmedialibrary.ui.settings.sections
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
-import com.universalmedialibrary.data.settings.BottomBarPreferences
-import com.universalmedialibrary.data.settings.BottomGearPosition
-import com.universalmedialibrary.ui.components.NavigationItem
-import com.universalmedialibrary.ui.components.orderedForEditor
-import com.universalmedialibrary.ui.theme.*
-import org.burnoutcrew.reorderable.detectReorderAfterLongPress
-import org.burnoutcrew.reorderable.rememberReorderableLazyListState
-import org.burnoutcrew.reorderable.reorderable
-
+import com.universalmedialibrary.BuildConfig
+import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.settings.SettingsUiState
 import com.universalmedialibrary.ui.settings.SettingsViewModel
-import androidx.compose.foundation.lazy.LazyListScope
+import com.universalmedialibrary.ui.theme.MetallicCard
+import com.universalmedialibrary.ui.theme.MetallicText
 
+@Suppress("UnusedParameter")
 fun LazyListScope.aboutSection(
     uiState: SettingsUiState,
     viewModel: SettingsViewModel,
-    navController: androidx.navigation.NavController,
+    navController: NavController,
 ) {
     // About Section
     item {
@@ -48,23 +43,37 @@ fun LazyListScope.aboutSection(
 
     item {
         MetallicCard {
-            Column(
-                modifier = Modifier.padding(vertical = 8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        navController.navigate(MediaRoutes.SETTINGS_ABOUT)
+                    }
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "CleverFerret",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Universal Media Library",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Version 1.0",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "CleverFerret",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Universal Media Library",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Open About",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
