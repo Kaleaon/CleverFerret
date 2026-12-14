@@ -10,6 +10,9 @@ interface PlexMediaItemDao {
     @Query("SELECT * FROM plex_media_items WHERE serverId = :serverId")
     fun getMediaItemsByServer(serverId: Long): Flow<List<PlexMediaItem>>
 
+    @Query("SELECT * FROM plex_media_items WHERE id = :id")
+    suspend fun getMediaItemById(id: Long): PlexMediaItem?
+
     @Query("SELECT * FROM plex_media_items WHERE plexRatingKey = :ratingKey")
     suspend fun getMediaItemByRatingKey(ratingKey: String): PlexMediaItem?
 

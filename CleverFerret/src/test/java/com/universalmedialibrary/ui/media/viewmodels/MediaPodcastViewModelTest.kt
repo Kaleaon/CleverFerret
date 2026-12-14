@@ -5,6 +5,7 @@ import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
+import com.universalmedialibrary.services.podcast.PodcastEpisode as DomainPodcastEpisode
 import com.universalmedialibrary.services.podcast.PodcastService
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
@@ -136,5 +137,153 @@ class MediaPodcastViewModelTest {
 
         assertThat(result).isEqualTo(expectedOpml)
         verify(exactly = 1) { podcastService.exportToOPML(podcasts) }
+    }
+
+    @Test
+    fun queuedEpisodes_sortsByAscendingQueuePositionInsteadOfPublishDate() = runTest {
+        val newestPublishedButLastInQueue = DomainPodcastEpisode(
+            id = 101L,
+            podcastId = 1L,
+            guid = "g-101",
+            title = "Newest Published",
+            audioUrl = "https://example.com/101.mp3",
+            publishDate = 3_000L,
+            isQueued = true,
+            queuePosition = 3
+        )
+        val oldestPublishedButFirstInQueue = DomainPodcastEpisode(
+            id = 102L,
+            podcastId = 1L,
+            guid = "g-102",
+            title = "Oldest Published",
+            audioUrl = "https://example.com/102.mp3",
+            publishDate = 1_000L,
+            isQueued = true,
+            queuePosition = 1
+        )
+        val middlePublishedSecondInQueue = DomainPodcastEpisode(
+            id = 103L,
+            podcastId = 1L,
+            guid = "g-103",
+            title = "Middle Published",
+            audioUrl = "https://example.com/103.mp3",
+            publishDate = 2_000L,
+            isQueued = true,
+            queuePosition = 2
+        )
+
+        every { podcastRepository.getQueuedEpisodes() } returns flowOf(
+            listOf(newestPublishedButLastInQueue, oldestPublishedButFirstInQueue, middlePublishedSecondInQueue)
+        )
+        val vm = PodcastViewModel(
+            podcastRepository = podcastRepository,
+            episodeDao = episodeDao,
+            downloadManager = downloadManager,
+            podcastService = podcastService
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.queuedEpisodes.map { it.id })
+            .containsExactly("102", "103", "101")
+            .inOrder()
+    }
+
+    @Test
+    fun reorderQueue_persistsUpdatedOrderAtomically() = runTest {
+        val ep1 = DomainPodcastEpisode(
+            id = 1L,
+            podcastId = 1L,
+            guid = "g-1",
+            title = "Ep 1",
+            audioUrl = "https://example.com/1.mp3",
+            publishDate = 100L,
+            isQueued = true,
+            queuePosition = 1
+        )
+        val ep2 = DomainPodcastEpisode(
+            id = 2L,
+            podcastId = 1L,
+            guid = "g-2",
+            title = "Ep 2",
+            audioUrl = "https://example.com/2.mp3",
+            publishDate = 200L,
+            isQueued = true,
+            queuePosition = 2
+        )
+        val ep3 = DomainPodcastEpisode(
+            id = 3L,
+            podcastId = 1L,
+            guid = "g-3",
+            title = "Ep 3",
+            audioUrl = "https://example.com/3.mp3",
+            publishDate = 300L,
+            isQueued = true,
+            queuePosition = 3
+        )
+        every { podcastRepository.getQueuedEpisodes() } returns flowOf(listOf(ep1, ep2, ep3))
+        val vm = PodcastViewModel(
+            podcastRepository = podcastRepository,
+            episodeDao = episodeDao,
+            downloadManager = downloadManager,
+            podcastService = podcastService
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        vm.reorderQueue(fromIndex = 2, toIndex = 0)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            episodeDao.updateQueuePositionsAtomically(listOf(3L, 1L, 2L))
+        }
+    }
+
+    @Test
+    fun playNext_promotesEpisodeToFrontAndPersistsAtomically() = runTest {
+        val ep1 = DomainPodcastEpisode(
+            id = 1L,
+            podcastId = 1L,
+            guid = "g-1",
+            title = "Ep 1",
+            audioUrl = "https://example.com/1.mp3",
+            publishDate = 100L,
+            isQueued = true,
+            queuePosition = 1
+        )
+        val ep2 = DomainPodcastEpisode(
+            id = 2L,
+            podcastId = 1L,
+            guid = "g-2",
+            title = "Ep 2",
+            audioUrl = "https://example.com/2.mp3",
+            publishDate = 200L,
+            isQueued = true,
+            queuePosition = 2
+        )
+        every { podcastRepository.getQueuedEpisodes() } returns flowOf(listOf(ep1, ep2))
+        val vm = PodcastViewModel(
+            podcastRepository = podcastRepository,
+            episodeDao = episodeDao,
+            downloadManager = downloadManager,
+            podcastService = podcastService
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val target = vm.uiState.value.queuedEpisodes.last()
+        vm.playNext(target)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            episodeDao.updateQueuePositionsAtomically(listOf(2L, 1L))
+        }
     }
 }

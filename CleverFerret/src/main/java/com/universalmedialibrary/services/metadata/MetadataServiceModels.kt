@@ -106,7 +106,15 @@ enum class MetadataSource {
     // Fanfiction sources (covered in WebFictionService)
     ARCHIVE_OF_OUR_OWN,
     FANFICTION_NET,
-    WATTPAD
+    WATTPAD,
+
+    // Local, embedded, inferred, and manual override sources
+    EMBEDDED_FILE,
+    LOCAL_TAG,
+    FILENAME_INFERRED,
+    USER_OVERRIDE,
+    PLACEHOLDER,
+    UNKNOWN
 }
 
 // API Response models - consolidated from MetadataApiService and RealMetadataService

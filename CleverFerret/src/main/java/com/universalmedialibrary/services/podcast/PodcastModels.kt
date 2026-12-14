@@ -24,10 +24,77 @@ data class Podcast(
     val lastUpdated: Long = System.currentTimeMillis(),
     val subscribed: Boolean = false,
     val autoDownload: Boolean = false,
+    val downloadWifiOnly: Boolean = true,
+    val keepEpisodes: Int = PodcastShowSettings.DEFAULT_KEEP_EPISODES,
+    val autoDelete: Boolean = true,
+    val playbackSpeed: Float = PodcastShowSettings.DEFAULT_PLAYBACK_SPEED,
+    val skipIntro: Int = PodcastShowSettings.DEFAULT_SKIP_SECONDS,
+    val skipOutro: Int = PodcastShowSettings.DEFAULT_SKIP_SECONDS,
     val isFavorite: Boolean = false
 ) {
     // Computed property for UI compatibility
     val totalEpisodes: Int get() = episodeCount
+
+    fun toShowSettings(): PodcastShowSettings = PodcastShowSettings(
+        playbackSpeed = playbackSpeed,
+        skipIntro = skipIntro,
+        skipOutro = skipOutro,
+        autoDownload = autoDownload,
+        downloadWifiOnly = downloadWifiOnly,
+        keepEpisodes = keepEpisodes,
+        autoDelete = autoDelete
+    )
+}
+
+/**
+ * Per-show playback, download, and retention preferences backed by PodcastEntity columns.
+ */
+data class PodcastShowSettings(
+    val playbackSpeed: Float = DEFAULT_PLAYBACK_SPEED,
+    val skipIntro: Int = DEFAULT_SKIP_SECONDS,
+    val skipOutro: Int = DEFAULT_SKIP_SECONDS,
+    val autoDownload: Boolean = false,
+    val downloadWifiOnly: Boolean = true,
+    val keepEpisodes: Int = DEFAULT_KEEP_EPISODES,
+    val autoDelete: Boolean = true
+) {
+    fun normalized(): PodcastShowSettings = copy(
+        playbackSpeed = normalizePlaybackSpeed(playbackSpeed),
+        skipIntro = normalizeSkipSeconds(skipIntro),
+        skipOutro = normalizeSkipSeconds(skipOutro),
+        keepEpisodes = normalizeKeepEpisodes(keepEpisodes)
+    )
+
+    fun validationError(): String? = when {
+        playbackSpeed.isNaN() || playbackSpeed < MIN_PLAYBACK_SPEED || playbackSpeed > MAX_PLAYBACK_SPEED ->
+            "Playback speed must be between ${MIN_PLAYBACK_SPEED}x and ${MAX_PLAYBACK_SPEED}x"
+        skipIntro < MIN_SKIP_SECONDS ->
+            "Intro skip must be $MIN_SKIP_SECONDS seconds or greater"
+        skipOutro < MIN_SKIP_SECONDS ->
+            "Outro skip must be $MIN_SKIP_SECONDS seconds or greater"
+        keepEpisodes != KEEP_ALL_EPISODES && keepEpisodes < MIN_KEEP_EPISODES ->
+            "Keep episodes must be All ($KEEP_ALL_EPISODES) or a positive number"
+        else -> null
+    }
+
+    companion object {
+        const val MIN_PLAYBACK_SPEED = 0.5f
+        const val MAX_PLAYBACK_SPEED = 3.0f
+        const val DEFAULT_PLAYBACK_SPEED = 1.0f
+        const val MIN_SKIP_SECONDS = 0
+        const val DEFAULT_SKIP_SECONDS = 0
+        const val KEEP_ALL_EPISODES = -1
+        const val MIN_KEEP_EPISODES = 1
+        const val DEFAULT_KEEP_EPISODES = 10
+
+        fun normalizePlaybackSpeed(speed: Float): Float =
+            if (speed.isNaN()) DEFAULT_PLAYBACK_SPEED else speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+
+        fun normalizeSkipSeconds(seconds: Int): Int = seconds.coerceAtLeast(MIN_SKIP_SECONDS)
+
+        fun normalizeKeepEpisodes(keepEpisodes: Int): Int =
+            if (keepEpisodes == KEEP_ALL_EPISODES) KEEP_ALL_EPISODES else keepEpisodes.coerceAtLeast(MIN_KEEP_EPISODES)
+    }
 }
 
 // Domain model for PodcastEpisode (maps to PodcastEpisodeEntity)
@@ -54,7 +121,9 @@ data class PodcastEpisode(
     val played: Boolean = false,
     val playPosition: Long = 0L,
     val favorite: Boolean = false,
-    val isNew: Boolean = true
+    val isNew: Boolean = true,
+    val isQueued: Boolean = false,
+    val queuePosition: Int? = null
 ) {
     // Computed property for UI compatibility
     val isDownloaded: Boolean get() = downloaded
@@ -139,6 +208,12 @@ fun PodcastEntity.toDomain() = Podcast(
     lastUpdated = lastUpdated ?: System.currentTimeMillis(),
     subscribed = isSubscribed,
     autoDownload = autoDownload,
+    downloadWifiOnly = downloadWifiOnly,
+    keepEpisodes = keepEpisodes,
+    autoDelete = autoDelete,
+    playbackSpeed = playbackSpeed,
+    skipIntro = skipIntro,
+    skipOutro = skipOutro,
     isFavorite = isFavorite
 )
 
@@ -157,6 +232,12 @@ fun Podcast.toEntity() = PodcastEntity(
     lastUpdated = lastUpdated,
     isSubscribed = subscribed,
     autoDownload = autoDownload,
+    downloadWifiOnly = downloadWifiOnly,
+    keepEpisodes = keepEpisodes,
+    autoDelete = autoDelete,
+    playbackSpeed = playbackSpeed,
+    skipIntro = skipIntro,
+    skipOutro = skipOutro,
     isFavorite = isFavorite
 )
 
@@ -182,7 +263,9 @@ fun PodcastEpisodeEntity.toDomain() = PodcastEpisode(
     played = played,
     playPosition = playPosition,
     favorite = isFavorite,
-    isNew = isNew
+    isNew = isNew,
+    isQueued = isQueued,
+    queuePosition = queuePosition
 )
 
 fun PodcastEpisode.toEntity() = PodcastEpisodeEntity(
@@ -205,5 +288,7 @@ fun PodcastEpisode.toEntity() = PodcastEpisodeEntity(
     played = played,
     playPosition = playPosition,
     isFavorite = favorite,
-    isNew = isNew
+    isNew = isNew,
+    isQueued = isQueued,
+    queuePosition = queuePosition
 )
