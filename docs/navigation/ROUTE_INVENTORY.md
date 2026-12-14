@@ -10,7 +10,7 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 ## Summary
 
 - Registered routes: 94 current, 45 legacy
-- Resolvable `navigate` calls: 175 (175 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Resolvable `navigate` calls: 176 (176 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -154,11 +154,11 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:183` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:315` |
-| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:77` |
-| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:49` |
+| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:70` |
+| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:42` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:50` |
 | `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:65` |
-| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:36` |
+| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:35` |
 | `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:64` |
 | `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:57` |
 | `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:126` |
@@ -167,7 +167,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:227` |
 | `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:83` |
 | `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
-| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:60` |
+| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:53` |
 | `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:170` |
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:116` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
@@ -222,7 +222,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:248` |
 | `smart_collection/{ruleId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:111` |
 | `smart_collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:104` |
-| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:27` |
+| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:26` |
 | `tag_explorer` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:86` |
 | `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:79` |
 | `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:95` |
