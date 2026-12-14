@@ -1,26 +1,59 @@
 package com.universalmedialibrary.ui.reader
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.entity.Bookmark
+import com.universalmedialibrary.data.repository.BookmarkRepository
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.services.reader.PDFSearchEngine
 import com.universalmedialibrary.services.reader.PdfReaderEngine
 import com.universalmedialibrary.services.reader.core.BookSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
+private const val MIN_ZOOM_LEVEL = 0.5f
+private const val MAX_ZOOM_LEVEL = 5f
+private const val ZOOM_STEP = 0.25f
+private const val MIN_BRIGHTNESS = 0.1f
+private const val PERCENTAGE_SCALE = 100f
+private const val ROTATION_STEP_DEGREES = 90
+private const val FULL_ROTATION_DEGREES = 360
+private const val MIN_AUTO_SEARCH_QUERY_LENGTH = 2
+
+internal fun resolvePdfUri(pathOrUri: String): Uri {
+    val trimmed = pathOrUri.trim()
+    val parsed = Uri.parse(trimmed)
+    return when (parsed.scheme?.lowercase()) {
+        "content", "file" -> parsed
+        else -> Uri.fromFile(File(trimmed))
+    }
+}
+
+@Suppress("LongParameterList")
 @HiltViewModel
 class PDFReaderViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val pdfReaderEngine: PdfReaderEngine,
+    private val pdfSearchEngine: PDFSearchEngine,
     private val readingProgressRepository: ReadingProgressRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val readerSettingsRepository: ReaderSettingsRepository,
     private val mediaItemDao: MediaItemDao
 ) : ViewModel() {
 
@@ -35,10 +68,13 @@ class PDFReaderViewModel @Inject constructor(
 
     private val _annotations = MutableStateFlow<List<Annotation>>(emptyList())
     val annotations: StateFlow<List<Annotation>> = _annotations.asStateFlow()
-    
+
     private val _bookmarks = MutableStateFlow<List<Int>>(emptyList())
     val bookmarks: StateFlow<List<Int>> = _bookmarks.asStateFlow()
+
+    private val bookmarkIdsByPage = mutableMapOf<Int, Long>()
     private var currentItemId: Long? = null
+    private var searchJob: Job? = null
 
     data class PDFReaderUiState(
         val isLoading: Boolean = false,
@@ -50,6 +86,7 @@ class PDFReaderViewModel @Inject constructor(
         val totalPages: Int = 0,
         val currentPageContent: String = "",
         val showSearch: Boolean = false,
+        val isSearching: Boolean = false,
         val searchQuery: String = "",
         val searchResults: List<SearchResult> = emptyList(),
         val zoomLevel: Float = 1.0f,
@@ -57,7 +94,9 @@ class PDFReaderViewModel @Inject constructor(
         val showPageSelector: Boolean = false,
         val showBookmarks: Boolean = false,
         val brightness: Float = 1.0f,
+        val colorMode: PdfColorMode = PdfColorMode.DAY,
         val nightMode: Boolean = false,
+        val autoMarginCrop: Boolean = false,
         val continuousScroll: Boolean = false,
         val pageRotation: Int = 0
     )
@@ -65,44 +104,146 @@ class PDFReaderViewModel @Inject constructor(
     fun loadPDF(filePath: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
-                isLoading = true, 
+                isLoading = true,
                 error = null,
                 filePath = filePath
             )
 
             try {
+                val resolvedUri = resolvePdfUri(filePath)
                 val openResult = pdfReaderEngine.open(
                     context = context,
-                    source = BookSource.File(android.net.Uri.fromFile(java.io.File(filePath)))
+                    source = BookSource.File(resolvedUri)
                 )
                 if (openResult.isFailure) {
                     throw openResult.exceptionOrNull() ?: IllegalStateException("Unable to open PDF")
                 }
 
                 val progress = pdfReaderEngine.getProgress()
-                val documentTitle = filePath.substringAfterLast("/").substringBeforeLast(".")
-                    .ifEmpty { "PDF Document" }
-                currentItemId = try {
-                    mediaItemDao.getMediaItemByFilePath(filePath)?.itemId
-                        ?: mediaItemDao.getItemByPath(filePath)?.itemId
-                } catch (_: Exception) {
-                    null
+                val totalPages = progress.totalPages
+                val documentTitle = resolveDisplayTitle(filePath, resolvedUri)
+                currentItemId = resolveMediaItemId(filePath, resolvedUri)
+
+                val restoredPage = restoreSavedPage(currentItemId, totalPages, progress.currentPage)
+                if (totalPages > 0 && restoredPage != progress.currentPage) {
+                    pdfReaderEngine.goToPage(restoredPage - 1)
                 }
+
+                loadPersistedBookmarks(currentItemId)
+                val persistedColorMode = loadPersistedColorMode()
+                val persistedAutoCrop = loadPersistedAutoMarginCrop()
 
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     isLoaded = true,
                     documentTitle = documentTitle,
-                    totalPages = progress.totalPages,
-                    currentPage = progress.currentPage,
-                    currentPageContent = "PDF loaded. Rendering page ${progress.currentPage}."
+                    totalPages = totalPages,
+                    currentPage = restoredPage,
+                    colorMode = persistedColorMode,
+                    nightMode = persistedColorMode == PdfColorMode.NIGHT,
+                    autoMarginCrop = persistedAutoCrop,
+                    currentPageContent = "PDF loaded. Rendering page $restoredPage."
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
+                    isLoaded = false,
                     error = "Failed to load PDF: ${e.message}"
                 )
             }
+        }
+    }
+
+    private suspend fun resolveMediaItemId(filePath: String, uri: Uri): Long? {
+        return try {
+            mediaItemDao.getMediaItemByFilePath(filePath)?.itemId
+                ?: mediaItemDao.getItemByPath(filePath)?.itemId
+                ?: uri.path?.takeIf { it != filePath }?.let { localPath ->
+                    mediaItemDao.getMediaItemByFilePath(localPath)?.itemId
+                        ?: mediaItemDao.getItemByPath(localPath)?.itemId
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun restoreSavedPage(itemId: Long?, totalPages: Int, fallbackPage: Int): Int {
+        if (itemId == null || totalPages <= 0) {
+            return fallbackPage.coerceAtLeast(1)
+        }
+        val savedProgress = try {
+            readingProgressRepository.getProgress(itemId).firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+        val savedPage = savedProgress?.currentPage
+        return if (savedPage != null && savedPage in 1..totalPages) {
+            savedPage
+        } else {
+            fallbackPage.coerceIn(1, totalPages)
+        }
+    }
+
+    private suspend fun loadPersistedBookmarks(itemId: Long?) {
+        bookmarkIdsByPage.clear()
+        if (itemId == null) {
+            _bookmarks.value = emptyList()
+            return
+        }
+        try {
+            val savedBookmarks = bookmarkRepository.getBookmarksForItem(itemId)
+            val pages = mutableListOf<Int>()
+            for (bookmark in savedBookmarks) {
+                val page = bookmark.page ?: continue
+                if (page > 0) {
+                    bookmarkIdsByPage[page] = bookmark.bookmarkId
+                    pages.add(page)
+                }
+            }
+            _bookmarks.value = pages.distinct().sorted()
+        } catch (_: Exception) {
+            _bookmarks.value = emptyList()
+        }
+    }
+
+    private suspend fun loadPersistedColorMode(): PdfColorMode {
+        return try {
+            PdfColorMode.fromStorageKey(readerSettingsRepository.getPdfColorMode())
+        } catch (_: Exception) {
+            PdfColorMode.DAY
+        }
+    }
+
+    private fun loadPersistedAutoMarginCrop(): Boolean {
+        return try {
+            readerSettingsRepository.getPdfAutoMarginCrop()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun resolveDisplayTitle(filePath: String, uri: Uri): String {
+        val fromContentResolver = if (uri.scheme == "content") queryContentDisplayName(uri) else null
+        val rawName = fromContentResolver
+            ?: uri.lastPathSegment?.substringAfterLast("/")
+            ?: filePath.substringAfterLast("/")
+        return rawName.substringBeforeLast(".").ifBlank { "PDF Document" }
+    }
+
+    private fun queryContentDisplayName(uri: Uri): String? {
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -134,8 +275,9 @@ class PDFReaderViewModel @Inject constructor(
 
     fun goToPage(pageNumber: Int) {
         val currentState = _uiState.value
+        if (currentState.totalPages <= 0) return
         val targetPage = pageNumber.coerceIn(1, currentState.totalPages)
-        if (targetPage != currentState.currentPage && currentState.totalPages > 0) {
+        if (targetPage != currentState.currentPage) {
             _uiState.value = currentState.copy(
                 currentPage = targetPage,
                 currentPageContent = "PDF loaded. Rendering page $targetPage."
@@ -162,51 +304,72 @@ class PDFReaderViewModel @Inject constructor(
     fun deleteAnnotation(annotationId: Long) {
         _annotations.value = _annotations.value.filter { it.id != annotationId }
     }
-    
+
     fun updateAnnotation(annotation: Annotation) {
-        _annotations.value = _annotations.value.map { 
-            if (it.id == annotation.id) annotation else it 
+        _annotations.value = _annotations.value.map {
+            if (it.id == annotation.id) annotation else it
         }
     }
 
     fun toggleSearch() {
+        val opening = !_uiState.value.showSearch
+        if (!opening) {
+            searchJob?.cancel()
+        }
         _uiState.value = _uiState.value.copy(
-            showSearch = !_uiState.value.showSearch,
-            searchQuery = if (!_uiState.value.showSearch) "" else _uiState.value.searchQuery,
-            searchResults = if (!_uiState.value.showSearch) emptyList() else _uiState.value.searchResults
+            showSearch = opening,
+            isSearching = false,
+            searchQuery = if (opening) _uiState.value.searchQuery else "",
+            searchResults = if (opening) _uiState.value.searchResults else emptyList()
         )
     }
 
     fun setSearchQuery(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
-        // Auto-search as user types
-        if (query.length >= 2) {
+        if (query.isBlank()) {
+            searchJob?.cancel()
+            _uiState.value = _uiState.value.copy(isSearching = false, searchResults = emptyList())
+        } else if (query.length >= MIN_AUTO_SEARCH_QUERY_LENGTH) {
             performSearch()
         }
     }
 
     fun performSearch() {
-        val query = _uiState.value.searchQuery
-        if (query.isNotEmpty()) {
-            viewModelScope.launch {
-                val pageRange = 1.._uiState.value.totalPages.coerceAtLeast(1)
-                val mockResults = pageRange.mapNotNull { page ->
-                    if (page == _uiState.value.currentPage || page % 5 == 0) {
-                        SearchResult(
-                            pageNumber = page,
-                            context = "...text containing '$query' found on page $page with surrounding context...",
-                            position = androidx.compose.ui.geometry.Offset(100f, (page * 50).toFloat())
-                        )
-                    } else null
-                }
+        val query = _uiState.value.searchQuery.trim()
+        if (query.isEmpty()) {
+            _uiState.value = _uiState.value.copy(isSearching = false, searchResults = emptyList())
+            return
+        }
 
-                _uiState.value = _uiState.value.copy(searchResults = mockResults)
+        val searchablePath = pdfReaderEngine.bookId.ifBlank { _uiState.value.filePath }
+        if (searchablePath.isBlank()) return
+
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSearching = true)
+            val engineResults = try {
+                pdfSearchEngine.searchInPDF(filePath = searchablePath, query = query)
+            } catch (_: Exception) {
+                emptyList()
             }
+            val mappedResults = engineResults.map { match ->
+                SearchResult(
+                    pageNumber = match.pageNumber,
+                    context = match.context,
+                    position = Offset(match.matchPosition.toFloat(), 0f)
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                isSearching = false,
+                searchResults = mappedResults
+            )
         }
     }
-    
+
     fun clearSearch() {
+        searchJob?.cancel()
         _uiState.value = _uiState.value.copy(
+            isSearching = false,
             searchQuery = "",
             searchResults = emptyList()
         )
@@ -217,35 +380,43 @@ class PDFReaderViewModel @Inject constructor(
     }
 
     fun setZoomLevel(level: Float) {
-        _uiState.value = _uiState.value.copy(zoomLevel = level.coerceIn(0.5f, 5f))
+        _uiState.value = _uiState.value.copy(zoomLevel = level.coerceIn(MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL))
     }
-    
+
     fun zoomIn() {
-        val currentZoom = _uiState.value.zoomLevel
-        setZoomLevel(currentZoom + 0.25f)
+        setZoomLevel(_uiState.value.zoomLevel + ZOOM_STEP)
     }
-    
+
     fun zoomOut() {
-        val currentZoom = _uiState.value.zoomLevel
-        setZoomLevel(currentZoom - 0.25f)
+        setZoomLevel(_uiState.value.zoomLevel - ZOOM_STEP)
     }
-    
+
     fun resetZoom() {
         _uiState.value = _uiState.value.copy(
             zoomLevel = 1f,
-            zoomMode = ZoomMode.FIT_WIDTH
+            zoomMode = ZoomMode.FIT_PAGE
         )
     }
 
     suspend fun renderCurrentPage(width: Int, height: Int): Bitmap? {
         val pageIndex = (_uiState.value.currentPage - 1).coerceAtLeast(0)
-        return pdfReaderEngine.renderPage(pageIndex, width, height)
+        return pdfReaderEngine.renderPage(
+            pageIndex = pageIndex,
+            width = width,
+            height = height,
+            autoCropMargins = _uiState.value.autoMarginCrop
+        )
+    }
+
+    suspend fun getCurrentPageDimensions(): Pair<Int, Int>? {
+        val pageIndex = (_uiState.value.currentPage - 1).coerceAtLeast(0)
+        return pdfReaderEngine.getPageDimensions(pageIndex)
     }
 
     fun showPageSelector() {
         _uiState.value = _uiState.value.copy(showPageSelector = true)
     }
-    
+
     fun hidePageSelector() {
         _uiState.value = _uiState.value.copy(showPageSelector = false)
     }
@@ -253,51 +424,122 @@ class PDFReaderViewModel @Inject constructor(
     fun showBookmarks() {
         _uiState.value = _uiState.value.copy(showBookmarks = true)
     }
-    
+
     fun hideBookmarks() {
         _uiState.value = _uiState.value.copy(showBookmarks = false)
     }
-    
+
     fun toggleBookmark() {
-        val currentPage = _uiState.value.currentPage
-        val currentBookmarks = _bookmarks.value.toMutableList()
-        
-        if (currentPage in currentBookmarks) {
-            currentBookmarks.remove(currentPage)
-        } else {
-            currentBookmarks.add(currentPage)
-            currentBookmarks.sort()
-        }
-        
-        _bookmarks.value = currentBookmarks
+        toggleBookmarkForPage(_uiState.value.currentPage)
     }
-    
+
+    fun toggleBookmarkForPage(page: Int) {
+        val itemId = currentItemId
+        val currentlyBookmarked = page in _bookmarks.value
+
+        if (itemId == null) {
+            val updated = _bookmarks.value.toMutableList()
+            if (currentlyBookmarked) {
+                updated.remove(page)
+            } else {
+                updated.add(page)
+                updated.sort()
+            }
+            _bookmarks.value = updated
+            return
+        }
+
+        viewModelScope.launch {
+            if (currentlyBookmarked) {
+                removeBookmarkFromRepository(itemId, page)
+            } else {
+                addBookmarkToRepository(itemId, page)
+            }
+        }
+    }
+
+    private suspend fun addBookmarkToRepository(itemId: Long, page: Int) {
+        val totalPages = _uiState.value.totalPages
+        val percentage = if (totalPages > 0) page.toFloat() / totalPages.toFloat() else 0f
+        try {
+            val id = bookmarkRepository.insertBookmark(
+                Bookmark(
+                    itemId = itemId,
+                    title = "Page $page",
+                    page = page,
+                    position = page.toLong(),
+                    percentage = percentage,
+                    bookmarkType = "MANUAL"
+                )
+            )
+            bookmarkIdsByPage[page] = id
+        } catch (_: SQLiteConstraintException) {
+            // Unindexed item - fall back to session-only bookmark state
+        }
+        _bookmarks.value = (_bookmarks.value + page).distinct().sorted()
+    }
+
+    private suspend fun removeBookmarkFromRepository(itemId: Long, page: Int) {
+        try {
+            val cachedId = bookmarkIdsByPage.remove(page)
+            if (cachedId != null) {
+                bookmarkRepository.deleteBookmark(cachedId)
+            } else {
+                val matching = bookmarkRepository.getBookmarksForItem(itemId).filter { it.page == page }
+                matching.forEach { bookmarkRepository.deleteBookmark(it.bookmarkId) }
+            }
+        } catch (_: Exception) {
+            // Keep UI state consistent even if deletion fails
+        }
+        _bookmarks.value = _bookmarks.value.filter { it != page }
+    }
+
     fun isCurrentPageBookmarked(): Boolean {
         return _uiState.value.currentPage in _bookmarks.value
     }
-    
+
     fun setBrightness(brightness: Float) {
-        _uiState.value = _uiState.value.copy(brightness = brightness.coerceIn(0.1f, 1f))
+        _uiState.value = _uiState.value.copy(brightness = brightness.coerceIn(MIN_BRIGHTNESS, 1f))
     }
-    
+
+    fun setColorMode(mode: PdfColorMode) {
+        _uiState.value = _uiState.value.copy(
+            colorMode = mode,
+            nightMode = mode == PdfColorMode.NIGHT
+        )
+        viewModelScope.launch {
+            runCatching { readerSettingsRepository.setPdfColorMode(mode.storageKey) }
+        }
+    }
+
     fun toggleNightMode() {
-        _uiState.value = _uiState.value.copy(nightMode = !_uiState.value.nightMode)
+        val nextMode = if (_uiState.value.colorMode == PdfColorMode.NIGHT) {
+            PdfColorMode.DAY
+        } else {
+            PdfColorMode.NIGHT
+        }
+        setColorMode(nextMode)
     }
-    
+
+    fun setAutoMarginCrop(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(autoMarginCrop = enabled)
+        runCatching { readerSettingsRepository.setPdfAutoMarginCrop(enabled) }
+    }
+
     fun toggleContinuousScroll() {
         _uiState.value = _uiState.value.copy(continuousScroll = !_uiState.value.continuousScroll)
     }
-    
+
     fun rotatePage() {
         val currentRotation = _uiState.value.pageRotation
-        val newRotation = (currentRotation + 90) % 360
+        val newRotation = (currentRotation + ROTATION_STEP_DEGREES) % FULL_ROTATION_DEGREES
         _uiState.value = _uiState.value.copy(pageRotation = newRotation)
     }
-    
+
     fun getAnnotationsForPage(page: Int): List<Annotation> {
         return _annotations.value.filter { it.pageNumber == page }
     }
-    
+
     fun exportAnnotations(): String {
         val annotations = _annotations.value
         return buildString {
@@ -305,7 +547,7 @@ class PDFReaderViewModel @Inject constructor(
             appendLine("Document: ${_uiState.value.documentTitle}")
             appendLine("Total Annotations: ${annotations.size}")
             appendLine("---")
-            
+
             annotations.groupBy { it.pageNumber }.forEach { (page, pageAnnotations) ->
                 appendLine("\nPage $page:")
                 pageAnnotations.forEach { annotation ->
@@ -322,84 +564,20 @@ class PDFReaderViewModel @Inject constructor(
             readingProgressRepository.updateProgress(
                 itemId = itemId,
                 currentPage = state.currentPage,
-                percentage = if (state.totalPages > 0) (state.currentPage.toFloat() / state.totalPages.toFloat()) * 100f else 0f,
+                percentage = if (state.totalPages > 0) {
+                    (state.currentPage.toFloat() / state.totalPages.toFloat()) * PERCENTAGE_SCALE
+                } else {
+                    0f
+                },
                 currentChapter = state.currentPage,
                 currentPosition = state.currentPage.toLong()
             )
         }
     }
 
-    private fun generateSamplePDFContent(pageNumber: Int): String {
-        return """
-Page $pageNumber
-
-This is sample content for page $pageNumber of the PDF document. The Enhanced PDF Reader provides comprehensive tools for viewing and interacting with PDF documents.
-
-Key Features:
-
-1. Zoom Controls
-   • Pinch-to-zoom for intuitive scaling
-   • Double-tap to zoom in/out quickly
-   • Zoom level indicator (50% - 500%)
-   • Fit Width and Fit Page modes
-   • Reset zoom button
-
-2. Text Selection & Copy
-   • Enable text selection mode
-   • Select any text in the document
-   • Copy to clipboard functionality
-   • Highlight selected text
-   
-3. Navigation
-   • Page slider for quick navigation
-   • Go to specific page dialog
-   • Previous/Next page buttons
-   • Page thumbnail strip
-   • Bookmark pages for later
-
-4. Annotations
-   • Highlight important text
-   • Add notes to pages
-   • Draw freehand annotations
-   • Strikethrough text
-   • View and manage annotations
-
-5. Search
-   • Full-text search
-   • Navigate between results
-   • Highlighted search matches
-
-6. Reading Settings
-   • Adjustable brightness
-   • Night mode for dark reading
-   • Continuous scroll mode
-   • Page rotation
-
-Sample paragraph for page $pageNumber:
-
-Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.
-
-Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-
-Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.
-
-Additional content for testing scroll and zoom functionality on page $pageNumber. This paragraph is added to demonstrate how the reader handles longer content and multiple sections within a single page.
-
-The PDF reader supports various document features including:
-• Tables and formatted data
-• Images and graphics
-• Hyperlinks
-• Form fields
-• Security features
-
-[End of Page $pageNumber]
-        """.trimIndent()
-    }
-
     override fun onCleared() {
-        viewModelScope.launch {
-            pdfReaderEngine.close()
-        }
+        searchJob?.cancel()
+        pdfReaderEngine.closeSync()
         super.onCleared()
     }
 }

@@ -223,8 +223,12 @@ fun MediaServerSettingsScreen(
         ConfirmationDialog(
             title = "Delete ${server.type.displayName} server?",
             message = "Remove \"${server.name}\" (${server.url}) and its saved credentials?",
-            confirmLabel = "Delete",
+            confirmLabel = "Delete server",
             dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Server: ${server.name}",
+                "URL: ${server.url}"
+            ),
             onConfirm = {
                 viewModel.stageDeleteServer(server)
                 serverPendingConfirmation = null

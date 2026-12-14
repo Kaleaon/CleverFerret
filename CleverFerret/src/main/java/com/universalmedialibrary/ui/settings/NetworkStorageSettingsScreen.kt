@@ -161,8 +161,12 @@ fun NetworkStorageSettingsScreen(
         ConfirmationDialog(
             title = "Delete ${storage.type.displayName} storage?",
             message = "Remove \"${storage.name}\" (${storage.url}) and its saved credentials?",
-            confirmLabel = "Delete",
+            confirmLabel = "Delete share",
             dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Share: ${storage.name}",
+                "Location: ${storage.url}"
+            ),
             onConfirm = {
                 viewModel.stageDeleteStorage(storage)
                 storagePendingConfirmation = null

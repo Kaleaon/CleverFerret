@@ -35,6 +35,7 @@ import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.theme.toCleverFerretTheme
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.reader.EPUBReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import kotlinx.coroutines.launch
 import java.io.File
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
@@ -173,11 +174,18 @@ fun NavGraphBuilder.playerRoutes(
     ) { backStackEntry ->
         val uriString = Uri.decode(backStackEntry.arguments?.getString("uri") ?: "")
         val fileName = Uri.decode(backStackEntry.arguments?.getString("name") ?: "")
-        DocumentReaderScreen(
-            uriString = uriString,
-            fileName = fileName,
-            onBack = { navController.popBackStack() }
-        )
+        if (isPdfDocumentRoute(uriString = uriString, fileName = fileName)) {
+            EnhancedPDFReaderScreen(
+                pdfFilePath = uriString,
+                onBack = { navController.popBackStack() }
+            )
+        } else {
+            DocumentReaderScreen(
+                uriString = uriString,
+                fileName = fileName,
+                onBack = { navController.popBackStack() }
+            )
+        }
     }
 
     composable(
@@ -197,14 +205,19 @@ fun NavGraphBuilder.playerRoutes(
     ) { backStackEntry ->
         val path = backStackEntry.arguments?.getString("path") ?: ""
         val decodedPath = remember(path) { Uri.decode(path) }
-        val fileName = remember(decodedPath) { File(decodedPath).name }
 
-        DocumentReaderScreen(
-            uriString = decodedPath,
-            fileName = fileName,
+        EnhancedPDFReaderScreen(
+            pdfFilePath = decodedPath,
             onBack = { navController.popBackStack() }
         )
     }
 
     // =====================================================================
+}
+
+internal fun isPdfDocumentRoute(uriString: String, fileName: String): Boolean {
+    val cleanFileName = fileName.trim()
+    val cleanUri = uriString.substringBefore('?').substringBefore('#').trim()
+    return cleanFileName.endsWith(".pdf", ignoreCase = true) ||
+        cleanUri.endsWith(".pdf", ignoreCase = true)
 }
