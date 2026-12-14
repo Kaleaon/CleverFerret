@@ -82,7 +82,7 @@ interface MetadataDao {
     @Query("SELECT * FROM metadata_common WHERE itemId = :itemId")
     suspend fun getCommonMetadata(itemId: Long): MetadataCommon?
 
-    @Query("SELECT * FROM metadata_common WHERE title LIKE '%' || :query || '%' OR summary LIKE '%' || :query || '%'")
+    @Query("SELECT * FROM metadata_common WHERE isVerified = 1 AND (title LIKE '%' || :query || '%' OR summary LIKE '%' || :query || '%')")
     suspend fun searchByTitle(query: String): List<MetadataCommon>
 
     // Additional method for MediaRepository
@@ -381,6 +381,46 @@ interface MetadataDao {
         WHERE mb.itemId IN (:itemIds)
     """)
     suspend fun getSeriesBatch(itemIds: List<Long>): List<ItemSeries>
+
+    @Query("""
+        SELECT ipr.itemId, p.name
+        FROM people p
+        INNER JOIN item_person_role ipr ON p.personId = ipr.personId
+        WHERE ipr.itemId IN (:itemIds) AND ipr.role IN ('AUTHOR', 'ARTIST', 'DIRECTOR', 'CREATOR')
+        ORDER BY ipr.itemId
+    """)
+    suspend fun getCreatorsBatch(itemIds: List<Long>): List<ItemAuthor>
+
+    @Query("""
+        SELECT ig.itemId, g.name
+        FROM genre g
+        INNER JOIN item_genre ig ON g.genreId = ig.genreId
+        WHERE ig.itemId IN (:itemIds)
+        ORDER BY ig.itemId, g.name
+    """)
+    suspend fun getGenresBatch(itemIds: List<Long>): List<ItemGenreName>
+
+    @Query("""
+        SELECT mm.* FROM metadata_movie mm
+        INNER JOIN metadata_common mc ON mm.itemId = mc.itemId
+        WHERE mm.itemId IN (:itemIds) AND mc.isVerified = 1
+    """)
+    suspend fun getMetadataMovieBatch(itemIds: List<Long>): List<MetadataMovie>
+
+    @Query("""
+        SELECT mt.* FROM metadata_music_track mt
+        INNER JOIN metadata_common mc ON mt.itemId = mc.itemId
+        WHERE mt.itemId IN (:itemIds) AND mc.isVerified = 1
+    """)
+    suspend fun getMetadataMusicTrackBatch(itemIds: List<Long>): List<MetadataMusicTrack>
+
+    /**
+     * Data class for batch genre queries
+     */
+    data class ItemGenreName(
+        val itemId: Long,
+        val name: String
+    )
     
     /**
      * Data class for batch author queries

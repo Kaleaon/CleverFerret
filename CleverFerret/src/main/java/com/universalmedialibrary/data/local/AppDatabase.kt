@@ -225,7 +225,7 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ScanMutationJournal::class
 
     ],
-    version = 54,
+    version = 55,
     exportSchema = false
 )
 @TypeConverters(
@@ -409,8 +409,10 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_50_51,
                         AppDatabaseMigrations.MIGRATION_51_52,
                         AppDatabaseMigrations.MIGRATION_52_53,
-                        AppDatabaseMigrations.MIGRATION_53_54
+                        AppDatabaseMigrations.MIGRATION_53_54,
+                        AppDatabaseMigrations.MIGRATION_54_55
                     )
+                    .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
                 .build()
                 INSTANCE = instance

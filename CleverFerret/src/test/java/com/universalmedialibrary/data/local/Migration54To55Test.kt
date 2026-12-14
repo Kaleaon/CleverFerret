@@ -16,18 +16,18 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
-class Migration53To54Test {
+class Migration54To55Test {
 
     @Test
-    fun `migrating v53 staged_metadata_candidates to v54 preserves existing rows with null payload columns`() {
+    fun `migrating v54 staged_metadata_candidates to v55 preserves existing rows with null payload columns`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbName = "migration_53_54_test.db"
+        val dbName = "migration_54_55_test.db"
         context.deleteDatabase(dbName)
 
         val config = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(dbName)
             .callback(
-                object : SupportSQLiteOpenHelper.Callback(53) {
+                object : SupportSQLiteOpenHelper.Callback(54) {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         db.execSQL(
                             """
@@ -76,7 +76,7 @@ class Migration53To54Test {
                 """.trimIndent()
             )
 
-            AppDatabaseMigrations.MIGRATION_53_54.migrate(db)
+            AppDatabaseMigrations.MIGRATION_54_55.migrate(db)
 
             db.query(
                 "SELECT itemId, title, mediaType, mediaPayloadJson FROM staged_metadata_candidates WHERE itemId = 42"

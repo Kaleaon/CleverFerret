@@ -845,6 +845,14 @@ class MetadataStagingRepositoryTest {
         override suspend fun getMetadataBookBatch(itemIds: List<Long>): List<MetadataBook> = itemIds.mapNotNull { bookMap[it] }
         override suspend fun getAuthorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
         override suspend fun getSeriesBatch(itemIds: List<Long>): List<MetadataDao.ItemSeries> = emptyList()
+        override suspend fun getCreatorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
+        override suspend fun getGenresBatch(itemIds: List<Long>): List<MetadataDao.ItemGenreName> = emptyList()
+        override suspend fun getMetadataMovieBatch(
+            itemIds: List<Long>
+        ): List<com.universalmedialibrary.data.local.entity.MetadataMovie> = emptyList()
+        override suspend fun getMetadataMusicTrackBatch(
+            itemIds: List<Long>
+        ): List<com.universalmedialibrary.data.local.entity.MetadataMusicTrack> = emptyList()
 
         override suspend fun getCommonMetadataByItemId(itemId: Long): MetadataCommon? = map[itemId]
         override suspend fun getGenresForItem(itemId: Long): List<Genre> =
@@ -881,6 +889,10 @@ class MetadataStagingRepositoryTest {
         override fun getMediaItemsForLibrary(libraryId: Long): Flow<List<MediaItem>> =
             MutableStateFlow(map.values.filter { it.libraryId == libraryId })
         override suspend fun getMediaItemById(itemId: Long): MediaItem? = map[itemId]
+        override suspend fun getMediaItemsByIds(itemIds: List<Long>): List<MediaItem> = itemIds.mapNotNull { map[it] }
+        override suspend fun deleteMediaItemsByIds(itemIds: List<Long>) {
+            itemIds.forEach { map.remove(it) }
+        }
         override suspend fun getMediaItemByFilePath(filePath: String): MediaItem? =
             map.values.find { it.filePath == filePath }
         override suspend fun getExistingFilePaths(filePaths: List<String>): List<String> =

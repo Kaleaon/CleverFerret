@@ -221,12 +221,38 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
-    fun `migration 53_54 adds mediaType and mediaPayloadJson columns to staged_metadata_candidates`() {
-        val database = mockk<SupportSQLiteDatabase>()
+    fun `migration 53_54 installs all canonical FTS triggers and runs verified backfill`() {
+        val database = mockk<SupportSQLiteDatabase>(relaxed = true)
         val executedSql = mutableListOf<String>()
         every { database.execSQL(capture(executedSql)) } just runs
 
         AppDatabaseMigrations.MIGRATION_53_54.migrate(database)
+
+        MediaFtsTriggerInstaller.EXPECTED_TRIGGER_NAMES.forEach { triggerName ->
+            assertThat(
+                executedSql.any { it.contains("CREATE TRIGGER IF NOT EXISTS $triggerName") }
+            ).isTrue()
+        }
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE TRIGGER IF NOT EXISTS metadata_common_ai") &&
+                    it.contains("WHEN NEW.isVerified = 1")
+            }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("INSERT INTO media_fts") && it.contains("mc.isVerified = 1")
+            }
+        ).isTrue()
+    }
+
+    @Test
+    fun `migration 54_55 adds mediaType and mediaPayloadJson columns to staged_metadata_candidates`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_54_55.migrate(database)
 
         assertThat(executedSql).hasSize(2)
         assertThat(

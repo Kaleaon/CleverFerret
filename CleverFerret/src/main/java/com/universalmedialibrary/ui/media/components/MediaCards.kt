@@ -140,6 +140,7 @@ enum class MediaType(val color: Color, val icon: ImageVector) {
 /**
  * Compact list item for dense views
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaListItem(
     item: MediaItem,
@@ -147,19 +148,31 @@ fun MediaListItem(
     modifier: Modifier = Modifier,
     showImage: Boolean = true,
     showProgress: Boolean = true,
-    trailing: @Composable (() -> Unit)? = null
+    trailing: @Composable (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.accessibleClickable(
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(MediaCorners.SM),
+            onClick = onClick
+        )
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .accessibleClickable(
-                interactionSource = interactionSource,
-                shape = RoundedCornerShape(MediaCorners.SM),
-                onClick = onClick
-            ),
+            .then(clickModifier),
         color = if (isHovered) MediaColors.BackgroundHover else Color.Transparent,
         shape = RoundedCornerShape(MediaCorners.SM)
     ) {

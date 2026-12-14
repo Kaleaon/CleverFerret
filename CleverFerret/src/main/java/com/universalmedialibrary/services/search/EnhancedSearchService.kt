@@ -43,6 +43,7 @@ class EnhancedSearchService @Inject constructor(
     private val searchHistoryDao = database.searchHistoryDao()
     private val tagDao = database.unifiedTagDao()
     private val mediaFtsDao = database.mediaFtsDao()
+    private val ftsSearchFacade = FtsSearchFacade(mediaFtsDao, mediaItemDao, metadataDao)
 
     private val json = Json {
         encodeDefaults = false
@@ -54,56 +55,44 @@ class EnhancedSearchService @Inject constructor(
      */
     suspend fun search(query: SearchQuery): List<SearchResult> {
         val results = mutableListOf<SearchResult>()
-        val ftsQuery = formatFtsQuery(query.textQuery)
+        val ftsQuery = ftsSearchFacade.formatFtsQuery(query.textQuery)
 
         if (ftsQuery.isNotEmpty()) {
-            val ftsResults = mediaFtsDao.searchFts(ftsQuery, limit = query.limit * 2)
-            val localItemIds = ftsResults.filter { it.itemSource == "LOCAL" }.map { it.itemId }
-
-            val localMediaItems = if (localItemIds.isNotEmpty()) {
-                localItemIds.mapNotNull { mediaItemDao.getMediaItemById(it) }
-            } else {
-                emptyList()
-            }
+            val facadeResult = ftsSearchFacade.search(
+                query = query.textQuery,
+                mediaTypes = query.filters.mediaTypes,
+                minRating = query.filters.minRating,
+                limit = query.limit * 2
+            )
+            val localMatches = facadeResult.localMatches
 
             val requiredTags = query.filters.tags
                 .map { it.trim().lowercase(Locale.getDefault()) }
                 .filter { it.isNotEmpty() }
                 .toSet()
 
-            val tagsByItem: Map<Long, List<String>> = if (requiredTags.isNotEmpty() && localMediaItems.isNotEmpty()) {
-                localMediaItems.associate { item ->
-                    val tags = tagDao.getTagsForItemSync(item.itemId)
+            val tagsByItem: Map<Long, List<String>> = if (requiredTags.isNotEmpty() && localMatches.isNotEmpty()) {
+                localMatches.associate { match ->
+                    val tags = tagDao.getTagsForItemSync(match.mediaItem.itemId)
                         .map { it.name.lowercase(Locale.getDefault()) }
-                    item.itemId to tags
+                    match.mediaItem.itemId to tags
                 }
             } else {
                 emptyMap()
             }
 
-            val metadataByItem: Map<Long, MetadataCommon> = if (localMediaItems.isNotEmpty()) {
-                metadataDao.getMetadataCommonBatch(localMediaItems.map { it.itemId })
-                    .filter { it.isVerified }
-                    .associateBy { it.itemId }
-            } else {
-                emptyMap()
+            val filteredLocal = localMatches.filter { match ->
+                matchesFilters(match.mediaItem, match.metadata, query.filters, requiredTags, tagsByItem)
             }
 
-            // Apply filters to local items
-            val filteredLocal = localMediaItems.filter { item ->
-                val metadata = metadataByItem[item.itemId]
-                matchesFilters(item, metadata, query.filters, requiredTags, tagsByItem)
-            }
-
-            // Convert local items
-            val localResults = filteredLocal.map { item ->
-                val metadata = metadataByItem[item.itemId]
-                val ftsItem = ftsResults.find { it.itemSource == "LOCAL" && it.itemId == item.itemId }
+            val localResults = filteredLocal.map { match ->
+                val item = match.mediaItem
+                val metadata = match.metadata
                 val score = calculateRelevance(item, query.textQuery)
                 SearchResult(
                     itemId = item.itemId,
                     title = metadata?.title ?: item.fileName,
-                    subtitle = ftsItem?.creator ?: extractSubtitle(item),
+                    subtitle = match.creator ?: extractSubtitle(item),
                     mediaType = item.mediaType,
                     thumbnailUrl = metadata?.coverImagePath,
                     relevanceScore = score,
@@ -112,26 +101,24 @@ class EnhancedSearchService @Inject constructor(
             }
             results.addAll(localResults)
 
-            // Convert Plex synced items
-            val plexResults = ftsResults.filter { it.itemSource == "PLEX" }.mapNotNull { ftsItem ->
-                if (query.filters.mediaTypes.isNotEmpty() && ftsItem.mediaType != null && ftsItem.mediaType !in query.filters.mediaTypes) {
-                    return@mapNotNull null
-                }
+            // Convert synced external items
+            val externalResults = facadeResult.externalMatches.map { ftsItem ->
                 SearchResult(
                     itemId = 1_000_000_000L + ftsItem.itemId,
                     title = ftsItem.title ?: "Synced Item",
-                    subtitle = ftsItem.creator ?: ftsItem.summary ?: "Plex Sync",
+                    subtitle = ftsItem.creator ?: ftsItem.summary ?: "${ftsItem.itemSource} Sync",
                     mediaType = ftsItem.mediaType ?: "MOVIE",
                     thumbnailUrl = null,
                     relevanceScore = 50f,
                     highlights = emptyList()
                 )
             }
-            results.addAll(plexResults)
+            results.addAll(externalResults)
 
         } else {
             // Search media items fallback for empty text query
             val mediaItems = mediaItemDao.getAllMediaItems().take(query.limit)
+            val hydratedItems = ftsSearchFacade.hydrateItems(mediaItems)
 
             val requiredTags = query.filters.tags
                 .map { it.trim().lowercase(Locale.getDefault()) }
@@ -148,26 +135,18 @@ class EnhancedSearchService @Inject constructor(
                 emptyMap()
             }
 
-            val metadataByItem: Map<Long, MetadataCommon> = if (mediaItems.isNotEmpty()) {
-                metadataDao.getMetadataCommonBatch(mediaItems.map { it.itemId })
-                    .filter { it.isVerified }
-                    .associateBy { it.itemId }
-            } else {
-                emptyMap()
-            }
-
             // Apply filters
-            val filtered = mediaItems.filter { item ->
-                val metadata = metadataByItem[item.itemId]
-                matchesFilters(item, metadata, query.filters, requiredTags, tagsByItem)
+            val filtered = hydratedItems.filter { match ->
+                matchesFilters(match.mediaItem, match.metadata, query.filters, requiredTags, tagsByItem)
             }
 
-            results.addAll(filtered.map { item ->
-                val metadata = metadataByItem[item.itemId]
+            results.addAll(filtered.map { match ->
+                val item = match.mediaItem
+                val metadata = match.metadata
                 SearchResult(
                     itemId = item.itemId,
                     title = metadata?.title ?: item.fileName,
-                    subtitle = extractSubtitle(item),
+                    subtitle = match.creator ?: extractSubtitle(item),
                     mediaType = item.mediaType,
                     thumbnailUrl = metadata?.coverImagePath,
                     relevanceScore = calculateRelevance(item, query.textQuery),
@@ -193,13 +172,8 @@ class EnhancedSearchService @Inject constructor(
         return sortedResults
     }
 
-    private fun formatFtsQuery(userQuery: String): String {
-        val sanitized = userQuery.replace(Regex("[^a-zA-Z0-9\\s]"), " ").trim()
-        if (sanitized.isEmpty()) return ""
-        val tokens = sanitized.split("\\s+".toRegex()).filter { it.isNotBlank() }
-        if (tokens.isEmpty()) return ""
-        return tokens.joinToString(" ") { "$it*" }
-    }
+    private fun formatFtsQuery(userQuery: String): String =
+        ftsSearchFacade.formatFtsQuery(userQuery)
 
     /**
      * Get search suggestions based on history and content

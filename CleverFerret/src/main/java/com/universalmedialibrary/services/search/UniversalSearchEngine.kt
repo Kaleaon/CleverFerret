@@ -28,11 +28,19 @@ import javax.inject.Singleton
 @Singleton
 class UniversalSearchEngine @Inject constructor(
     private val mediaItemDao: MediaItemDao,
+    @Suppress("UnusedPrivateProperty")
     private val metadataDao: MetadataDao,
     private val tagRepository: TagRepository,
     private val tagHierarchyDao: TagHierarchyDao,
-    private val searchHistoryDao: SearchHistoryDao
+    private val searchHistoryDao: SearchHistoryDao,
+    private val ftsSearchFacade: FtsSearchFacade
 ) {
+
+    private companion object {
+        const val SCORE_CREATOR_MATCH = 45f
+        const val SCORE_TAG_MATCH = 35f
+        const val SCORE_FTS_MATCH = 15f
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -111,50 +119,70 @@ class UniversalSearchEngine @Inject constructor(
         limit: Int,
         offset: Int
     ): List<EngineSearchResult> {
-        // Get items matching the query
-        val items = mediaItemDao.searchMediaItems(
-            query = if (textQuery.isNotEmpty()) "%$textQuery%" else "%",
-            mediaTypes = mediaTypes.ifEmpty { null },
-            minRating = filters.minRating,
-            maxRating = null,
-            isFavorite = null,
-            limit = limit + offset // Get extra for offset
-        )
+        val fetchLimit = limit + offset
+        val hydratedMatches = if (textQuery.isNotEmpty()) {
+            ftsSearchFacade.search(
+                query = textQuery,
+                mediaTypes = mediaTypes,
+                minRating = filters.minRating,
+                limit = fetchLimit
+            ).localMatches
+        } else {
+            val items = mediaItemDao.searchMediaItems(
+                query = "%",
+                mediaTypes = mediaTypes.ifEmpty { null },
+                minRating = filters.minRating,
+                maxRating = null,
+                isFavorite = null,
+                limit = fetchLimit
+            )
+            ftsSearchFacade.hydrateItems(items)
+        }
 
         // Filter by tags if specified
-        val tagFilteredItems = if (tagIds.isNotEmpty()) {
-            items.filter { item ->
-                val itemTagIds = tagRepository.getTagsForItem(item.itemId)
+        val tagFilteredMatches = if (tagIds.isNotEmpty()) {
+            hydratedMatches.filter { match ->
+                val itemTagIds = tagRepository.getTagsForItem(match.mediaItem.itemId)
                     .first()
                     .map { it.tagId }
                 tagIds.any { it in itemTagIds }
             }
         } else {
-            items
+            hydratedMatches
+        }
+
+        val genreFilteredMatches = if (filters.genres.isNotEmpty()) {
+            val requiredGenres = filters.genres.map { it.lowercase() }.toSet()
+            tagFilteredMatches.filter { match ->
+                match.genres.any { it.lowercase() in requiredGenres }
+            }
+        } else {
+            tagFilteredMatches
         }
 
         // Convert to search results with relevance scoring
-        val results = tagFilteredItems.mapNotNull { item ->
-            val metadata = metadataDao.getMetadataCommonByItemId(item.itemId)
-            val relevanceScore = calculateRelevance(item, metadata, textQuery, tagIds)
+        val results = genreFilteredMatches.mapNotNull { match ->
+            val item = match.mediaItem
+            val metadata = match.metadata
+            val relevanceScore = calculateRelevance(match, textQuery, tagIds)
 
-            if (relevanceScore <= 0) return@mapNotNull null
+            if (relevanceScore <= 0f) return@mapNotNull null
 
             EngineSearchResult(
                 itemId = item.itemId,
-                title = metadata?.title ?: item.fileName.substringBeforeLast('.'),
-                subtitle = "", // Creator would come from People table
+                title = match.displayTitle,
+                subtitle = match.creator.orEmpty(),
                 mediaType = item.mediaType,
                 thumbnailUrl = metadata?.coverImagePath ?: item.thumbnailPath,
                 relevanceScore = relevanceScore,
-                matchHighlights = findMatchHighlights(item, metadata, textQuery),
+                matchHighlights = findMatchHighlights(match, textQuery),
                 metadata = EngineSearchResultMetadata(
-                    creator = null, // Would fetch from People table with AUTHOR role
+                    creator = match.creator,
                     year = metadata?.year,
-                    rating = metadata?.rating ?: metadata?.userRating,
-                    genres = emptyList(), // Would fetch from genre table
-                    duration = null, // Would fetch for audio/video
-                    pageCount = null, // Would fetch for books
+                    rating = match.effectiveRating,
+                    genres = match.genres,
+                    duration = match.durationMs,
+                    pageCount = match.pageCount,
                     fileSize = item.fileSize,
                     lastAccessed = if (item.lastPlayed > 0) item.lastPlayed else null,
                     isFavorite = item.isFavorite,
@@ -182,33 +210,48 @@ class UniversalSearchEngine @Inject constructor(
      * Calculate relevance score for a search result
      */
     private fun calculateRelevance(
-        item: MediaItem,
-        metadata: MetadataCommon?,
+        match: FtsSearchFacade.HydratedFtsMatch,
         textQuery: String,
         tagIds: List<Long>
     ): Float {
         if (textQuery.isEmpty() && tagIds.isEmpty()) return 0.5f
 
+        val item = match.mediaItem
+        val metadata = match.metadata
         var score = 0f
         val query = textQuery.lowercase()
 
         if (query.isNotEmpty()) {
-            // Title match (highest weight)
-            val title = (metadata?.title ?: item.fileName).lowercase()
+            val title = match.displayTitle.lowercase()
             when {
                 title == query -> score += 100f
                 title.startsWith(query) -> score += 80f
                 title.contains(query) -> score += 50f
             }
 
-            // Summary/description match
+            match.creator?.lowercase()?.let { creator ->
+                if (creator.contains(query)) score += SCORE_CREATOR_MATCH
+            }
+
+            match.tags?.lowercase()?.let { tags ->
+                if (tags.contains(query)) score += SCORE_TAG_MATCH
+            }
+
+            match.series?.lowercase()?.let { series ->
+                if (series.contains(query)) score += 30f
+            }
+
             metadata?.summary?.lowercase()?.let { summary ->
                 if (summary.contains(query)) score += 20f
             }
 
-            // File name match (lower weight)
             if (item.fileName.lowercase().contains(query)) {
                 score += 10f
+            }
+
+            // Ensure valid FTS matches (e.g. multi-token or stemmed matches) are never dropped
+            if (score == 0f && match.ftsResult != null) {
+                score += SCORE_FTS_MATCH
             }
         }
 
@@ -236,8 +279,7 @@ class UniversalSearchEngine @Inject constructor(
      * Find text match highlights for search result
      */
     private fun findMatchHighlights(
-        item: MediaItem,
-        metadata: MetadataCommon?,
+        match: FtsSearchFacade.HydratedFtsMatch,
         textQuery: String
     ): List<MatchHighlight> {
         if (textQuery.isEmpty()) return emptyList()
@@ -245,15 +287,11 @@ class UniversalSearchEngine @Inject constructor(
         val highlights = mutableListOf<MatchHighlight>()
         val query = textQuery.lowercase()
 
-        // Check title
-        val title = metadata?.title ?: item.fileName.substringBeforeLast('.')
-        findHighlightsInText(title, query, "title")?.let { highlights.add(it) }
-
-        // Note: Creator would come from People table with AUTHOR role
-        // Skipped for now since it requires a separate query
-
-        // Check summary (show first match with context)
-        metadata?.summary?.let { summary ->
+        findHighlightsInText(match.displayTitle, query, "title")?.let { highlights.add(it) }
+        match.creator?.let { creator ->
+            findHighlightsInText(creator, query, "creator")?.let { highlights.add(it) }
+        }
+        match.metadata?.summary?.let { summary ->
             findHighlightsInText(summary, query, "summary")?.let { highlights.add(it) }
         }
 
