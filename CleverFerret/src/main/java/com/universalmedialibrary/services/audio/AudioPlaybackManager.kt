@@ -63,6 +63,9 @@ class AudioPlaybackManager @Inject constructor(
         private const val SLEEP_TIMER_TICK_MS = 1000L
         const val MAX_RECONNECT_ATTEMPTS = 3
         const val INITIAL_RECONNECT_DELAY_MS = 1000L
+        const val MIN_PLAYBACK_SPEED = 0.5f
+        const val MAX_PLAYBACK_SPEED = 3.0f
+        const val DEFAULT_PLAYBACK_SPEED = 1.0f
 
         fun calculatePlayNextIndex(queueSize: Int, currentIndex: Int): Int {
             if (queueSize <= 0) return 0
@@ -507,6 +510,12 @@ class AudioPlaybackManager @Inject constructor(
 
     fun setVolume(volume: Float) { exoPlayer.volume = volume.coerceIn(0f, 1f); updateState(volume = exoPlayer.volume) }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clampedSpeed = speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+        exoPlayer.setPlaybackSpeed(clampedSpeed)
+        _state.value = _state.value.copy(playbackSpeed = clampedSpeed)
+    }
+
     private fun applySkipSilence(enabled: Boolean, persist: Boolean) {
         exoPlayer.skipSilenceEnabled = enabled
         updateState(skipSilenceEnabled = enabled)
@@ -880,6 +889,7 @@ class AudioPlaybackManager @Inject constructor(
         val skipSilenceEnabled: Boolean = false,
         val crossfadeDurationMs: Int = 0,
         val sleepTimerEndTime: Long? = null,
-        val lastSleepTimerMinutes: Int = 0
+        val lastSleepTimerMinutes: Int = 0,
+        val playbackSpeed: Float = DEFAULT_PLAYBACK_SPEED
     )
 }
