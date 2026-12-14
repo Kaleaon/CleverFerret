@@ -6,6 +6,8 @@ import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.UUID
+import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptor
 import com.universalmedialibrary.services.pipeline.RawMetadata
 
 /**
@@ -817,6 +819,21 @@ interface FormatExtractorPlugin : Plugin {
 }
 
 // =============================================================================
+// PIPELINE INTERCEPTOR PLUGIN
+// =============================================================================
+
+/**
+ * Interface for plugins that contribute [PipelineStageInterceptor] hooks
+ * into the cataloging pipeline lifecycle.
+ */
+interface PipelineInterceptorPlugin : Plugin {
+    /**
+     * Returns the pipeline stage interceptors provided by this plugin.
+     */
+    fun getStageInterceptors(): List<PipelineStageInterceptor>
+}
+
+// =============================================================================
 // PLUGIN REGISTRY
 // =============================================================================
 
@@ -862,6 +879,23 @@ interface PluginRegistry {
 
     /** Unregister a format extractor plugin */
     fun unregisterFormatExtractor(id: String) {}
+
+    /** Register a pipeline stage interceptor, optionally associated with a plugin ID */
+    fun registerStageInterceptor(
+        interceptor: PipelineStageInterceptor,
+        stages: Set<PipelineStage> = interceptor.targetStages,
+        priority: Int = interceptor.priority,
+        pluginId: String? = null
+    ) {}
+
+    /** Unregister a pipeline stage interceptor */
+    fun unregisterStageInterceptor(interceptor: PipelineStageInterceptor) {}
+
+    /** Unregister all pipeline stage interceptors associated with a plugin ID */
+    fun unregisterPluginStageInterceptors(pluginId: String) {}
+
+    /** Get all registered pipeline stage interceptors targeting a specific stage */
+    fun getStageInterceptors(stage: PipelineStage): List<PipelineStageInterceptor> = emptyList()
     
     /** Register a plugin */
     fun registerPlugin(plugin: Plugin)

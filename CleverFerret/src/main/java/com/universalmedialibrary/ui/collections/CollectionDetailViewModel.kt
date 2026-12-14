@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
 import com.universalmedialibrary.data.repository.CollectionRepository
+import com.universalmedialibrary.ui.components.PendingDeletion
+import com.universalmedialibrary.ui.components.PendingDeletionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -15,26 +18,37 @@ class CollectionDetailViewModel @Inject constructor(
     private val repository: CollectionRepository
 ) : ViewModel() {
 
+    internal val pendingDeletionCoordinator = PendingDeletionCoordinator<Long, MediaItem>()
+    val pendingRemoval: StateFlow<PendingDeletion<Long, MediaItem>?> = pendingDeletionCoordinator.pending
+
     private val _uiState = MutableStateFlow(CollectionDetailUiState())
     val uiState: StateFlow<CollectionDetailUiState> = _uiState.asStateFlow()
 
     private var currentCollectionId: Long = 0
+    private var loadJob: Job? = null
 
     fun loadCollection(collectionId: Long) {
         currentCollectionId = collectionId
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 _uiState.value = _uiState.value.copy(isLoading = true, error = null)
 
-                // Load collection and items
+                // Load collection and items, hiding any item currently staged for removal
                 combine(
                     repository.getCollection(collectionId),
-                    repository.getItemsInCollection(collectionId)
-                ) { collection, items ->
+                    repository.getItemsInCollection(collectionId),
+                    pendingDeletionCoordinator.hiddenKeys
+                ) { collection, items, hiddenIds ->
+                    val visibleItems = if (hiddenIds.isEmpty()) {
+                        items
+                    } else {
+                        items.filterNot { it.itemId in hiddenIds }
+                    }
                     CollectionDetailUiState(
                         isLoading = false,
                         collection = collection,
-                        items = items,
+                        items = visibleItems,
                         error = null
                     )
                 }.collect { state ->
@@ -56,15 +70,46 @@ class CollectionDetailViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(isEditMode = !_uiState.value.isEditMode)
     }
 
+    fun stageRemoveItem(item: MediaItem) {
+        val collectionId = currentCollectionId
+        viewModelScope.launch {
+            pendingDeletionCoordinator.stage(
+                key = item.itemId,
+                item = item,
+                onCommit = {
+                    removeItemNow(collectionId, item.itemId)
+                }
+            )
+        }
+    }
+
+    fun undoRemoveItem(token: Long) {
+        pendingDeletionCoordinator.undo(token)
+    }
+
+    fun commitRemoveItem(token: Long) {
+        viewModelScope.launch {
+            pendingDeletionCoordinator.commit(token)
+        }
+    }
+
+    fun flushPendingRemoval() {
+        pendingDeletionCoordinator.flushPending()
+    }
+
     fun removeItem(itemId: Long) {
         viewModelScope.launch {
-            try {
-                repository.removeItem(currentCollectionId, itemId)
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    error = "Failed to remove item: ${e.message}"
-                )
-            }
+            removeItemNow(currentCollectionId, itemId)
+        }
+    }
+
+    private suspend fun removeItemNow(collectionId: Long, itemId: Long) {
+        try {
+            repository.removeItem(collectionId, itemId)
+        } catch (e: Exception) {
+            _uiState.value = _uiState.value.copy(
+                error = "Failed to remove item: ${e.message}"
+            )
         }
     }
 
@@ -83,6 +128,7 @@ class CollectionDetailViewModel @Inject constructor(
     }
 
     fun deleteCollection() {
+        pendingDeletionCoordinator.cancelPending()
         viewModelScope.launch {
             try {
                 repository.deleteCollection(currentCollectionId)
@@ -92,6 +138,11 @@ class CollectionDetailViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    override fun onCleared() {
+        flushPendingRemoval()
+        super.onCleared()
     }
 
     fun showAddItemsDialog() {

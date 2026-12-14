@@ -19,6 +19,9 @@ class AudioPlaybackPreferencesStoreTest {
         private const val TEST_FORWARD_SEC = 45
         private const val TEST_BACKWARD_SEC = 60
         private const val NEGATIVE_INTERVAL = -10
+        private const val TEST_SHAKE_EXTEND_MIN = 15
+        private const val TEST_SHAKE_SENSITIVITY = 1.8f
+        private const val INVALID_SHAKE_SENSITIVITY = -0.5f
     }
 
     private lateinit var context: Context
@@ -64,5 +67,35 @@ class AudioPlaybackPreferencesStoreTest {
         store.setSkipBackwardIntervalSec(0)
         val prefs = store.preferences.first()
         assertThat(prefs.skipBackwardIntervalSec).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_BACKWARD_SKIP_SEC)
+    }
+
+    @Test
+    fun defaultPreferences_emitStandardShakeToExtendSettings() = runTest {
+        val prefs = store.preferences.first()
+        assertThat(prefs.shakeToExtendEnabled).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_SHAKE_TO_EXTEND_ENABLED)
+        assertThat(prefs.shakeExtendMinutes).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_SHAKE_EXTEND_MINUTES)
+        assertThat(prefs.shakeSensitivity).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_SHAKE_SENSITIVITY)
+    }
+
+    @Test
+    fun shakeToExtendPreferences_persistUpdatedValues() = runTest {
+        store.setShakeToExtendEnabled(false)
+        store.setShakeExtendMinutes(TEST_SHAKE_EXTEND_MIN)
+        store.setShakeSensitivity(TEST_SHAKE_SENSITIVITY)
+
+        val prefs = store.preferences.first()
+        assertThat(prefs.shakeToExtendEnabled).isFalse()
+        assertThat(prefs.shakeExtendMinutes).isEqualTo(TEST_SHAKE_EXTEND_MIN)
+        assertThat(prefs.shakeSensitivity).isEqualTo(TEST_SHAKE_SENSITIVITY)
+    }
+
+    @Test
+    fun nonPositiveShakeExtendSettings_fallBackToDefaults() = runTest {
+        store.setShakeExtendMinutes(NEGATIVE_INTERVAL)
+        store.setShakeSensitivity(INVALID_SHAKE_SENSITIVITY)
+
+        val prefs = store.preferences.first()
+        assertThat(prefs.shakeExtendMinutes).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_SHAKE_EXTEND_MINUTES)
+        assertThat(prefs.shakeSensitivity).isEqualTo(AudioPlaybackPreferencesStore.DEFAULT_SHAKE_SENSITIVITY)
     }
 }

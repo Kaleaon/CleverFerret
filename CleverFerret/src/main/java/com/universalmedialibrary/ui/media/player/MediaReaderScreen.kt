@@ -1,5 +1,9 @@
 package com.universalmedialibrary.ui.media.player
 
+import android.net.Uri
+import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -25,10 +29,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.universalmedialibrary.ui.media.theme.*
 import androidx.compose.ui.viewinterop.AndroidView
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.universalmedialibrary.data.local.entity.CustomFontEntity
+import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.reader.typography.CustomFontWebViewClient
+import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
+import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
+import com.universalmedialibrary.ui.reader.typography.ReaderHtmlStyle
 
 /**
  * Clean Media-Centric Reader Screen
@@ -47,6 +54,15 @@ import android.webkit.WebViewClient
  * with elegant controls that fade away during reading.
  */
 
+data class ReaderSettingsCallbacks(
+    val onThemeChange: (ReaderTheme) -> Unit = {},
+    val onTypographyChange: (ReaderTypography) -> Unit = {},
+    val onFontFamilyChange: (String) -> Unit = {},
+    val onImportFont: (Uri) -> Unit = {},
+    val onScopeChange: (Boolean) -> Unit = {}
+)
+
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaReaderScreen(
@@ -60,11 +76,18 @@ fun MediaReaderScreen(
     onClose: () -> Unit,
     onTextSelect: (String, Int, Int) -> Unit,
     onTtsToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    settingsCallbacks: ReaderSettingsCallbacks = ReaderSettingsCallbacks()
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var showTocSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { settingsCallbacks.onImportFont(it) }
+    }
     
     // Auto-hide controls after 3 seconds
     LaunchedEffect(controlsVisible) {
@@ -109,6 +132,7 @@ fun MediaReaderScreen(
             content = state.currentContent,
             theme = state.theme,
             typography = state.typography,
+            customFonts = state.customFonts,
             isComic = state.isComic,
             currentPage = state.currentPage,
             degradedWarning = state.degradedParseWarning
@@ -201,8 +225,14 @@ fun MediaReaderScreen(
             ReaderSettingsSheet(
                 theme = state.theme,
                 typography = state.typography,
-                onThemeChange = { /* Update theme */ },
-                onTypographyChange = { /* Update typography */ }
+                customFonts = state.customFonts,
+                canUseBookSpecificScope = state.canUseBookSpecificSettings,
+                useBookSpecificScope = state.useBookSpecificSettings,
+                onThemeChange = settingsCallbacks.onThemeChange,
+                onTypographyChange = settingsCallbacks.onTypographyChange,
+                onFontSelected = settingsCallbacks.onFontFamilyChange,
+                onImportFontClick = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                onScopeChange = settingsCallbacks.onScopeChange
             )
         }
     }
@@ -213,13 +243,16 @@ fun MediaReaderScreen(
 // =============================================================================
 
 
+@Suppress("FunctionNaming")
 @Composable
 internal fun HtmlReaderContent(
     htmlContent: String,
     theme: ReaderTheme,
-    typography: ReaderTypography
+    typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList()
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val latestCustomFonts by rememberUpdatedState(customFonts)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -237,10 +270,17 @@ internal fun HtmlReaderContent(
     AndroidView(
         factory = { context ->
             WebView(context).apply {
-                webViewClient = WebViewClient()
+                webViewClient = CustomFontWebViewClient(
+                    context = context,
+                    fontsProvider = { latestCustomFonts }
+                )
                 settings.apply {
                     javaScriptEnabled = false
                     allowFileAccess = false
+                    @Suppress("DEPRECATION")
+                    allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    allowUniversalAccessFromFileURLs = false
                     allowContentAccess = false
                     domStorageEnabled = false
                     setSupportZoom(true)
@@ -255,56 +295,50 @@ internal fun HtmlReaderContent(
             }
         },
         update = { view ->
-            view.loadDataWithBaseURL(
-                null,
-                buildHtmlForReader(htmlContent, theme, typography),
-                "text/html",
-                "UTF-8",
-                null
+            val renderedHtml = buildHtmlForReader(
+                content = htmlContent,
+                theme = theme,
+                typography = typography,
+                customFonts = customFonts
             )
+            if (view.tag != renderedHtml) {
+                view.tag = renderedHtml
+                view.loadDataWithBaseURL(
+                    ReaderHtmlBuilder.BASE_URL,
+                    renderedHtml,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
         },
         modifier = Modifier.fillMaxSize()
     )
 }
 
-private fun buildHtmlForReader(
+internal fun buildHtmlForReader(
     content: String,
     theme: ReaderTheme,
-    typography: ReaderTypography
+    typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList()
 ): String {
-    val backgroundColor = theme.backgroundColor.toHexColor()
-    val textColor = theme.textColor.toHexColor()
-    return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                body {
-                    font-family: ${typography.fontFamily};
-                    font-size: ${typography.fontSize}px;
-                    line-height: ${typography.lineHeight};
-                    background-color: $backgroundColor;
-                    color: $textColor;
-                    padding: ${typography.marginVertical}px ${typography.marginHorizontal}px;
-                    margin: 0;
-                    text-align: ${typography.textAlign.name.lowercase()};
-                }
-                img {
-                    max-width: 100%;
-                    height: auto;
-                }
-                a {
-                    color: ${theme.linkColor.toHexColor()};
-                }
-            </style>
-        </head>
-        <body>
-            $content
-        </body>
-        </html>
-    """.trimIndent()
+    val style = ReaderHtmlStyle(
+        fontKey = typography.fontFamilyKey,
+        fontSizePx = typography.fontSize,
+        lineHeight = typography.lineHeight,
+        backgroundColorHex = theme.backgroundColor.toHexColor(),
+        textColorHex = theme.textColor.toHexColor(),
+        linkColorHex = theme.linkColor.toHexColor(),
+        marginVerticalPx = typography.marginVertical,
+        marginHorizontalPx = typography.marginHorizontal,
+        textAlignCss = typography.textAlign.name.lowercase(),
+        defaultFontKey = ReaderFontConstants.FONT_SERIF
+    )
+    return ReaderHtmlBuilder.buildHtml(
+        content = content,
+        style = style,
+        customFonts = customFonts
+    )
 }
 
 private fun Color.toHexColor(): String {
@@ -408,7 +442,10 @@ data class ReaderState(
     val isCurrentPageBookmarked: Boolean = false,
     val isTtsActive: Boolean = false,
     val isComic: Boolean = false,
-    val degradedParseWarning: String? = null
+    val degradedParseWarning: String? = null,
+    val customFonts: List<CustomFontEntity> = emptyList(),
+    val canUseBookSpecificSettings: Boolean = false,
+    val useBookSpecificSettings: Boolean = false
 )
 
 data class ReaderContent(
@@ -476,6 +513,7 @@ data class ReaderTypography(
     val marginHorizontal: Int = 16,
     val marginVertical: Int = 24,
     val textAlign: TextAlignment = TextAlignment.LEFT,
+    val fontFamilyKey: String = ReaderFontConstants.FONT_SERIF,
     val fontFamily: FontFamily = FontFamily.Serif
 )
 
