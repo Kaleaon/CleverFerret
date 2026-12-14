@@ -6,25 +6,31 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.universalmedialibrary.data.repository.BookRepository
-import com.universalmedialibrary.data.repository.ComicRepository
-import com.universalmedialibrary.data.repository.ReadingProgressRepository
-import com.universalmedialibrary.data.repository.BookmarkRepository
-import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.local.entity.Bookmark
-import com.universalmedialibrary.services.reader.UnifiedReaderService
-import com.universalmedialibrary.services.reader.ReaderType
-import com.universalmedialibrary.services.reader.ComicReaderEngine
-import com.universalmedialibrary.services.reader.core.BookSource
-import com.universalmedialibrary.services.webfiction.WebFictionService
+import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.BookRepository
+import com.universalmedialibrary.data.repository.BookmarkRepository
+import com.universalmedialibrary.data.repository.ComicRepository
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
+import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubReaderService
+import com.universalmedialibrary.services.reader.ComicReaderEngine
+import com.universalmedialibrary.services.reader.ReaderType
+import com.universalmedialibrary.services.reader.UnifiedReaderService
+import com.universalmedialibrary.services.reader.core.BookSource
+import com.universalmedialibrary.services.webfiction.WebFictionService
 import com.universalmedialibrary.ui.media.player.*
+import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
+import com.universalmedialibrary.ui.reader.typography.ReaderFontResolver
+import com.universalmedialibrary.ui.reader.typography.ReaderTypefaceCache
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
+import java.util.Locale
 import org.jsoup.Jsoup
 import javax.inject.Inject
 
@@ -53,11 +59,13 @@ class ReaderViewModel @Inject constructor(
     private val unifiedReaderService: UnifiedReaderService,
     private val epubReaderService: EpubReaderService,
     private val comicReaderEngine: ComicReaderEngine,
-    private val webFictionService: WebFictionService
+    private val webFictionService: WebFictionService,
+    private val readerSettingsRepository: ReaderSettingsRepository
 ) : ViewModel() {
     
     private val mediaId: String = savedStateHandle.get<String>("mediaId") ?: ""
     private val mediaType: String = savedStateHandle.get<String>("mediaType") ?: "book"
+    private val numericMediaId: Long? = mediaId.toLongOrNull()?.takeIf { it > 0L }
     
     private val _uiState = MutableStateFlow(ReaderState(
         title = "Loading...",
@@ -66,7 +74,8 @@ class ReaderViewModel @Inject constructor(
         currentPage = 1,
         totalPages = 1,
         chapters = emptyList(),
-        currentChapterIndex = 0
+        currentChapterIndex = 0,
+        canUseBookSpecificSettings = numericMediaId != null
     ))
     val uiState: StateFlow<ReaderState> = _uiState.asStateFlow()
 
@@ -74,7 +83,53 @@ class ReaderViewModel @Inject constructor(
     private var textPages: List<ReaderContent> = emptyList()
     
     init {
+        observeReaderSettings()
         loadContent()
+    }
+
+    private fun observeReaderSettings() {
+        val settingsFlow = if (numericMediaId != null) {
+            readerSettingsRepository.getReaderSettingsFlow(numericMediaId)
+        } else {
+            readerSettingsRepository.getGlobalSettingsFlow().map { global ->
+                ReaderSettings.fromEntity(global)
+            }
+        }
+
+        viewModelScope.launch {
+            combine(
+                settingsFlow,
+                readerSettingsRepository.getCustomFontsFlow()
+            ) { settings, customFonts ->
+                settings to customFonts
+            }.collectLatest { (settings, customFonts) ->
+                val resolvedFont = ReaderFontResolver.resolve(
+                    fontKey = settings.fontFamily,
+                    customFonts = customFonts,
+                    defaultKey = ReaderFontConstants.FONT_SERIF
+                )
+                val composeFontFamily = ReaderTypefaceCache.resolveComposeFontFamily(resolvedFont)
+                val mappedTheme = mapThemeNameToReaderTheme(settings.theme)
+                val mappedAlign = mapPersistedAlignment(settings.textAlignment)
+
+                _uiState.update { state ->
+                    state.copy(
+                        theme = mappedTheme,
+                        typography = state.typography.copy(
+                            fontSize = settings.fontSize,
+                            lineHeight = settings.lineHeight,
+                            marginHorizontal = settings.marginLeft,
+                            marginVertical = settings.marginTop,
+                            textAlign = mappedAlign,
+                            fontFamilyKey = settings.fontFamily,
+                            fontFamily = composeFontFamily
+                        ),
+                        customFonts = customFonts,
+                        canUseBookSpecificSettings = numericMediaId != null
+                    )
+                }
+            }
+        }
     }
     
     private fun loadContent() {
@@ -688,12 +743,127 @@ class ReaderViewModel @Inject constructor(
         return pages
     }
     
+    fun setBookSpecificScope(bookSpecific: Boolean) {
+        _uiState.update { it.copy(useBookSpecificSettings = bookSpecific && numericMediaId != null) }
+    }
+
     fun updateTheme(theme: ReaderTheme) {
         _uiState.update { it.copy(theme = theme) }
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            readerSettingsRepository.updateTheme(targetId, theme.name)
+        }
     }
-    
+
     fun updateTypography(typography: ReaderTypography) {
-        _uiState.update { it.copy(typography = typography) }
+        val previous = _uiState.value.typography
+        val customFonts = _uiState.value.customFonts
+        val resolvedComposeFont = ReaderTypefaceCache.resolveComposeFontFamily(
+            fontKey = typography.fontFamilyKey,
+            customFonts = customFonts,
+            defaultKey = ReaderFontConstants.FONT_SERIF
+        )
+        val updatedTypography = typography.copy(fontFamily = resolvedComposeFont)
+        _uiState.update { it.copy(typography = updatedTypography) }
+
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            persistTypographyChanges(previous, updatedTypography, targetId)
+        }
+    }
+
+    fun updateFontFamily(fontFamilyKey: String) {
+        val customFonts = _uiState.value.customFonts
+        val resolvedComposeFont = ReaderTypefaceCache.resolveComposeFontFamily(
+            fontKey = fontFamilyKey,
+            customFonts = customFonts,
+            defaultKey = ReaderFontConstants.FONT_SERIF
+        )
+        _uiState.update { state ->
+            state.copy(
+                typography = state.typography.copy(
+                    fontFamilyKey = fontFamilyKey,
+                    fontFamily = resolvedComposeFont
+                )
+            )
+        }
+
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            readerSettingsRepository.updateFontFamily(targetId, fontFamilyKey)
+        }
+    }
+
+    fun importCustomFont(uri: Uri) {
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            runCatching {
+                val imported = readerSettingsRepository.importCustomFont(uri)
+                readerSettingsRepository.updateFontFamily(targetId, imported.id)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to import custom font", error)
+            }
+        }
+    }
+
+    private suspend fun persistTypographyChanges(
+        previous: ReaderTypography,
+        updated: ReaderTypography,
+        targetId: Long?
+    ) {
+        if (updated.fontSize != previous.fontSize) {
+            readerSettingsRepository.updateFontSize(targetId, updated.fontSize)
+        }
+        if (updated.lineHeight != previous.lineHeight) {
+            readerSettingsRepository.updateLineHeight(targetId, updated.lineHeight)
+        }
+        if (updated.fontFamilyKey != previous.fontFamilyKey) {
+            readerSettingsRepository.updateFontFamily(targetId, updated.fontFamilyKey)
+        }
+        if (updated.marginHorizontal != previous.marginHorizontal || updated.marginVertical != previous.marginVertical) {
+            readerSettingsRepository.updateGlobalSetting { current ->
+                current.copy(
+                    marginLeft = updated.marginHorizontal,
+                    marginRight = updated.marginHorizontal,
+                    marginTop = updated.marginVertical,
+                    marginBottom = updated.marginVertical
+                )
+            }
+        }
+        if (updated.textAlign != previous.textAlign) {
+            readerSettingsRepository.updateTextAlignment(targetId, formatPersistedAlignment(updated.textAlign))
+        }
+    }
+
+    private fun targetSettingsMediaId(): Long? {
+        return if (_uiState.value.useBookSpecificSettings) numericMediaId else null
+    }
+
+    private fun mapThemeNameToReaderTheme(themeName: String): ReaderTheme {
+        return when (themeName.trim().lowercase(Locale.ROOT)) {
+            "light", "auto", "system" -> ReaderTheme.Light
+            "sepia" -> ReaderTheme.Sepia
+            "black", "night" -> ReaderTheme.Black
+            else -> ReaderTheme.Dark
+        }
+    }
+
+    private fun mapPersistedAlignment(alignment: String): TextAlignment {
+        return when (alignment.trim().lowercase(Locale.ROOT)) {
+            "center" -> TextAlignment.CENTER
+            "right" -> TextAlignment.RIGHT
+            "justify" -> TextAlignment.JUSTIFY
+            else -> TextAlignment.LEFT
+        }
+    }
+
+    private fun formatPersistedAlignment(alignment: TextAlignment): String {
+        return when (alignment) {
+            TextAlignment.LEFT -> "Left"
+            TextAlignment.CENTER -> "Center"
+            TextAlignment.RIGHT -> "Right"
+            TextAlignment.JUSTIFY -> "Justify"
+        }
     }
     
     fun selectText(text: String, startIndex: Int, endIndex: Int) {

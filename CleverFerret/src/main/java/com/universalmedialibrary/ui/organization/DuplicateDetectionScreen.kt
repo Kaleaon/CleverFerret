@@ -16,8 +16,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.duplicates.DuplicateGroup
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
 import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.utils.formatFileSize
+
+private data class PendingKeepOnlyConfirmation(
+    val keepItem: MediaItem,
+    val groupIndex: Int,
+    val removeCount: Int
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,10 +39,33 @@ fun DuplicateDetectionScreen(
     val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val threshold by viewModel.duplicateThreshold.collectAsStateWithLifecycle()
-    
+    val pendingDeletion by viewModel.pendingDuplicateDeletion.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var showThresholdDialog by remember { mutableStateOf(false) }
-    
+    var pendingKeepOnly by remember { mutableStateOf<PendingKeepOnlyConfirmation?>(null) }
+
+    LaunchedEffect(pendingDeletion?.token) {
+        val current = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Deleted duplicate",
+                body = current.item.title,
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoPendingDuplicateDeletion(current.token)
+        } else {
+            viewModel.commitPendingDuplicateDeletion(current.token)
+        }
+    }
+
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = { 
@@ -47,7 +81,12 @@ fun DuplicateDetectionScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingDuplicateDeletion()
+                            onNavigateBack()
+                        }
+                    ) {
                         Icon(PhosphorIcons.ArrowLeft, "Back")
                     }
                 },
@@ -87,14 +126,40 @@ fun DuplicateDetectionScreen(
                 else -> {
                     DuplicateList(
                         duplicateGroups = duplicateGroups,
-                        onDeleteBook = { viewModel.deleteMediaItem(it) },
-                        onKeepBook = { bookId, groupIndex -> 
-                            viewModel.keepOneDeleteOthers(bookId, groupIndex)
+                        onDeleteBook = { item -> viewModel.stageDeleteMediaItem(item) },
+                        onKeepBook = { item, groupIndex, removeCount ->
+                            pendingKeepOnly = PendingKeepOnlyConfirmation(
+                                keepItem = item,
+                                groupIndex = groupIndex,
+                                removeCount = removeCount
+                            )
                         }
                     )
                 }
             }
         }
+    }
+
+    pendingKeepOnly?.let { confirmation ->
+        val copyLabel = if (confirmation.removeCount == 1) {
+            "1 duplicate copy"
+        } else {
+            "${confirmation.removeCount} duplicate copies"
+        }
+        ConfirmationDialog(
+            title = "Keep only this copy?",
+            message = "Keep \"${confirmation.keepItem.title}\" and delete $copyLabel?",
+            confirmLabel = "Delete duplicates",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                viewModel.keepOneDeleteOthers(
+                    keepItemId = confirmation.keepItem.itemId.toString(),
+                    groupIndex = confirmation.groupIndex
+                )
+                pendingKeepOnly = null
+            },
+            onDismiss = { pendingKeepOnly = null }
+        )
     }
     
     if (showThresholdDialog) {
@@ -154,11 +219,12 @@ private fun EmptyState(
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
 private fun DuplicateList(
     duplicateGroups: List<DuplicateGroup>,
-    onDeleteBook: (String) -> Unit,
-    onKeepBook: (String, Int) -> Unit
+    onDeleteBook: (MediaItem) -> Unit,
+    onKeepBook: (MediaItem, Int, Int) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -172,19 +238,23 @@ private fun DuplicateList(
                 group = group,
                 groupIndex = index,
                 onDeleteBook = onDeleteBook,
-                onKeepBook = { bookId -> onKeepBook(bookId, index) }
+                onKeepBook = { item ->
+                    val removeCount = (group.items.size - 1).coerceAtLeast(0)
+                    onKeepBook(item, index, removeCount)
+                }
             )
         }
     }
 }
 
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DuplicateGroupCard(
     group: DuplicateGroup,
     groupIndex: Int,
-    onDeleteBook: (String) -> Unit,
-    onKeepBook: (String) -> Unit
+    onDeleteBook: (MediaItem) -> Unit,
+    onKeepBook: (MediaItem) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     
@@ -229,8 +299,8 @@ private fun DuplicateGroupCard(
                         item = item,
                         similarity = 1.0f, // Simplified - no similarity score in new model
                         reasons = listOf("Same file hash"), // Simplified
-                        onDelete = { onDeleteBook(item.itemId.toString()) },
-                        onKeep = { onKeepBook(item.itemId.toString()) }
+                        onDelete = { onDeleteBook(item) },
+                        onKeep = { onKeepBook(item) }
                     )
                     
                     if (index != group.items.lastIndex) {

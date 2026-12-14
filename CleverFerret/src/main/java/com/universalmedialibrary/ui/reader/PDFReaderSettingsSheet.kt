@@ -18,7 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import com.universalmedialibrary.ui.components.AppSpacing
 
 private const val SETTINGS_MIN_ZOOM = 0.5f
 private const val SETTINGS_MAX_ZOOM = 5f
@@ -45,7 +45,7 @@ fun PDFReaderSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp)
+                .padding(AppSpacing.Large)
         ) {
             Text(
                 text = "Reader Settings",
@@ -53,17 +53,17 @@ fun PDFReaderSettingsSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Large))
 
             // Color mode
             Text(
                 text = "Color Mode",
                 style = MaterialTheme.typography.titleMedium
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Small))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.Small)
             ) {
                 PdfColorMode.entries.forEach { mode ->
                     FilterChip(
@@ -74,7 +74,7 @@ fun PDFReaderSettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Large))
 
             // Auto margin crop
             Row(
@@ -99,7 +99,7 @@ fun PDFReaderSettingsSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Large))
 
             // Zoom level
             Text(
@@ -111,7 +111,7 @@ fun PDFReaderSettingsSheet(
                 onValueChange = onZoomChange,
                 valueRange = SETTINGS_MIN_ZOOM..SETTINGS_MAX_ZOOM,
                 steps = SETTINGS_ZOOM_STEPS,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = AppSpacing.Small)
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -121,18 +121,18 @@ fun PDFReaderSettingsSheet(
                 Text("500%", style = MaterialTheme.typography.bodySmall)
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Large))
 
             // Zoom mode
             Text(
                 text = "Zoom Mode",
                 style = MaterialTheme.typography.titleMedium
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Small))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.Small)
             ) {
                 ZoomMode.entries.forEach { mode ->
                     FilterChip(
@@ -151,7 +151,7 @@ fun PDFReaderSettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.ExtraLarge))
         }
     }
 }

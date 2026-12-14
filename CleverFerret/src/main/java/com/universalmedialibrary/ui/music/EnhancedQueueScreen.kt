@@ -21,10 +21,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.services.music.TrackInfo
+import com.universalmedialibrary.ui.media.theme.MediaElevation
 import org.burnoutcrew.reorderable.*
 
 /**
@@ -138,16 +142,24 @@ fun EnhancedQueueScreen(
                     key = { _, track -> track.id }
                 ) { index, track ->
                     ReorderableItem(reorderableState, key = track.id) { isDragging ->
-                        val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp)
-                        
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) MediaElevation.LG else MediaElevation.None,
+                            label = "queueItemElevation"
+                        )
+                        val canMoveUp = index > 0
+                        val canMoveDown = index < queue.lastIndex
+
                         QueueTrackItem(
                             track = track,
                             index = index,
                             isCurrentTrack = track.id == currentTrackId,
+                            elevation = elevation,
                             onTrackClick = { onTrackClick(index) },
                             onRemove = { onRemoveTrack(index) },
-                            modifier = Modifier
-                                .detectReorderAfterLongPress(reorderableState)
+                            onMoveUp = if (canMoveUp) ({ onMoveTrack(index, index - 1) }) else null,
+                            onMoveDown = if (canMoveDown) ({ onMoveTrack(index, index + 1) }) else null,
+                            dragHandleModifier = Modifier.detectReorder(reorderableState),
+                            modifier = Modifier.detectReorderAfterLongPress(reorderableState)
                         )
                     }
                 }
@@ -191,10 +203,27 @@ private fun QueueTrackItem(
     isCurrentTrack: Boolean,
     onTrackClick: () -> Unit,
     onRemove: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    elevation: androidx.compose.ui.unit.Dp = MediaElevation.None,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    dragHandleModifier: Modifier = Modifier
 ) {
+    val accessibilityActions = buildList {
+        if (onMoveUp != null) {
+            add(CustomAccessibilityAction("Move Up") { onMoveUp(); true })
+        }
+        if (onMoveDown != null) {
+            add(CustomAccessibilityAction("Move Down") { onMoveDown(); true })
+        }
+        add(CustomAccessibilityAction("Remove") { onRemove(); true })
+    }
+
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { customActions = accessibilityActions },
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
         colors = CardDefaults.cardColors(
             containerColor = if (isCurrentTrack)
                 MaterialTheme.colorScheme.primaryContainer
@@ -288,7 +317,8 @@ private fun QueueTrackItem(
             Icon(
                 Icons.Default.DragHandle,
                 contentDescription = "Drag to reorder",
-                modifier = Modifier.size(24.dp),
+                modifier = dragHandleModifier
+                    .size(24.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

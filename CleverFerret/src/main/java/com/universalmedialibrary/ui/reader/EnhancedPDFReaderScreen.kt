@@ -102,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.universalmedialibrary.ui.components.AppSpacing
 
 private const val PDF_MIN_ZOOM = 0.5f
 private const val PDF_MAX_ZOOM = 5f
@@ -898,20 +899,20 @@ private fun PDFBookmarksBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = AppSpacing.Large, vertical = AppSpacing.Medium)
         ) {
             Text(
                 text = "Bookmarks",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.ListItemVerticalPadding))
             if (bookmarks.isEmpty()) {
                 Text(
                     text = "No bookmarks yet. Tap the bookmark icon in the toolbar to save a page.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp)
+                    modifier = Modifier.padding(vertical = AppSpacing.Medium)
                 )
             } else {
                 LazyColumn(
@@ -938,7 +939,7 @@ private fun PDFBookmarksBottomSheet(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.Large))
         }
     }
 }

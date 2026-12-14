@@ -1,6 +1,10 @@
 package com.universalmedialibrary.ui.media.navigation.graphs
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.ContextCompat
+import com.universalmedialibrary.services.MediaScannerService
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -83,6 +87,7 @@ fun NavGraphBuilder.libraryRoutes(
         val mediaType = backStackEntry.arguments?.getString("mediaType") ?: "book"
         val viewModel: MediaLibraryViewModel = hiltViewModel()
         val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
         
         UiErrorBoundary(
             boundaryName = "Route:${MediaRoutes.LIBRARY}",
@@ -105,7 +110,14 @@ fun NavGraphBuilder.libraryRoutes(
                 onFilterChange = { viewModel.setFilter(it) },
                 onSortChange = { viewModel.setSort(it) },
                 onViewModeChange = { viewModel.setViewMode(it) },
-                onRefresh = { viewModel.refresh() }
+                onRefresh = { viewModel.refresh() },
+                onImportFolder = { navController.navigate(MediaRoutes.FOLDER_IMPORT) },
+                onConnectServer = { navController.navigate(MediaRoutes.SETTINGS_MEDIA_SERVERS) },
+                onRestoreBackup = { navController.navigate(MediaRoutes.IMPORT_EXPORT) },
+                onScanStorage = {
+                    triggerStorageScan(context, onShowSnackbar)
+                    viewModel.refresh()
+                }
             )
         }
     }
@@ -114,6 +126,7 @@ fun NavGraphBuilder.libraryRoutes(
     composable(MediaRoutes.MUSIC) {
         val viewModel: MusicViewModel = hiltViewModel()
         val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
         
         MusicLibraryScreen(
             state = state,
@@ -127,7 +140,9 @@ fun NavGraphBuilder.libraryRoutes(
             onPlaylistClick = { playlist -> viewModel.playPlaylist(playlist) },
             onShuffleAll = { viewModel.shuffleAll() },
             onBackClick = { navController.popBackStack() },
-            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) }
+            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) },
+            onImportFolder = { navController.navigate(MediaRoutes.FOLDER_IMPORT) },
+            onScanStorage = { triggerStorageScan(context, onShowSnackbar) }
         )
     }
     
@@ -200,7 +215,11 @@ fun NavGraphBuilder.libraryRoutes(
             onImportOPML = { importLauncher.launch("*/*") },
             onExportOPML = { exportLauncher.launch("podcasts.opml") },
             onBackClick = { navController.popBackStack() },
-            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) }
+            onSearchClick = { navController.navigate(MediaRoutes.SEARCH) },
+            onReorderQueue = { from, to -> viewModel.reorderQueue(from, to) },
+            onPlayNextEpisode = { episode -> viewModel.playNext(episode) },
+            onAddToQueue = { episode -> viewModel.addToQueue(episode) },
+            onRemoveFromQueue = { episode -> viewModel.removeFromQueue(episode) }
         )
     }
     
@@ -219,4 +238,21 @@ fun NavGraphBuilder.libraryRoutes(
     }
     
     // =====================================================================
+}
+
+private fun triggerStorageScan(
+    context: Context,
+    onShowSnackbar: (String) -> Unit
+) {
+    val intent = Intent(context, MediaScannerService::class.java).apply {
+        action = MediaScannerService.ACTION_SCAN_ALL
+    }
+    runCatching {
+        ContextCompat.startForegroundService(context, intent)
+    }.onFailure {
+        runCatching {
+            context.startService(intent)
+        }
+    }
+    onShowSnackbar("Scanning device storage...")
 }

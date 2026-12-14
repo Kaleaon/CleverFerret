@@ -222,6 +222,16 @@ class ReaderSettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun updateFontFamily(mediaId: Long?, fontFamily: String) {
+        if (mediaId != null) {
+            updateBookSetting(mediaId) { current ->
+                (current ?: BookReaderSettingsEntity(bookId = mediaId)).copy(fontFamily = fontFamily)
+            }
+        } else {
+            updateGlobalSetting { it.copy(fontFamily = fontFamily) }
+        }
+    }
+
     suspend fun updateTextAlignment(mediaId: Long?, alignment: String) {
         // textAlignment is global only, not per-book
         updateGlobalSetting { it.copy(textAlignment = alignment) }

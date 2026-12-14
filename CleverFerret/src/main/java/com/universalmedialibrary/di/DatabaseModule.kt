@@ -437,4 +437,23 @@ object DatabaseModule {
         return database.progressSyncJournalDao()
     }
 
+    /**
+     * Provides the DAO for persistent scan checkpoint store tables.
+     */
+    @Provides
+    fun provideScanCheckpointDao(database: AppDatabase): ScanCheckpointDao {
+        return database.scanCheckpointDao()
+    }
+
+    /**
+     * Binds the SQLite-backed RoomIncrementalStateStore as the default IncrementalStateStore.
+     */
+    @Provides
+    @Singleton
+    fun provideIncrementalStateStore(
+        roomIncrementalStateStore: com.universalmedialibrary.services.ingestion.RoomIncrementalStateStore
+    ): com.universalmedialibrary.services.ingestion.IncrementalStateStore {
+        return roomIncrementalStateStore
+    }
+
 }
