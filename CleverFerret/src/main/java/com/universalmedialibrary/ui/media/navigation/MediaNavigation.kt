@@ -31,9 +31,23 @@ import androidx.compose.ui.unit.Dp
 import coil.compose.AsyncImage
 import com.universalmedialibrary.data.settings.BottomBarPreferences
 import com.universalmedialibrary.data.settings.BottomGearPosition
+import com.universalmedialibrary.ui.media.components.MediaType
+import com.universalmedialibrary.ui.media.screens.LibraryMediaTypeOption
 import com.universalmedialibrary.ui.media.theme.*
 
-val libraryTypeOptions: List<com.universalmedialibrary.ui.media.screens.LibraryMediaTypeOption> = emptyList()
+val libraryTypeOptions: List<LibraryMediaTypeOption> = listOf(
+    LibraryMediaTypeOption("book", "Books", MediaType.BOOK),
+    LibraryMediaTypeOption("audiobook", "Audiobooks", MediaType.AUDIOBOOK),
+    LibraryMediaTypeOption("comic", "Comics", MediaType.COMIC),
+    LibraryMediaTypeOption("music", "Music", MediaType.MUSIC),
+    LibraryMediaTypeOption("podcast", "Podcasts", MediaType.PODCAST),
+    LibraryMediaTypeOption("movie", "Movies", MediaType.MOVIE),
+    LibraryMediaTypeOption("tv_show", "TV Shows", MediaType.TV_SHOW),
+    LibraryMediaTypeOption("webfiction", "Web Fiction", MediaType.FANFICTION),
+    LibraryMediaTypeOption("document", "Documents", MediaType.DOCUMENT),
+    LibraryMediaTypeOption("radio", "Radio", MediaType.RADIO),
+    LibraryMediaTypeOption("news", "News", MediaType.NEWS)
+)
 
 
 // MediaNavDestination/NavSection/NavBadge data classes live in MediaNavDestinations.kt (same package).

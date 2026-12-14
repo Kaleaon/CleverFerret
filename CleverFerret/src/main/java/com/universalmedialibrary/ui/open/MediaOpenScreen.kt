@@ -15,6 +15,7 @@ import com.universalmedialibrary.data.isVideoType
 import com.universalmedialibrary.data.toMediaTypeOrUnknown
 import com.universalmedialibrary.ui.reader.EReaderScreen
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen
 
 private val AUDIO_EXTENSIONS = setOf(
@@ -27,6 +28,7 @@ private val VIDEO_EXTENSIONS = setOf(
 
 internal enum class OpenViewerTarget {
     EBOOK,
+    PDF,
     DOCUMENT,
     COMIC,
     AUDIO,
@@ -46,7 +48,8 @@ internal fun resolveViewerTarget(
 
     return when {
         ext == "epub" -> OpenViewerTarget.EBOOK
-        ext in setOf("pdf", "txt", "html", "htm", "docx") -> OpenViewerTarget.DOCUMENT
+        ext == "pdf" -> OpenViewerTarget.PDF
+        ext in setOf("txt", "html", "htm", "docx") -> OpenViewerTarget.DOCUMENT
         ext in setOf("cbz", "cbr") -> OpenViewerTarget.COMIC
         ext in AUDIO_EXTENSIONS || mediaType.isAudioType() -> OpenViewerTarget.AUDIO
         ext in VIDEO_EXTENSIONS || mediaType.isVideoType() -> OpenViewerTarget.VIDEO
@@ -78,6 +81,7 @@ fun MediaOpenScreen(
 
             when (viewerTarget) {
                 OpenViewerTarget.EBOOK -> EReaderScreen(bookFilePath = path, onBack = onBack)
+                OpenViewerTarget.PDF -> EnhancedPDFReaderScreen(pdfFilePath = path, onBack = onBack)
                 OpenViewerTarget.DOCUMENT -> DocumentReaderScreen(uriString = path, fileName = name, onBack = onBack)
                 OpenViewerTarget.COMIC -> ModernComicReaderScreen(uriString = path, fileName = name, onBack = onBack)
                 OpenViewerTarget.AUDIO -> {
