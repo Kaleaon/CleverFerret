@@ -130,7 +130,9 @@ fun MediaFileSystemBrowser(
             // Breadcrumb navigation
             BreadcrumbNavigation(
                 path = state.currentPath,
-                onNavigate = onNavigateToPath
+                onNavigate = onNavigateToPath,
+                rootLabel = state.rootLabel,
+                rootPath = state.rootPath
             )
             
             // Quick access shortcuts
@@ -142,11 +144,13 @@ fun MediaFileSystemBrowser(
             }
             
             // Storage info
-            StorageInfoBar(
-                totalSpace = state.totalSpace,
-                usedSpace = state.usedSpace,
-                freeSpace = state.freeSpace
-            )
+            if (state.totalSpace > 0L) {
+                StorageInfoBar(
+                    totalSpace = state.totalSpace,
+                    usedSpace = state.usedSpace,
+                    freeSpace = state.freeSpace
+                )
+            }
             
             // Sort and filter controls
             SortFilterRow(
@@ -474,6 +478,8 @@ private fun EmptyDirectoryState(filter: FileTypeFilter) {
 
 data class FileSystemBrowserState(
     val currentPath: String = "/storage/emulated/0",
+    val rootLabel: String = "Storage",
+    val rootPath: String = "/storage",
     val items: List<FileItem> = emptyList(),
     val quickAccessItems: List<FileQuickAccessItem> = defaultQuickAccessItems(),
     val sortOption: FileSortOption = FileSortOption.NAME,
