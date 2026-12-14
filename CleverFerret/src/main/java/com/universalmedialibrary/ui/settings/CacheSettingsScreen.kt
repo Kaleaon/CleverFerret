@@ -34,6 +34,7 @@ import com.universalmedialibrary.services.debug.DebugBugReportService
 import com.universalmedialibrary.utils.PermissionsHandler
 import com.universalmedialibrary.utils.rememberPermissionsHandler
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,6 +57,7 @@ fun CacheSettingsScreen(
     val scope = rememberCoroutineScope()
     var cacheSizeText by remember { mutableStateOf("…") }
     var availableSpaceText by remember { mutableStateOf("…") }
+    var showClearCacheConfirmation by remember { mutableStateOf(false) }
 
     // Slider is local to avoid spamming DataStore writes while dragging.
     var sliderMb by remember { mutableStateOf(state.maxCacheSizeMb.coerceIn(512, 10_240)) }
@@ -170,15 +172,7 @@ fun CacheSettingsScreen(
             )
 
             Button(
-                onClick = {
-                    scope.launch {
-                        val newSize = withContext(Dispatchers.IO) {
-                            clearCache(context, state.cacheLocation)
-                            calculateCacheSize(context, state.cacheLocation).toHumanReadable()
-                        }
-                        cacheSizeText = newSize
-                    }
-                },
+                onClick = { showClearCacheConfirmation = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.DeleteSweep, contentDescription = "Clear cache")
@@ -186,5 +180,30 @@ fun CacheSettingsScreen(
                 Text("Clear cache")
             }
         }
+    }
+
+    if (showClearCacheConfirmation) {
+        val locationLabel = if (state.cacheLocation == CacheLocation.INTERNAL) "Local" else "SD card"
+        ConfirmationDialog(
+            title = "Clear cache?",
+            message = "This will delete cached thumbnails, artwork, and temporary files.",
+            confirmLabel = "Clear cache",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Current cache size: $cacheSizeText",
+                "Cache location: $locationLabel"
+            ),
+            onConfirm = {
+                showClearCacheConfirmation = false
+                scope.launch {
+                    val newSize = withContext(Dispatchers.IO) {
+                        clearCache(context, state.cacheLocation)
+                        calculateCacheSize(context, state.cacheLocation).toHumanReadable()
+                    }
+                    cacheSizeText = newSize
+                }
+            },
+            onDismiss = { showClearCacheConfirmation = false }
+        )
     }
 }

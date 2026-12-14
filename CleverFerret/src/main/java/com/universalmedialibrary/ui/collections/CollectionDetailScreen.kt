@@ -28,6 +28,7 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 import com.universalmedialibrary.utils.formatFileSize
 
 /**
@@ -42,6 +43,7 @@ fun CollectionDetailScreen(
     viewModel: CollectionDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showDeleteCollectionConfirmation by remember { mutableStateOf(false) }
 
     LaunchedEffect(collectionId) {
         viewModel.loadCollection(collectionId)
@@ -75,8 +77,7 @@ fun CollectionDetailScreen(
                             text = { Text("Delete Collection") },
                             onClick = {
                                 showMenu = false
-                                viewModel.deleteCollection()
-                                onNavigateBack()
+                                showDeleteCollectionConfirmation = true
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete")
@@ -193,6 +194,28 @@ fun CollectionDetailScreen(
                 viewModel.addItems(items)
                 viewModel.hideAddItemsDialog()
             }
+        )
+    }
+
+    if (showDeleteCollectionConfirmation) {
+        val collectionName = uiState.collection?.name ?: "this collection"
+        val itemCount = uiState.items.size
+        val itemWord = if (itemCount == 1) "item" else "items"
+        ConfirmationDialog(
+            title = "Delete collection?",
+            message = "Delete \"$collectionName\"? Your media files will remain in your library.",
+            confirmLabel = "Delete collection",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Collection: $collectionName",
+                "$itemCount $itemWord in collection"
+            ),
+            onConfirm = {
+                showDeleteCollectionConfirmation = false
+                viewModel.deleteCollection()
+                onNavigateBack()
+            },
+            onDismiss = { showDeleteCollectionConfirmation = false }
         )
     }
 }

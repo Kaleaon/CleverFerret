@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 import com.universalmedialibrary.ui.theme.*
 
 /**
@@ -31,6 +32,7 @@ fun NetworkStorageSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showAddStorageDialog by remember { mutableStateOf(false) }
     var selectedStorageType by remember { mutableStateOf(StorageType.SMB) }
+    var pendingDeleteStorage by remember { mutableStateOf<NetworkStorageInfo?>(null) }
 
     Scaffold(
         topBar = {
@@ -81,7 +83,7 @@ fun NetworkStorageSettingsScreen(
                     isConnected = share.isConnected,
                     onTest = { viewModel.testConnection(share) },
                     onBrowse = { viewModel.browseStorage(share) },
-                    onDelete = { viewModel.deleteStorage(share) }
+                    onDelete = { pendingDeleteStorage = share }
                 )
             }
 
@@ -108,7 +110,7 @@ fun NetworkStorageSettingsScreen(
                     isConnected = storage.isConnected,
                     onTest = { viewModel.testConnection(storage) },
                     onBrowse = { viewModel.browseStorage(storage) },
-                    onDelete = { viewModel.deleteStorage(storage) }
+                    onDelete = { pendingDeleteStorage = storage }
                 )
             }
 
@@ -129,6 +131,24 @@ fun NetworkStorageSettingsScreen(
                 viewModel.addStorage(selectedStorageType, name, server, share, domain, username, password, port)
                 showAddStorageDialog = false
             }
+        )
+    }
+
+    pendingDeleteStorage?.let { storage ->
+        ConfirmationDialog(
+            title = "Delete network share?",
+            message = "Remove \"${storage.name}\" from your configured network storage?",
+            confirmLabel = "Delete share",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Share: ${storage.name}",
+                "Location: ${storage.url}"
+            ),
+            onConfirm = {
+                viewModel.deleteStorage(storage)
+                pendingDeleteStorage = null
+            },
+            onDismiss = { pendingDeleteStorage = null }
         )
     }
 }

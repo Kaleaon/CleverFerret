@@ -19,6 +19,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.theme.*
 import com.universalmedialibrary.ui.components.AccessibleOutlinedTextField
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 
 /**
  * Media Server Settings Screen
@@ -33,6 +34,7 @@ fun MediaServerSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showAddServerDialog by remember { mutableStateOf(false) }
     var selectedServerType by remember { mutableStateOf(ServerType.JELLYFIN) }
+    var pendingDeleteServer by remember { mutableStateOf<ServerInfo?>(null) }
 
     Scaffold(
         topBar = {
@@ -99,7 +101,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { viewModel.deleteServer(server) }
+                    onDelete = { pendingDeleteServer = server }
                 )
             }
 
@@ -124,7 +126,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { viewModel.deleteServer(server) }
+                    onDelete = { pendingDeleteServer = server }
                 )
             }
 
@@ -149,7 +151,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { viewModel.deleteServer(server) }
+                    onDelete = { pendingDeleteServer = server }
                 )
             }
 
@@ -174,7 +176,7 @@ fun MediaServerSettingsScreen(
                     serverUrl = server.url,
                     isConnected = server.isConnected,
                     onTest = { viewModel.testConnection(server) },
-                    onDelete = { viewModel.deleteServer(server) }
+                    onDelete = { pendingDeleteServer = server }
                 )
             }
 
@@ -195,6 +197,24 @@ fun MediaServerSettingsScreen(
                 viewModel.addServer(selectedServerType, name, url, username, password, apiKey)
                 showAddServerDialog = false
             }
+        )
+    }
+
+    pendingDeleteServer?.let { server ->
+        ConfirmationDialog(
+            title = "Delete server?",
+            message = "Remove \"${server.name}\" from your configured media servers?",
+            confirmLabel = "Delete server",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Server: ${server.name}",
+                "URL: ${server.url}"
+            ),
+            onConfirm = {
+                viewModel.deleteServer(server)
+                pendingDeleteServer = null
+            },
+            onDismiss = { pendingDeleteServer = null }
         )
     }
 }

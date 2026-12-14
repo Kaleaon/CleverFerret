@@ -16,8 +16,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.duplicates.DuplicateGroup
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.utils.formatFileSize
+
+private const val FINGERPRINT_PREVIEW_LENGTH = 12
+
+private sealed interface PendingDuplicateAction {
+    data class DeleteSingle(val item: MediaItem, val group: DuplicateGroup) : PendingDuplicateAction
+    data class KeepOnlyThis(
+        val keepItem: MediaItem,
+        val groupIndex: Int,
+        val group: DuplicateGroup
+    ) : PendingDuplicateAction
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +42,7 @@ fun DuplicateDetectionScreen(
     val threshold by viewModel.duplicateThreshold.collectAsStateWithLifecycle()
     
     var showThresholdDialog by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<PendingDuplicateAction?>(null) }
     
     Scaffold(
         topBar = {
@@ -87,9 +100,11 @@ fun DuplicateDetectionScreen(
                 else -> {
                     DuplicateList(
                         duplicateGroups = duplicateGroups,
-                        onDeleteBook = { viewModel.deleteMediaItem(it) },
-                        onKeepBook = { bookId, groupIndex -> 
-                            viewModel.keepOneDeleteOthers(bookId, groupIndex)
+                        onDeleteBook = { item, group ->
+                            pendingAction = PendingDuplicateAction.DeleteSingle(item, group)
+                        },
+                        onKeepBook = { item, groupIndex, group ->
+                            pendingAction = PendingDuplicateAction.KeepOnlyThis(item, groupIndex, group)
                         }
                     )
                 }
@@ -107,6 +122,49 @@ fun DuplicateDetectionScreen(
                 showThresholdDialog = false
             }
         )
+    }
+
+    when (val action = pendingAction) {
+        is PendingDuplicateAction.DeleteSingle -> {
+            val matchReasons = buildMatchReasons(action.group, action.item)
+            ConfirmationDialog(
+                title = "Delete duplicate item?",
+                message = "Remove \"${action.item.title}\" from your library?",
+                confirmLabel = "Delete",
+                dismissLabel = "Cancel",
+                impactDetails = listOf(
+                    "1 item will be deleted",
+                    "File size: ${formatFileSize(action.item.fileSize)}",
+                    "Match basis: ${matchReasons.joinToString(" • ")}"
+                ),
+                onConfirm = {
+                    viewModel.deleteMediaItem(action.item.itemId.toString())
+                    pendingAction = null
+                },
+                onDismiss = { pendingAction = null }
+            )
+        }
+        is PendingDuplicateAction.KeepOnlyThis -> {
+            val deleteCount = (action.group.items.size - 1).coerceAtLeast(0)
+            val itemWord = if (deleteCount == 1) "item" else "items"
+            ConfirmationDialog(
+                title = "Keep only this copy?",
+                message = "Keep \"${action.keepItem.title}\" and delete $deleteCount other duplicate $itemWord?",
+                confirmLabel = "Delete $deleteCount $itemWord",
+                dismissLabel = "Cancel",
+                impactDetails = listOf(
+                    "$deleteCount $itemWord will be deleted",
+                    "Keeping: ${action.keepItem.title}",
+                    "Reclaimable space: ${formatFileSize(action.group.wastedSpace)}"
+                ),
+                onConfirm = {
+                    viewModel.keepOneDeleteOthers(action.keepItem.itemId.toString(), action.groupIndex)
+                    pendingAction = null
+                },
+                onDismiss = { pendingAction = null }
+            )
+        }
+        null -> Unit
     }
 }
 
@@ -154,11 +212,12 @@ private fun EmptyState(
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
 private fun DuplicateList(
     duplicateGroups: List<DuplicateGroup>,
-    onDeleteBook: (String) -> Unit,
-    onKeepBook: (String, Int) -> Unit
+    onDeleteBook: (MediaItem, DuplicateGroup) -> Unit,
+    onKeepBook: (MediaItem, Int, DuplicateGroup) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -171,20 +230,21 @@ private fun DuplicateList(
             DuplicateGroupCard(
                 group = group,
                 groupIndex = index,
-                onDeleteBook = onDeleteBook,
-                onKeepBook = { bookId -> onKeepBook(bookId, index) }
+                onDeleteBook = { item -> onDeleteBook(item, group) },
+                onKeepBook = { item -> onKeepBook(item, index, group) }
             )
         }
     }
 }
 
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DuplicateGroupCard(
     group: DuplicateGroup,
     groupIndex: Int,
-    onDeleteBook: (String) -> Unit,
-    onKeepBook: (String) -> Unit
+    onDeleteBook: (MediaItem) -> Unit,
+    onKeepBook: (MediaItem) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     
@@ -227,10 +287,10 @@ private fun DuplicateGroupCard(
                 group.items.forEachIndexed { index, item ->
                     DuplicateBookItem(
                         item = item,
-                        similarity = 1.0f, // Simplified - no similarity score in new model
-                        reasons = listOf("Same file hash"), // Simplified
-                        onDelete = { onDeleteBook(item.itemId.toString()) },
-                        onKeep = { onKeepBook(item.itemId.toString()) }
+                        similarity = group.similarity,
+                        reasons = buildMatchReasons(group, item),
+                        onDelete = { onDeleteBook(item) },
+                        onKeep = { onKeepBook(item) }
                     )
                     
                     if (index != group.items.lastIndex) {
@@ -302,7 +362,7 @@ private fun DuplicateBookItem(
             }
             
             Text(
-                reasons.joinToString(" • "),
+                "${(similarity * 100).toInt()}% match • ${reasons.joinToString(" • ")}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -334,6 +394,26 @@ private fun DuplicateBookItem(
             }
         }
     }
+}
+
+private fun buildMatchReasons(group: DuplicateGroup, item: MediaItem): List<String> {
+    val reasons = mutableListOf(group.matchType)
+    val fp = group.fingerprint
+    if (fp.isNotBlank() && fp != item.filePath) {
+        val preview = if (fp.length > FINGERPRINT_PREVIEW_LENGTH) {
+            "${fp.take(FINGERPRINT_PREVIEW_LENGTH)}…"
+        } else {
+            fp
+        }
+        reasons.add("ID: $preview")
+    }
+    if (item.fileSize > 0L) {
+        reasons.add(formatFileSize(item.fileSize))
+    }
+    if (item.fileExtension.isNotBlank()) {
+        reasons.add(item.fileExtension.uppercase())
+    }
+    return reasons
 }
 
 @Composable
