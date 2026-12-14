@@ -16,6 +16,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.universalmedialibrary.data.local.entity.ListenHistoryEntry
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
+import com.universalmedialibrary.data.preferences.AudioQueuePreferencesStore
+import com.universalmedialibrary.data.preferences.PersistedQueueItem
+import com.universalmedialibrary.data.preferences.PersistedQueueSnapshot
 import com.universalmedialibrary.data.repository.LibraryRepository
 import com.universalmedialibrary.data.repository.ListenHistoryRepository
 import com.universalmedialibrary.data.repository.MediaRepository
@@ -46,6 +49,7 @@ class AudioPlaybackManager @Inject constructor(
         private val mediaRepository: MediaRepository,
         private val libraryRepository: LibraryRepository,
         private val audioPreferences: AudioPlaybackPreferencesStore,
+        private val queueStore: AudioQueuePreferencesStore,
         private val audioVisualizerService: AudioVisualizerService,
         val sleepTimerManager: SleepTimerManager = SleepTimerManager()
 ) {
@@ -59,6 +63,12 @@ class AudioPlaybackManager @Inject constructor(
         private const val SLEEP_TIMER_TICK_MS = 1000L
         const val MAX_RECONNECT_ATTEMPTS = 3
         const val INITIAL_RECONNECT_DELAY_MS = 1000L
+
+        fun calculatePlayNextIndex(queueSize: Int, currentIndex: Int): Int {
+            if (queueSize <= 0) return 0
+            val safeCurrent = currentIndex.coerceIn(0, queueSize - 1)
+            return (safeCurrent + 1).coerceAtMost(queueSize)
+        }
 
         fun getReconnectDelayMs(attempt: Int): Long {
             if (attempt <= 0) return 0L
@@ -85,6 +95,11 @@ class AudioPlaybackManager @Inject constructor(
     val state: StateFlow<AudioState> = _state.asStateFlow()
 
     private val queue: MutableList<MediaItem> = mutableListOf()
+    private val queueEntryIds: MutableList<String> = mutableListOf()
+    private var nextEntryIdCounter: Long = 0L
+    private var isPlayerInitialized: Boolean = false
+    private var restoredQueueIndex: Int = 0
+    private var hasPendingPlayerRestore: Boolean = false
     private val scrobblerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val historyLock = Any()
@@ -145,6 +160,7 @@ class AudioPlaybackManager @Inject constructor(
         ExoPlayer.Builder(context, renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
+                isPlayerInitialized = true
                 setAudioAttributes(
                     androidx.media3.common.AudioAttributes.Builder()
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -211,11 +227,21 @@ class AudioPlaybackManager @Inject constructor(
                         updateState(isShuffleEnabled = shuffleModeEnabled)
                     }
                 })
+                if (hasPendingPlayerRestore && queue.isNotEmpty()) {
+                    val safeIndex = restoredQueueIndex.coerceIn(0, queue.lastIndex)
+                    setMediaItems(queue.toList(), safeIndex, C.TIME_UNSET)
+                    prepare()
+                    playWhenReady = false
+                    hasPendingPlayerRestore = false
+                }
             }
     }
 
     init {
         ensureChannel()
+        scrobblerScope.launch {
+            restorePersistedQueue()
+        }
         scrobblerScope.launch {
             audioPreferences.preferences.collect { prefs ->
                 cachedPreferences = prefs
@@ -255,7 +281,10 @@ class AudioPlaybackManager @Inject constructor(
         lastPlaybackPosition = 0L
         finalizeHistoryCandidate(exoPlayer.currentPosition)
         queue.clear()
+        queueEntryIds.clear()
         queue.add(mediaItem)
+        queueEntryIds.add(generateQueueEntryId(mediaItem))
+        hasPendingPlayerRestore = false
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = playWhenReady
@@ -280,7 +309,10 @@ class AudioPlaybackManager @Inject constructor(
         lastPlaybackPosition = 0L
         finalizeHistoryCandidate(exoPlayer.currentPosition)
         queue.clear()
+        queueEntryIds.clear()
         queue.addAll(items)
+        items.forEach { queueEntryIds.add(generateQueueEntryId(it)) }
+        hasPendingPlayerRestore = false
         exoPlayer.setMediaItems(items, startIndex, C.TIME_UNSET)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = playWhenReady
@@ -289,9 +321,58 @@ class AudioPlaybackManager @Inject constructor(
         scheduleHistoryCandidate(exoPlayer.currentMediaItem)
     }
 
-    fun addToQueue(uri: Uri) { val item = MediaItem.fromUri(uri); queue.add(item); exoPlayer.addMediaItem(item); publishQueue() }
-    fun removeFromQueue(index: Int) { if (index in queue.indices) { queue.removeAt(index); exoPlayer.removeMediaItem(index); publishQueue() } }
-    fun moveQueueItem(from: Int, to: Int) { if (from in queue.indices && to in queue.indices) { val item = queue.removeAt(from); queue.add(to, item); exoPlayer.moveMediaItem(from, to); publishQueue() } }
+    fun addToQueue(uri: Uri) {
+        addToQueue(MediaItem.fromUri(uri))
+    }
+
+    fun addToQueue(mediaItem: MediaItem) {
+        val player = exoPlayer
+        queue.add(mediaItem)
+        queueEntryIds.add(generateQueueEntryId(mediaItem))
+        player.addMediaItem(mediaItem)
+        publishQueue()
+    }
+
+    fun playNext(uri: Uri, metadata: MediaMetadata? = null) {
+        val mediaItem = metadata?.let { MediaItem.Builder().setUri(uri).setMediaMetadata(it).build() }
+            ?: MediaItem.fromUri(uri)
+        playNext(mediaItem)
+    }
+
+    fun playNext(mediaItem: MediaItem) {
+        val player = exoPlayer
+        val insertIndex = calculatePlayNextIndex(queue.size, resolveCurrentIndex())
+        queue.add(insertIndex, mediaItem)
+        queueEntryIds.add(insertIndex, generateQueueEntryId(mediaItem))
+        player.addMediaItem(insertIndex, mediaItem)
+        publishQueue()
+    }
+
+    fun removeFromQueue(index: Int) {
+        if (index in queue.indices) {
+            val player = exoPlayer
+            queue.removeAt(index)
+            if (index in queueEntryIds.indices) {
+                queueEntryIds.removeAt(index)
+            }
+            player.removeMediaItem(index)
+            publishQueue()
+        }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from != to && from in queue.indices && to in queue.indices) {
+            val player = exoPlayer
+            val item = queue.removeAt(from)
+            queue.add(to, item)
+            if (from in queueEntryIds.indices) {
+                val entryId = queueEntryIds.removeAt(from)
+                queueEntryIds.add(to.coerceIn(0, queueEntryIds.size), entryId)
+            }
+            player.moveMediaItem(from, to)
+            publishQueue()
+        }
+    }
 
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) {
@@ -464,18 +545,107 @@ class AudioPlaybackManager @Inject constructor(
         }
     }
 
-    private fun publishQueue() {
-        val entries = queue.mapIndexed { index, item ->
-            AudioQueueEntry(
-                index = index,
-                title = item.mediaMetadata.title?.toString()
+    private fun generateQueueEntryId(item: MediaItem): String {
+        val existingId = item.mediaId.takeIf { it.isNotBlank() }
+        nextEntryIdCounter += 1L
+        return existingId?.let { "$it#$nextEntryIdCounter" }
+            ?: "${item.localConfiguration?.uri ?: "track"}#$nextEntryIdCounter"
+    }
+
+    private fun resolveCurrentIndex(): Int {
+        if (queue.isEmpty()) return 0
+        val playerIndex = if (isPlayerInitialized) exoPlayer.currentMediaItemIndex else restoredQueueIndex
+        return playerIndex.coerceIn(0, queue.lastIndex)
+    }
+
+    private suspend fun restorePersistedQueue() {
+        val snapshot = queueStore.loadAudioPlaybackQueue()
+        val filtered = AudioQueuePreferencesStore.filterValidItemsAndRemapIndex(snapshot)
+        if (filtered.items.isEmpty()) return
+        val restoredMediaItems = filtered.items.map { item ->
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(item.title)
+                .setArtist(item.artist)
+                .setAlbumTitle(item.album)
+            item.artworkUri?.takeIf { it.isNotBlank() }?.let { artwork ->
+                metadataBuilder.setArtworkUri(Uri.parse(artwork))
+            }
+            MediaItem.Builder()
+                .setMediaId(item.id)
+                .setUri(Uri.parse(item.uri))
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+        }
+        withContext(Dispatchers.Main.immediate) {
+            if (queue.isNotEmpty()) return@withContext
+            queue.addAll(restoredMediaItems)
+            restoredMediaItems.forEach { queueEntryIds.add(generateQueueEntryId(it)) }
+            restoredQueueIndex = filtered.activeIndex.coerceIn(0, queue.lastIndex)
+            if (isPlayerInitialized) {
+                exoPlayer.setMediaItems(restoredMediaItems, restoredQueueIndex, C.TIME_UNSET)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = false
+                hasPendingPlayerRestore = false
+            } else {
+                hasPendingPlayerRestore = true
+            }
+            val activeItem = filtered.items.getOrNull(restoredQueueIndex)
+            updateState(
+                isPlaying = false,
+                title = activeItem?.title,
+                artist = activeItem?.artist,
+                album = activeItem?.album,
+                duration = activeItem?.durationMs ?: 0L
+            )
+            publishQueue(persist = false)
+        }
+    }
+
+    private fun persistQueueSnapshot() {
+        val activeIndex = resolveCurrentIndex()
+        val snapshotItems = queue.mapIndexedNotNull { index, item ->
+            val uriString = item.localConfiguration?.uri?.toString() ?: return@mapIndexedNotNull null
+            val meta = item.mediaMetadata
+            PersistedQueueItem(
+                id = item.mediaId.ifBlank { queueEntryIds.getOrNull(index) ?: uriString },
+                uri = uriString,
+                title = meta.title?.toString()
                     ?: item.localConfiguration?.uri?.lastPathSegment
                     ?: "Track ${index + 1}",
-                uri = item.localConfiguration?.uri,
-                isCurrent = exoPlayer.currentMediaItemIndex == index
+                artist = meta.artist?.toString(),
+                album = meta.albumTitle?.toString(),
+                artworkUri = meta.artworkUri?.toString(),
+                durationMs = meta.durationMs ?: 0L
+            )
+        }
+        val snapshot = PersistedQueueSnapshot(
+            items = snapshotItems,
+            activeIndex = if (snapshotItems.isEmpty()) 0 else activeIndex.coerceIn(0, snapshotItems.lastIndex)
+        )
+        scrobblerScope.launch {
+            queueStore.saveAudioPlaybackQueue(snapshot)
+        }
+    }
+
+    private fun publishQueue(persist: Boolean = true) {
+        val currentIndex = if (queue.isEmpty()) -1 else resolveCurrentIndex()
+        val entries = queue.mapIndexed { index, item ->
+            val title = item.mediaMetadata.title?.toString()
+                ?: item.localConfiguration?.uri?.lastPathSegment
+                ?: "Track ${index + 1}"
+            val uri = item.localConfiguration?.uri
+            AudioQueueEntry(
+                index = index,
+                title = title,
+                uri = uri,
+                isCurrent = currentIndex == index,
+                id = queueEntryIds.getOrNull(index) ?: uri?.toString() ?: "$title-$index"
             )
         }
         updateState(queue = entries)
+        if (persist) {
+            persistQueueSnapshot()
+        }
     }
 
     private fun updateState(
@@ -688,7 +858,8 @@ class AudioPlaybackManager @Inject constructor(
         val index: Int,
         val title: String,
         val uri: Uri?,
-        val isCurrent: Boolean
+        val isCurrent: Boolean,
+        val id: String = uri?.toString() ?: "$title-$index"
     )
 
     enum class RepeatMode { OFF, ONE, ALL }

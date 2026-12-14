@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media.screens
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,11 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 import kotlinx.coroutines.launch
+import org.burnoutcrew.reorderable.ReorderableItem
+import org.burnoutcrew.reorderable.detectReorder
+import org.burnoutcrew.reorderable.detectReorderAfterLongPress
+import org.burnoutcrew.reorderable.rememberReorderableLazyListState
+import org.burnoutcrew.reorderable.reorderable
 
 /**
  * Clean Media-Centric Podcast Screen
@@ -60,6 +66,10 @@ fun PodcastScreen(
     onPlayPause: () -> Unit = {},
     onSeekForward: () -> Unit = {},
     onSeekBackward: () -> Unit = {},
+    onReorderQueue: (Int, Int) -> Unit = { _, _ -> },
+    onPlayNextEpisode: (PodcastEpisode) -> Unit = {},
+    onAddToQueue: (PodcastEpisode) -> Unit = {},
+    onRemoveFromQueue: (PodcastEpisode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tabs = listOf("Shows", "Episodes", "Queue", "Downloads")
@@ -178,6 +188,8 @@ fun PodcastScreen(
                         onPlayEpisode = onPlayEpisode,
                         onDownloadEpisode = onDownloadEpisode,
                         currentEpisode = state.nowPlaying,
+                        onPlayNextEpisode = onPlayNextEpisode,
+                        onAddToQueue = onAddToQueue,
                         onDiscoverClick = onDiscoverClick,
                         onImportOPML = onImportOPML
                     )
@@ -185,6 +197,9 @@ fun PodcastScreen(
                         episodes = state.queuedEpisodes,
                         onEpisodeClick = onEpisodeClick,
                         onPlayEpisode = onPlayEpisode,
+                        onReorderQueue = onReorderQueue,
+                        onPlayNextEpisode = onPlayNextEpisode,
+                        onRemoveFromQueue = onRemoveFromQueue,
                         hasSubscribedShows = state.subscribedShows.isNotEmpty(),
                         onBrowseShows = {
                             coroutineScope.launch {
@@ -274,6 +289,9 @@ private fun PodcastQueuePage(
     episodes: List<PodcastEpisode>,
     onEpisodeClick: (PodcastEpisode) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit,
+    onReorderQueue: (Int, Int) -> Unit = { _, _ -> },
+    onPlayNextEpisode: (PodcastEpisode) -> Unit = {},
+    onRemoveFromQueue: (PodcastEpisode) -> Unit = {},
     hasSubscribedShows: Boolean = false,
     onBrowseShows: (() -> Unit)? = null,
     onDiscoverClick: (() -> Unit)? = null
@@ -290,18 +308,55 @@ private fun PodcastQueuePage(
         )
         return
     }
-    
+
+    var localEpisodes by remember(episodes) { mutableStateOf(episodes) }
+    val reorderableState = rememberReorderableLazyListState(
+        onMove = { from, to ->
+            val updated = localEpisodes.toMutableList()
+            if (from.index in updated.indices && to.index in updated.indices) {
+                val moved = updated.removeAt(from.index)
+                updated.add(to.index, moved)
+                localEpisodes = updated
+            }
+        },
+        onDragEnd = { startIndex, endIndex ->
+            if (startIndex != endIndex) {
+                onReorderQueue(startIndex, endIndex)
+            }
+        }
+    )
+
     LazyColumn(
+        state = reorderableState.listState,
         contentPadding = PaddingValues(vertical = MediaSpacing.SM),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .reorderable(reorderableState)
     ) {
-        itemsIndexed(episodes) { index, episode ->
-            QueueEpisodeItem(
-                episode = episode,
-                position = index + 1,
-                onClick = { onEpisodeClick(episode) },
-                onPlay = { onPlayEpisode(episode) }
-            )
+        itemsIndexed(localEpisodes, key = { _, ep -> ep.id }) { index, episode ->
+            ReorderableItem(reorderableState, key = episode.id) { isDragging ->
+                val elevation by animateDpAsState(
+                    targetValue = if (isDragging) MediaElevation.LG else MediaElevation.None,
+                    label = "podcastQueueElevation"
+                )
+                Surface(
+                    color = MediaColors.Background,
+                    shadowElevation = elevation
+                ) {
+                    QueueEpisodeItem(
+                        episode = episode,
+                        position = index + 1,
+                        onClick = { onEpisodeClick(episode) },
+                        onPlay = { onPlayEpisode(episode) },
+                        onPlayNext = { onPlayNextEpisode(episode) },
+                        onRemove = { onRemoveFromQueue(episode) },
+                        onMoveUp = if (index > 0) ({ onReorderQueue(index, index - 1) }) else null,
+                        onMoveDown = if (index < localEpisodes.lastIndex) ({ onReorderQueue(index, index + 1) }) else null,
+                        dragHandleModifier = Modifier.detectReorder(reorderableState),
+                        modifier = Modifier.detectReorderAfterLongPress(reorderableState)
+                    )
+                }
+            }
         }
     }
 }

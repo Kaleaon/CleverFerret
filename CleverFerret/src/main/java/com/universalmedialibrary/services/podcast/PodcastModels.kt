@@ -54,7 +54,9 @@ data class PodcastEpisode(
     val played: Boolean = false,
     val playPosition: Long = 0L,
     val favorite: Boolean = false,
-    val isNew: Boolean = true
+    val isNew: Boolean = true,
+    val isQueued: Boolean = false,
+    val queuePosition: Int? = null
 ) {
     // Computed property for UI compatibility
     val isDownloaded: Boolean get() = downloaded
@@ -182,7 +184,9 @@ fun PodcastEpisodeEntity.toDomain() = PodcastEpisode(
     played = played,
     playPosition = playPosition,
     favorite = isFavorite,
-    isNew = isNew
+    isNew = isNew,
+    isQueued = isQueued,
+    queuePosition = queuePosition
 )
 
 fun PodcastEpisode.toEntity() = PodcastEpisodeEntity(
@@ -205,5 +209,7 @@ fun PodcastEpisode.toEntity() = PodcastEpisodeEntity(
     played = played,
     playPosition = playPosition,
     isFavorite = favorite,
-    isNew = isNew
+    isNew = isNew,
+    isQueued = isQueued,
+    queuePosition = queuePosition
 )

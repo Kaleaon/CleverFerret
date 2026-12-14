@@ -35,6 +35,8 @@ internal fun PodcastEpisodesPage(
     onPlayEpisode: (PodcastEpisode) -> Unit,
     onDownloadEpisode: (PodcastEpisode) -> Unit,
     currentEpisode: PodcastEpisode?,
+    onPlayNextEpisode: (PodcastEpisode) -> Unit = {},
+    onAddToQueue: (PodcastEpisode) -> Unit = {},
     onDiscoverClick: (() -> Unit)? = null,
     onImportOPML: (() -> Unit)? = null
 ) {
@@ -61,7 +63,9 @@ internal fun PodcastEpisodesPage(
                 isPlaying = currentEpisode?.id == episode.id,
                 onClick = { onEpisodeClick(episode) },
                 onPlay = { onPlayEpisode(episode) },
-                onDownload = { onDownloadEpisode(episode) }
+                onDownload = { onDownloadEpisode(episode) },
+                onPlayNext = { onPlayNextEpisode(episode) },
+                onAddToQueue = { onAddToQueue(episode) }
             )
         }
     }
