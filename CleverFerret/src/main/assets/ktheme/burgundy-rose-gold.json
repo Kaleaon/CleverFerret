@@ -6,9 +6,13 @@
     "description": "Rich burgundy with elegant rose gold metallic accents",
     "author": "Ktheme",
     "version": "1.0.0",
-    "tags": ["metallic", "elegant", "dark"],
+    "tags": [
+      "metallic",
+      "elegant",
+      "dark"
+    ],
     "createdAt": "2026-02-15T20:42:39.611Z",
-    "updatedAt": "2026-02-15T20:42:39.611Z"
+    "updatedAt": "2026-11-25T00:00:00.000Z"
   },
   "darkMode": true,
   "colorScheme": {
@@ -19,15 +23,15 @@
     "primary": "#B76E79",
     "onPrimary": "#2D0F1A",
     "primaryContainer": "#93575F",
-    "onPrimaryContainer": "#D4969E",
-    "secondary": "#4D1A2A",
+    "onPrimaryContainer": "#F4E5E7",
+    "secondary": "#8C5869",
     "onSecondary": "#FFE6ED",
     "secondaryContainer": "#3D1525",
     "onSecondaryContainer": "#FFE6ED",
     "tertiary": "#C99BA5",
     "onTertiary": "#2D0F1A",
     "tertiaryContainer": "#9F7A83",
-    "onTertiaryContainer": "#FFE6ED",
+    "onTertiaryContainer": "#3F0012",
     "background": "#2D0F1A",
     "onBackground": "#FFE6ED",
     "surface": "#3D1525",

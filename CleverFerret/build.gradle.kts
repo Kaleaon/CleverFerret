@@ -5,6 +5,7 @@
  * Architecture: Kotlin + Jetpack Compose + Material 3 + Hilt + Room
  */
 
+import groovy.json.JsonSlurper
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Base64
@@ -12,6 +13,10 @@ import java.util.Properties
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
@@ -88,30 +93,578 @@ tasks.matching { it.name.startsWith("ksp") }.configureEach {
     dependsOn(patchRoomMigrationJar)
 }
 
-val copyKthemeTokens = tasks.register("copyKthemeTokens") {
-    val kthemeDist = file("${rootProject.projectDir}/../Ktheme/packages/tokens/dist")
-    val assetsTarget = file("$projectDir/src/main/assets/ktheme")
-    doLast {
-        if (kthemeDist.exists()) {
-            assetsTarget.mkdirs()
-            val tokensFile = File(kthemeDist, "tokens.json")
-            if (tokensFile.exists()) {
-                tokensFile.copyTo(File(assetsTarget, "tokens.json"), overwrite = true)
-            }
-            val jsonDir = File(kthemeDist, "json")
-            if (jsonDir.exists()) {
-                jsonDir.listFiles()?.forEach { jsonFile ->
-                    if (jsonFile.extension == "json") {
-                        jsonFile.copyTo(File(assetsTarget, jsonFile.name), overwrite = true)
-                    }
-                }
+abstract class GenerateKthemePalettesTask : DefaultTask() {
+    @get:InputFile
+    abstract val tokensJsonFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    private val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
+    private val requiredRoles = listOf(
+        "bg", "surf", "surf2", "ink", "ink2",
+        "pri", "onpri", "priC", "onpriC",
+        "sec", "sec2", "outv", "err"
+    )
+    private val requiredPalettes = listOf(
+        "navy", "rose", "emerald", "amber", "paper", "noir",
+        "lcars", "metro", "material_design", "material_design_dark",
+        "eink", "contrast"
+    )
+
+    private fun parseHex(hex: String): IntArray {
+        val h = hex.removePrefix("#").trim()
+        val expanded = if (h.length == 3) h.map { "$it$it" }.joinToString("") else h
+        val value = expanded.take(6).toInt(16)
+        return intArrayOf((value shr 16) and 255, (value shr 8) and 255, value and 255)
+    }
+
+    private fun toHex(rgb: IntArray): String = String.format(
+        "#%02X%02X%02X",
+        rgb[0].coerceIn(0, 255),
+        rgb[1].coerceIn(0, 255),
+        rgb[2].coerceIn(0, 255)
+    )
+
+    private fun linearizeChannel(c: Int): Double {
+        val v = c / 255.0
+        return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    }
+
+    private fun calculateLuminance(hex: String): Double {
+        val rgb = parseHex(hex)
+        return 0.2126 * linearizeChannel(rgb[0]) +
+            0.7152 * linearizeChannel(rgb[1]) +
+            0.0722 * linearizeChannel(rgb[2])
+    }
+
+    private fun calculateContrastRatio(fg: String, bg: String): Double {
+        val a = calculateLuminance(fg)
+        val b = calculateLuminance(bg)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    private fun pickAccessibleInk(bg: String, candidates: List<String>, minRatio: Double = 4.5): String {
+        for (cand in candidates) {
+            if (calculateContrastRatio(cand, bg) >= minRatio) {
+                return toHex(parseHex(cand))
             }
         }
+        val wR = calculateContrastRatio("#FFFFFF", bg)
+        val bR = calculateContrastRatio("#000000", bg)
+        if (wR >= minRatio) return "#FFFFFF"
+        if (bR >= minRatio) return "#000000"
+        return if (wR > bR) "#FFFFFF" else "#000000"
+    }
+
+    private fun ensureContrast(fg: String, bgs: List<String>, target: Double): String {
+        fun worst(h: String): Double = bgs.minOf { calculateContrastRatio(h, it) }
+        if (worst(fg) >= target) return toHex(parseHex(fg))
+        val avgLum = bgs.sumOf { calculateLuminance(it) } / bgs.size
+        val lighten = avgLum < 0.18
+        val rgb = parseHex(fg)
+        repeat(100) {
+            for (i in 0..2) {
+                rgb[i] = if (lighten) min(255, rgb[i] + 3) else max(0, rgb[i] - 3)
+            }
+            val cand = toHex(rgb)
+            if (worst(cand) >= target) return cand
+        }
+        return if (lighten) "#FFFFFF" else "#000000"
+    }
+
+    private fun enforcePaletteContrast(raw: Map<String, String>): Map<String, String> {
+        val r = raw.mapValues { (_, v) -> v.uppercase() }.toMutableMap()
+        val bg = r.getValue("bg")
+        val surf = r.getValue("surf")
+        val surf2 = r.getValue("surf2")
+        val reading = listOf(bg, surf, surf2)
+        r["ink"] = ensureContrast(r.getValue("ink"), reading, 4.5)
+        r["ink2"] = ensureContrast(r.getValue("ink2"), reading, 4.5)
+        r["outv"] = ensureContrast(r.getValue("outv"), listOf(bg, surf), 3.0)
+        r["pri"] = ensureContrast(r.getValue("pri"), listOf(bg, surf), 3.0)
+        r["sec"] = ensureContrast(r.getValue("sec"), listOf(bg), 3.0)
+        r["err"] = ensureContrast(r.getValue("err"), listOf(bg, surf), 3.0)
+        if (calculateContrastRatio(r.getValue("onpri"), r.getValue("pri")) < 4.5) {
+            r["onpri"] = pickAccessibleInk(
+                r.getValue("pri"),
+                listOf(r.getValue("onpri"), bg, r.getValue("ink"), "#FFFFFF", "#000000"),
+                4.5
+            )
+        }
+        if (calculateContrastRatio(r.getValue("onpriC"), r.getValue("priC")) < 4.5) {
+            r["onpriC"] = pickAccessibleInk(
+                r.getValue("priC"),
+                listOf(r.getValue("onpriC"), bg, r.getValue("ink"), "#FFFFFF", "#000000"),
+                4.5
+            )
+        }
+        return r
+    }
+
+    private fun colorLiteral(hex: String, alphaPrefix: String = "FF"): String {
+        val clean = hex.removePrefix("#").trim().uppercase()
+        return "Color(0x$alphaPrefix$clean)"
+    }
+
+    private fun escapeKt(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun toPropName(androidId: String): String {
+        val overrides = mapOf(
+            "navy-gold" to "NavyGold",
+            "rose-gold" to "RoseGold",
+            "emerald-silver" to "EmeraldSilver",
+            "midnight-amber" to "MidnightAmber",
+            "paper-ink" to "PaperInk",
+            "neo-noir-neon" to "NeoNoirNeon",
+            "lcars" to "Lcars",
+            "metro" to "Metro",
+            "e-ink" to "EInk",
+            "high-contrast" to "HighContrast"
+        )
+        overrides[androidId]?.let { return it }
+        return androidId.split("-", "_").filter { it.isNotBlank() }.joinToString("") { part ->
+            part.replaceFirstChar { it.uppercaseChar() }
+        }
+    }
+
+    private fun resolveLayoutExpr(androidId: String): String = when {
+        androidId == "lcars" || androidId.startsWith("lcars-") -> "CFLayout.SWEEP"
+        androidId == "metro" || androidId.startsWith("metro-") -> "CFLayout.TILES"
+        androidId == "ink-terminal-modern" -> "CFLayout.TERMINAL"
+        androidId == "aurora-glass-night" || androidId.startsWith("liquid-glass") || androidId == "frutiger-aero" -> "CFLayout.GLASS"
+        androidId == "art-deco" || androidId == "art-nouveau" -> "CFLayout.RULES"
+        else -> "CFLayout.COMPOSE"
+    }
+
+    private fun resolveMetalStops(
+        androidId: String,
+        themeObj: Map<String, Any>?,
+        c: Map<String, String>
+    ): List<String> {
+        val preserved = mapOf(
+            "navy-gold" to listOf("#7A5B1E", "#D4AF37", "#FFE680", "#FFFCE0"),
+            "rose-gold" to listOf("#8C4F4A", "#E6B0A2", "#F5D4C8", "#FFEDE5"),
+            "emerald-silver" to listOf("#6E7478", "#B8BEC2", "#E5E9EC", "#FFFFFF"),
+            "midnight-amber" to listOf("#8C5A1F", "#FFA94D", "#FFCB80", "#FFE6BF"),
+            "paper-ink" to listOf("#454545", "#9A9A9A", "#D6D6D6", "#FFFFFF"),
+            "neo-noir-neon" to listOf("#6B0E66", "#FF2EAA", "#FF80D4", "#00F0FF"),
+            "lcars" to listOf("#A85C2E", "#F2A65A", "#FFCB80", "#FFE6BF"),
+            "metro" to listOf("#4A4A48", "#878681", "#BDBBB8", "#D0CFCC"),
+            "e-ink" to listOf("#444444", "#000000", "#888888", "#CCCCCC"),
+            "high-contrast" to listOf("#FFFF00", "#FFFF00", "#FFFFFF", "#FFFFFF")
+        )
+        preserved[androidId]?.let { return it }
+        @Suppress("UNCHECKED_CAST")
+        val effects = themeObj?.get("effects") as? Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val metallic = effects?.get("metallic") as? Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val grad = metallic?.get("gradient") as? Map<String, Any>
+        val shadow = (grad?.get("shadow") as? String)?.takeIf { hexRegex.matches(it) }
+        val base = (grad?.get("base") as? String)?.takeIf { hexRegex.matches(it) }
+        val highlight = (grad?.get("highlight") as? String)?.takeIf { hexRegex.matches(it) }
+        val shimmer = (grad?.get("shimmer") as? String)?.takeIf { hexRegex.matches(it) }
+        if (shadow != null && base != null && highlight != null && shimmer != null) {
+            return listOf(shadow.uppercase(), base.uppercase(), highlight.uppercase(), shimmer.uppercase())
+        }
+        return listOf(c.getValue("priC"), c.getValue("pri"), c.getValue("sec2"), c.getValue("ink"))
+    }
+
+    private fun buildAccessiblePlaceholderCovers(
+        c: Map<String, String>,
+        metal: List<String>
+    ): List<String> {
+        val onSurface = c.getValue("ink")
+        val rawCandidates = listOf(
+            c.getValue("bg"),
+            c.getValue("surf"),
+            c.getValue("surf2"),
+            c.getValue("priC"),
+            metal[0],
+            c.getValue("sec"),
+            c.getValue("pri"),
+            c.getValue("sec2")
+        ).distinct()
+        val passing = rawCandidates.filter { cand ->
+            val fg = if (calculateLuminance(cand) < 0.2) "#FFFFFF" else onSurface
+            calculateContrastRatio(fg, cand) >= 3.0
+        }
+        return if (passing.isNotEmpty()) passing else listOf(c.getValue("bg"), c.getValue("surf"), c.getValue("surf2"))
+    }
+
+    @TaskAction
+    fun generate() {
+        val file = tokensJsonFile.get().asFile
+        if (!file.exists()) {
+            throw GradleException(
+                "Missing canonical Ktheme tokens.json at ${file.absolutePath}. " +
+                    "Run 'python3 scripts/sync_ktheme_tokens.py' to sync from Ktheme."
+            )
+        }
+        val slurper = JsonSlurper()
+        @Suppress("UNCHECKED_CAST")
+        val root = slurper.parseText(file.readText(Charsets.UTF_8)) as? Map<String, Any>
+            ?: throw GradleException("Invalid Ktheme tokens.json: root must be a JSON object")
+        @Suppress("UNCHECKED_CAST")
+        val palettes = root["palettes"] as? Map<String, Map<String, Any>>
+            ?: throw GradleException("Invalid Ktheme tokens.json: missing 'palettes' object")
+        @Suppress("UNCHECKED_CAST")
+        val themes = root["themes"] as? Map<String, Map<String, Any>> ?: emptyMap()
+
+        if (palettes.size < 37) {
+            throw GradleException(
+                "Invalid Ktheme tokens.json: expected at least 37 palettes, found ${palettes.size}. " +
+                    "Run 'python3 scripts/sync_ktheme_tokens.py'."
+            )
+        }
+        for (reqKey in requiredPalettes) {
+            if (!palettes.containsKey(reqKey)) {
+                throw GradleException("Invalid Ktheme tokens.json: missing required palette '$reqKey'")
+            }
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("@file:Suppress(\"MagicNumber\", \"MaxLineLength\", \"LongMethod\", \"LargeClass\", \"TooManyFunctions\")")
+        sb.appendLine()
+        sb.appendLine("// AUTO-GENERATED by GenerateKthemePalettesTask from src/main/assets/ktheme/tokens.json.")
+        sb.appendLine("// Do NOT edit manually — run 'python3 scripts/sync_ktheme_tokens.py' to update tokens.json.")
+        sb.appendLine()
+        sb.appendLine("package com.universalmedialibrary.ui.modern.theme")
+        sb.appendLine()
+        sb.appendLine("import androidx.compose.material3.ColorScheme")
+        sb.appendLine("import androidx.compose.material3.darkColorScheme")
+        sb.appendLine("import androidx.compose.material3.lightColorScheme")
+        sb.appendLine("import androidx.compose.ui.graphics.Color")
+        sb.appendLine("import com.cleverferret.core.designsystem.theme.CFLayout")
+        sb.appendLine()
+        sb.appendLine("internal object GeneratedKthemePalettes {")
+        sb.appendLine("    private val LcarsSwatches = CFLcars(")
+        sb.appendLine("        peach = Color(0xFFF2A65A),")
+        sb.appendLine("        sand = Color(0xFFFFCC66),")
+        sb.appendLine("        mauve = Color(0xFFC5678D),")
+        sb.appendLine("        lilac = Color(0xFFCC99CC),")
+        sb.appendLine("        salmon = Color(0xFFFF6B6B),")
+        sb.appendLine("        plum = Color(0xFF9966CC),")
+        sb.appendLine("        rust = Color(0xFFCC6600),")
+        sb.appendLine("    )")
+        sb.appendLine()
+        sb.appendLine("    private val MetroSwatches = CFMetro(")
+        sb.appendLine("        cyan = Color(0xFF00B7C3),")
+        sb.appendLine("        blue = Color(0xFF0078D7),")
+        sb.appendLine("        teal = Color(0xFF00B294),")
+        sb.appendLine("        magenta = Color(0xFFEC008C),")
+        sb.appendLine("        crimson = Color(0xFFE81123),")
+        sb.appendLine("        orange = Color(0xFFFA6800),")
+        sb.appendLine("        lime = Color(0xFFA4C400),")
+        sb.appendLine("        violet = Color(0xFF6B69D6),")
+        sb.appendLine("    )")
+        sb.appendLine()
+
+        val flagshipOrder = listOf(
+            "navy", "rose", "emerald", "amber", "paper", "noir",
+            "lcars", "metro", "eink", "contrast"
+        )
+        val orderedKeys = flagshipOrder.filter { palettes.containsKey(it) } +
+            palettes.keys.filter { it !in flagshipOrder }.sorted()
+
+        val generatedEntries = mutableListOf<Triple<String, String, String>>() // (androidId, propName, palKey)
+        val aliasEntries = linkedMapOf<String, String>()
+
+        for (palKey in orderedKeys) {
+            val palObj = palettes.getValue(palKey)
+            val displayName = (palObj["name"] as? String)?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("Invalid Ktheme tokens.json: palette '$palKey' missing 'name'")
+            val isLight = (palObj["light"] as? Boolean) ?: false
+            val note = (palObj["note"] as? String) ?: ""
+            val canonicalThemeId = note.substringBefore(",").trim().ifBlank { palKey.replace('_', '-') }
+            val androidId = when (palKey) {
+                "metro" -> "metro"
+                "eink" -> "e-ink"
+                "contrast" -> "high-contrast"
+                else -> canonicalThemeId
+            }
+            val propName = toPropName(androidId)
+
+            @Suppress("UNCHECKED_CAST")
+            val rawC = palObj["c"] as? Map<String, Any>
+                ?: throw GradleException("Invalid Ktheme tokens.json: palette '$palKey' missing color map 'c'")
+            val rawHexMap = mutableMapOf<String, String>()
+            for ((k, v) in rawC) {
+                if (v is String && hexRegex.matches(v)) {
+                    rawHexMap[k] = v.uppercase()
+                }
+            }
+            for (role in requiredRoles) {
+                if (!rawHexMap.containsKey(role)) {
+                    throw GradleException(
+                        "Invalid Ktheme tokens.json: palette '$palKey' missing or invalid hex for role '$role'"
+                    )
+                }
+            }
+
+            val c = enforcePaletteContrast(rawHexMap)
+            val themeObj = themes[canonicalThemeId]
+            @Suppress("UNCHECKED_CAST")
+            val themeCs = themeObj?.get("colorScheme") as? Map<String, Any>
+
+            fun themeHex(field: String): String? =
+                (themeCs?.get(field) as? String)?.takeIf { hexRegex.matches(it) }?.uppercase()
+
+            val bg = c.getValue("bg")
+            val surf = c.getValue("surf")
+            val surf2 = c.getValue("surf2")
+            val ink = c.getValue("ink")
+            val ink2 = c.getValue("ink2")
+            val pri = c.getValue("pri")
+            val onpri = c.getValue("onpri")
+            val priC = c.getValue("priC")
+            val onpriC = c.getValue("onpriC")
+            val sec = c.getValue("sec")
+            val sec2 = c.getValue("sec2")
+            val outv = c.getValue("outv")
+            val err = c.getValue("err")
+
+            val onsec = pickAccessibleInk(
+                sec,
+                listOfNotNull(rawHexMap["onsec"], themeHex("onSecondary"), bg, ink, "#FFFFFF", "#000000"),
+                4.5
+            )
+            val onsec2 = pickAccessibleInk(
+                sec2,
+                listOfNotNull(themeHex("onTertiary"), bg, ink, "#FFFFFF", "#000000"),
+                4.5
+            )
+            val onerr = pickAccessibleInk(
+                err,
+                listOfNotNull(themeHex("onError"), bg, ink, "#FFFFFF", "#000000"),
+                4.5
+            )
+
+            // Final build-time WCAG 2.2 AA contrast verification
+            for (b in listOf(bg, surf, surf2)) {
+                if (calculateContrastRatio(ink, b) < 4.5) {
+                    throw GradleException("WCAG contrast failure in '$palKey': ink ($ink) on $b < 4.5:1")
+                }
+                if (calculateContrastRatio(ink2, b) < 4.5) {
+                    throw GradleException("WCAG contrast failure in '$palKey': ink2 ($ink2) on $b < 4.5:1")
+                }
+            }
+            for (b in listOf(bg, surf)) {
+                if (calculateContrastRatio(outv, b) < 3.0) {
+                    throw GradleException("WCAG contrast failure in '$palKey': outv ($outv) on $b < 3.0:1")
+                }
+            }
+
+            val schemeFn = if (isLight) "lightColorScheme" else "darkColorScheme"
+            val metal = resolveMetalStops(androidId, themeObj, c)
+            val layoutExpr = resolveLayoutExpr(androidId)
+            val placeholders = buildAccessiblePlaceholderCovers(c, metal)
+
+            sb.appendLine("    private val ${propName}Scheme: ColorScheme = $schemeFn(")
+            sb.appendLine("        primary = ${colorLiteral(pri)},")
+            sb.appendLine("        onPrimary = ${colorLiteral(onpri)},")
+            sb.appendLine("        primaryContainer = ${colorLiteral(priC)},")
+            sb.appendLine("        onPrimaryContainer = ${colorLiteral(onpriC)},")
+            sb.appendLine("        secondary = ${colorLiteral(sec)},")
+            sb.appendLine("        onSecondary = ${colorLiteral(onsec)},")
+            themeHex("secondaryContainer")?.let { sb.appendLine("        secondaryContainer = ${colorLiteral(it)},") }
+            themeHex("onSecondaryContainer")?.let { sb.appendLine("        onSecondaryContainer = ${colorLiteral(it)},") }
+            sb.appendLine("        tertiary = ${colorLiteral(sec2)},")
+            sb.appendLine("        onTertiary = ${colorLiteral(onsec2)},")
+            themeHex("tertiaryContainer")?.let { sb.appendLine("        tertiaryContainer = ${colorLiteral(it)},") }
+            themeHex("onTertiaryContainer")?.let { sb.appendLine("        onTertiaryContainer = ${colorLiteral(it)},") }
+            sb.appendLine("        background = ${colorLiteral(bg)},")
+            sb.appendLine("        onBackground = ${colorLiteral(ink)},")
+            sb.appendLine("        surface = ${colorLiteral(surf)},")
+            sb.appendLine("        onSurface = ${colorLiteral(ink)},")
+            sb.appendLine("        surfaceVariant = ${colorLiteral(surf2)},")
+            sb.appendLine("        onSurfaceVariant = ${colorLiteral(ink2)},")
+            sb.appendLine("        outline = ${colorLiteral(outv)},")
+            sb.appendLine("        outlineVariant = ${colorLiteral(outv)},")
+            sb.appendLine("        error = ${colorLiteral(err)},")
+            sb.appendLine("        onError = ${colorLiteral(onerr)},")
+            themeHex("errorContainer")?.let { sb.appendLine("        errorContainer = ${colorLiteral(it)},") }
+            themeHex("onErrorContainer")?.let { sb.appendLine("        onErrorContainer = ${colorLiteral(it)},") }
+            themeHex("scrim")?.let { sb.appendLine("        scrim = ${colorLiteral(it)},") }
+            themeHex("inverseSurface")?.let { sb.appendLine("        inverseSurface = ${colorLiteral(it)},") }
+            themeHex("inverseOnSurface")?.let { sb.appendLine("        inverseOnSurface = ${colorLiteral(it)},") }
+            themeHex("inversePrimary")?.let { sb.appendLine("        inversePrimary = ${colorLiteral(it)},") }
+            sb.appendLine("    )")
+            sb.appendLine()
+
+            sb.appendLine("    val ${propName}Tokens: CFTokens = CFTokens(")
+            sb.appendLine("        id = \"${escapeKt(androidId)}\",")
+            sb.appendLine("        displayName = \"${escapeKt(displayName)}\",")
+            sb.appendLine("        layout = $layoutExpr,")
+            sb.appendLine("        isLight = $isLight,")
+            sb.appendLine("        metal = CFMetal(")
+            sb.appendLine("            shadow = ${colorLiteral(metal[0])},")
+            sb.appendLine("            base = ${colorLiteral(metal[1])},")
+            sb.appendLine("            highlight = ${colorLiteral(metal[2])},")
+            sb.appendLine("            shimmer = ${colorLiteral(metal[3])},")
+            sb.appendLine("        ),")
+            if (layoutExpr == "CFLayout.SWEEP") {
+                sb.appendLine("        lcars = LcarsSwatches,")
+            }
+            if (layoutExpr == "CFLayout.TILES") {
+                sb.appendLine("        metro = MetroSwatches,")
+            }
+            when (androidId) {
+                "e-ink" -> {
+                    sb.appendLine("        status = CFStatusColors(")
+                    sb.appendLine("            completed = Color.Black,")
+                    sb.appendLine("            ongoing = Color.Black,")
+                    sb.appendLine("            hiatus = Color.Black,")
+                    sb.appendLine("            cancelled = Color.Black,")
+                    sb.appendLine("            downloading = Color.Black,")
+                    sb.appendLine("            outdated = Color.Black,")
+                    sb.appendLine("            failed = Color.Black,")
+                    sb.appendLine("            neutral = Color.Black,")
+                    sb.appendLine("        ),")
+                    sb.appendLine("        playerControls = CFPlayerControls(")
+                    sb.appendLine("            playButtonContainer = Color.Black,")
+                    sb.appendLine("            playButtonIcon = Color.White,")
+                    sb.appendLine("            controlIcon = Color.Black,")
+                    sb.appendLine("            secondaryControlContainer = Color(0x22000000),")
+                    sb.appendLine("            activeTrack = Color.Black,")
+                    sb.appendLine("            inactiveTrack = Color.Gray,")
+                    sb.appendLine("            thumb = Color.Black,")
+                    sb.appendLine("            activeAccent = Color.Black,")
+                    sb.appendLine("            surfaceOverlay = Color.White,")
+                    sb.appendLine("            sheetBackground = Color.White,")
+                    sb.appendLine("        ),")
+                    sb.appendLine("        mediaCategories = CFMediaCategoryDefaults.lightPalette(),")
+                }
+                "high-contrast" -> {
+                    sb.appendLine("        status = CFStatusColors(")
+                    sb.appendLine("            completed = Color(0xFF00FF00),")
+                    sb.appendLine("            ongoing = Color(0xFF00FFFF),")
+                    sb.appendLine("            hiatus = Color(0xFFFFFF00),")
+                    sb.appendLine("            cancelled = Color(0xFFFF0000),")
+                    sb.appendLine("            downloading = Color(0xFF00FFFF),")
+                    sb.appendLine("            outdated = Color(0xFFFFFF00),")
+                    sb.appendLine("            failed = Color(0xFFFF0000),")
+                    sb.appendLine("            neutral = Color.White,")
+                    sb.appendLine("        ),")
+                    sb.appendLine("        playerControls = CFPlayerControls(")
+                    sb.appendLine("            playButtonContainer = Color.Yellow,")
+                    sb.appendLine("            playButtonIcon = Color.Black,")
+                    sb.appendLine("            controlIcon = Color.White,")
+                    sb.appendLine("            secondaryControlContainer = Color(0x44FFFFFF),")
+                    sb.appendLine("            activeTrack = Color.Yellow,")
+                    sb.appendLine("            inactiveTrack = Color.Gray,")
+                    sb.appendLine("            thumb = Color.Yellow,")
+                    sb.appendLine("            activeAccent = Color.Yellow,")
+                    sb.appendLine("            surfaceOverlay = Color.Black,")
+                    sb.appendLine("            sheetBackground = Color.Black,")
+                    sb.appendLine("        ),")
+                    sb.appendLine("        mediaCategories = CFMediaCategoryDefaults.highContrastPalette(),")
+                }
+                else -> {
+                    val okHex = rawHexMap["ok"] ?: pri
+                    val warnHex = rawHexMap["warn"] ?: sec2
+                    val infoHex = rawHexMap["info"] ?: sec
+                    sb.appendLine("        status = CFStatusColors(")
+                    sb.appendLine("            completed = ${colorLiteral(okHex)},")
+                    sb.appendLine("            ongoing = ${colorLiteral(sec)},")
+                    sb.appendLine("            hiatus = ${colorLiteral(warnHex)},")
+                    sb.appendLine("            cancelled = ${colorLiteral(err)},")
+                    sb.appendLine("            downloading = ${colorLiteral(infoHex)},")
+                    sb.appendLine("            outdated = ${colorLiteral(warnHex)},")
+                    sb.appendLine("            failed = ${colorLiteral(err)},")
+                    sb.appendLine("            neutral = ${colorLiteral(ink2)},")
+                    sb.appendLine("        ),")
+                    sb.appendLine("        playerControls = CFPlayerControls(")
+                    sb.appendLine("            playButtonContainer = ${colorLiteral(pri)},")
+                    sb.appendLine("            playButtonIcon = ${colorLiteral(onpri)},")
+                    sb.appendLine("            controlIcon = ${colorLiteral(ink)},")
+                    sb.appendLine("            secondaryControlContainer = ${colorLiteral(priC, "33")},")
+                    sb.appendLine("            activeTrack = ${colorLiteral(pri)},")
+                    sb.appendLine("            inactiveTrack = ${colorLiteral(ink, "40")},")
+                    sb.appendLine("            thumb = ${colorLiteral(pri)},")
+                    sb.appendLine("            activeAccent = ${colorLiteral(pri)},")
+                    sb.appendLine("            surfaceOverlay = ${colorLiteral(bg)},")
+                    sb.appendLine("            sheetBackground = ${colorLiteral(surf)},")
+                    sb.appendLine("        ),")
+                    val mediaCatExpr = if (isLight) {
+                        "CFMediaCategoryDefaults.lightPalette()"
+                    } else {
+                        "CFMediaCategoryDefaults.darkPalette()"
+                    }
+                    sb.appendLine("        mediaCategories = $mediaCatExpr,")
+                }
+            }
+            sb.appendLine("        placeholderCoverColors = listOf(")
+            for (ph in placeholders) {
+                sb.appendLine("            ${colorLiteral(ph)},")
+            }
+            sb.appendLine("        ),")
+            sb.appendLine("    )")
+            sb.appendLine()
+            sb.appendLine("    val $propName: CFPalette = CFPalette(${propName}Scheme, ${propName}Tokens)")
+            sb.appendLine()
+
+            generatedEntries.add(Triple(androidId, propName, palKey))
+            if (canonicalThemeId != androidId) {
+                aliasEntries[canonicalThemeId] = androidId
+            }
+            if (palKey != androidId) {
+                aliasEntries[palKey] = androidId
+            }
+            val hyphenKey = palKey.replace('_', '-')
+            if (hyphenKey != androidId && hyphenKey != palKey) {
+                aliasEntries[hyphenKey] = androidId
+            }
+        }
+
+        sb.appendLine("    val allById: Map<String, CFPalette> = linkedMapOf(")
+        for ((androidId, propName, _) in generatedEntries) {
+            sb.appendLine("        \"${escapeKt(androidId)}\" to $propName,")
+        }
+        sb.appendLine("    )")
+        sb.appendLine()
+        sb.appendLine("    val all: List<CFPalette> = allById.values.toList()")
+        sb.appendLine()
+        sb.appendLine("    private val aliasToId: Map<String, String> = mapOf(")
+        for ((alias, targetId) in aliasEntries) {
+            sb.appendLine("        \"${escapeKt(alias)}\" to \"${escapeKt(targetId)}\",")
+        }
+        sb.appendLine("    )")
+        sb.appendLine()
+        sb.appendLine("    fun byIdOrNull(id: String): CFPalette? {")
+        sb.appendLine("        val normalized = id.trim()")
+        sb.appendLine("        if (normalized.isEmpty()) return null")
+        sb.appendLine("        allById[normalized]?.let { return it }")
+        sb.appendLine("        val lower = normalized.lowercase()")
+        sb.appendLine("        allById[lower]?.let { return it }")
+        sb.appendLine("        aliasToId[lower]?.let { return allById[it] }")
+        sb.appendLine("        return null")
+        sb.appendLine("    }")
+        sb.appendLine("}")
+
+        val targetDir = outputDir.get().asFile.resolve("com/universalmedialibrary/ui/modern/theme")
+        targetDir.mkdirs()
+        targetDir.resolve("GeneratedKthemePalettes.kt").writeText(sb.toString(), Charsets.UTF_8)
     }
 }
 
+val generateKthemePalettes = tasks.register<GenerateKthemePalettesTask>("generateKthemePalettes") {
+    tokensJsonFile.set(file("$projectDir/src/main/assets/ktheme/tokens.json"))
+    outputDir.set(layout.buildDirectory.dir("generated/ktheme/src/main/kotlin"))
+}
+
 tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(copyKthemeTokens)
+    dependsOn(generateKthemePalettes)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.configureEach {
+    dependsOn(generateKthemePalettes)
+}
+
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach {
+    dependsOn(generateKthemePalettes)
 }
 
 afterEvaluate {
@@ -240,7 +793,7 @@ android {
         applicationId = "com.universalmedialibrary"
         minSdk = 26  // Android 8.0+ for broad device compatibility
         targetSdk = 36  // Android 15 (latest)
-        versionCode = 124
+        versionCode = 125
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -295,6 +848,9 @@ android {
     }
     
     sourceSets {
+        getByName("main") {
+            java.srcDir(layout.buildDirectory.dir("generated/ktheme/src/main/kotlin"))
+        }
         getByName("test") {
             resources.srcDirs("src/main/assets")
         }

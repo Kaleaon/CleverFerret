@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.cleverferret.core.designsystem.accessibility.rememberLiveRegionManager
+import com.cleverferret.core.designsystem.accessibility.resolveContrastSafeFocusColor
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionManager
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionPolicy
@@ -52,7 +53,7 @@ fun CFTheme(
     val semanticTheme = remember(palette.tokens, correctedScheme) {
         val kthemeSnapshot = KthemeThemeAdapterV1.KthemeSnapshot(
             id = palette.tokens.id,
-            darkMode = palette.tokens.id != "paper-ink",
+            darkMode = !palette.tokens.isLight,
             primary = WcagContrastCorrector.formatHex(correctedScheme.primary, includeAlpha = true),
             onPrimary = WcagContrastCorrector.formatHex(correctedScheme.onPrimary, includeAlpha = true),
             background = WcagContrastCorrector.formatHex(correctedScheme.background, includeAlpha = true),
@@ -69,7 +70,14 @@ fun CFTheme(
         KthemeThemeAdapterV1.adapt(kthemeSnapshot)
     }
 
-    val focusIndication = rememberFocusHighlightIndication(focusColor = correctedScheme.primary)
+    val focusRingColor = remember(correctedScheme.primary, correctedScheme.surface, correctedScheme.onSurface) {
+        resolveContrastSafeFocusColor(
+            preferredColor = correctedScheme.primary,
+            surfaceColor = correctedScheme.surface,
+            fallbackColor = correctedScheme.onSurface,
+        )
+    }
+    val focusIndication = rememberFocusHighlightIndication(focusColor = focusRingColor)
     val liveRegionManager = rememberLiveRegionManager()
     val snapshotProxy = rememberSnapshotThemeProxy(
         colorScheme = correctedScheme,
@@ -90,13 +98,16 @@ fun CFTheme(
         LocalSpatialTokens provides semanticTheme.spatial,
         LocalLiveRegionPolicy provides semanticTheme.liveRegion,
         LocalLiveRegionManager provides liveRegionManager,
-        LocalIndication provides focusIndication
     ) {
         MaterialTheme(
             colorScheme = correctedScheme,
             shapes = shapes,
             typography = typography,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalIndication provides focusIndication,
+                content = content,
+            )
+        }
     }
 }

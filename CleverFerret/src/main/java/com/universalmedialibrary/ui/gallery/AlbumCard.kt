@@ -35,9 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 import com.universalmedialibrary.services.gallery.*
 
 @Composable
@@ -45,10 +47,19 @@ internal fun AlbumCard(
     album: GalleryAlbum,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(12.dp)
+
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        shape = cardShape,
+        interactionSource = interactionSource,
+        modifier = Modifier
+            .fillMaxWidth()
+            .accessibleFocusRing(
+                interactionSource = interactionSource,
+                shape = cardShape
+            )
     ) {
         Box {
             AsyncImage(

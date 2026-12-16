@@ -115,9 +115,13 @@ jobs:
           ./gradlew :CleverFerretV2:core:ui:test --stacktrace
         fi
 
+    - name: Check Ktheme palette parity and WCAG 2.2 AA contrast
+      run: python3 scripts/ci/check_palette_parity.py
+
     - name: Run contrast + navigation contract tests
       run: |
         ./gradlew :CleverFerret:testDebugUnitTest \
+          --tests com.universalmedialibrary.ui.modern.theme.CFTokensThemeSchemaTest \
           --tests com.universalmedialibrary.ui.media.theme.MediaAccessibilityContrastTest \
           --tests com.universalmedialibrary.ui.media.navigation.MediaNavDestinationsContractTest
 

@@ -6,9 +6,14 @@
     "description": "Geometric symmetry, stepped motifs, and premium gold-black-ivory contrast",
     "author": "Ktheme",
     "version": "1.0.0",
-    "tags": ["iconic", "geometric", "luxury", "high-contrast"],
+    "tags": [
+      "iconic",
+      "geometric",
+      "luxury",
+      "high-contrast"
+    ],
     "createdAt": "2026-03-05T00:00:00.000Z",
-    "updatedAt": "2026-03-05T00:00:00.000Z"
+    "updatedAt": "2026-11-25T00:00:00.000Z"
   },
   "darkMode": true,
   "colorScheme": {
@@ -19,12 +24,12 @@
     "primary": "#D4AF37",
     "onPrimary": "#1A1405",
     "primaryContainer": "#8F7121",
-    "onPrimaryContainer": "#FFF2C6",
+    "onPrimaryContainer": "#FFFEF9",
     "secondary": "#F4E7CF",
     "onSecondary": "#221A0A",
-    "secondaryContainer": "#B8A17A",
-    "onSecondaryContainer": "#161005",
-    "tertiary": "#0F0F11",
+    "secondaryContainer": "#3A3222",
+    "onSecondaryContainer": "#F4E7CF",
+    "tertiary": "#5E5E6A",
     "onTertiary": "#F6EAD1",
     "tertiaryContainer": "#2A2A2E",
     "onTertiaryContainer": "#F2E2B2",
