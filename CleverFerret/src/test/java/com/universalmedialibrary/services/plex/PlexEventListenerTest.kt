@@ -1,6 +1,9 @@
 package com.universalmedialibrary.services.plex
 
 import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.entity.PlexServer
 import io.mockk.coEvery
@@ -9,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.WebSocket
@@ -163,6 +167,29 @@ class PlexEventListenerTest {
         )
 
         listener.disconnectServer(7L)
+        assertFalse(listener.isConnected(7L))
+        verify(exactly = 1) { mockSocket.close(1000, any()) }
+    }
+
+    @Test
+    fun `lifecycle observer connects active servers on foreground and closes sockets on background`() {
+        val mockSocket = mockk<WebSocket>(relaxed = true)
+        every { plexServerDao.getActiveServers() } returns flowOf(listOf(server))
+        every { okHttpClient.newWebSocket(any(), any()) } returns mockSocket
+
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.addObserver(listener)
+
+        // App enters foreground
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        assertTrue(listener.isConnected(7L))
+        verify(exactly = 1) { okHttpClient.newWebSocket(any(), any()) }
+
+        // App moves to background
+        owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         assertFalse(listener.isConnected(7L))
         verify(exactly = 1) { mockSocket.close(1000, any()) }
     }

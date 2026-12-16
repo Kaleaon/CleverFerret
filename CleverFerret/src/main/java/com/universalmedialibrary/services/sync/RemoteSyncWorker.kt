@@ -137,8 +137,15 @@ class RemoteSyncWorker @AssistedInject constructor(
                 total = drainSummary.totalMutations
             )
 
-            // Phase 2: Inbound synchronization from active remote servers
-            val inboundResult = plexSyncService.syncAllServers()
+            // Phase 2: Inbound synchronization from active remote servers.
+            // Periodic Plex sync is handled by PlexSyncWorker on the same schedule;
+            // skip redundant full Plex sync during periodic RemoteSyncWorker runs.
+            val inboundResult = if (tags.contains(TAG_PERIODIC_REMOTE_SYNC)) {
+                Log.i(TAG, "Skipping redundant periodic Plex sync; delegated to PlexSyncWorker")
+                kotlin.Result.success(Unit)
+            } else {
+                plexSyncService.syncAllServers()
+            }
             resolveSyncOutcome(jobId, drainSummary, inboundResult)
         } catch (e: Exception) {
             val sanitizedError = sanitizeForLogs(e.message)

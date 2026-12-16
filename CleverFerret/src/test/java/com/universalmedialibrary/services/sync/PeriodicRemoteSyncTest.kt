@@ -246,6 +246,38 @@ class PeriodicRemoteSyncTest {
     }
 
     @Test
+    fun `doWork skips redundant full Plex sync on periodic schedule because PlexSyncWorker handles it`() = runBlocking {
+        val mutationDao = mockk<RemoteSyncMutationDao>(relaxed = true)
+        coEvery { mutationDao.getPendingMutations() } returns emptyList()
+        val plexSyncService = mockk<PlexSyncService>()
+        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
+
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        every { workerParams.id } returns UUID.randomUUID()
+        every { workerParams.runAttemptCount } returns 0
+        every { workerParams.tags } returns setOf(
+            RemoteSyncWorker.TAG_REMOTE_SYNC,
+            RemoteSyncWorker.TAG_PERIODIC_REMOTE_SYNC
+        )
+
+        val worker = RemoteSyncWorker(
+            appContext = context,
+            params = workerParams,
+            database = mockk(relaxed = true),
+            remoteSyncMutationDao = mutationDao,
+            credentialManager = mockk(relaxed = true),
+            jellyfinIntegrationService = mockk(relaxed = true),
+            embyIntegrationService = mockk(relaxed = true),
+            calibreIntegrationService = mockk(relaxed = true),
+            plexSyncService = plexSyncService
+        )
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 0) { plexSyncService.syncAllServers() }
+    }
+
+    @Test
     fun `syncAllServers emits sanitized warning for unreachable server while accessible server completes`() = runBlocking {
         val unreachableServer = PlexServer(
             serverId = 1L, name = "OfflinePlex", host = "offline.local",

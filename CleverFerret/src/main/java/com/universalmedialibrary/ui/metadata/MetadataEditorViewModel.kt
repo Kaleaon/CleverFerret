@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
+import com.universalmedialibrary.data.local.dao.PlexMediaItemDao
 import com.universalmedialibrary.data.local.entity.Genre
 import com.universalmedialibrary.data.local.entity.ItemGenre
 import com.universalmedialibrary.data.local.entity.ItemPersonRole
 import com.universalmedialibrary.data.local.entity.People
 import com.universalmedialibrary.data.local.entity.Series
+import com.universalmedialibrary.services.plex.PlexSyncAdapter
+import com.universalmedialibrary.services.plex.PlexSyncService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,10 +23,25 @@ import javax.inject.Inject
  * ViewModel for the metadata editor screen
  */
 @HiltViewModel
-class MetadataEditorViewModel @Inject constructor(
+class MetadataEditorViewModel internal constructor(
     private val mediaItemDao: MediaItemDao,
-    private val metadataDao: MetadataDao
+    private val metadataDao: MetadataDao,
+    private val plexMediaItemDao: PlexMediaItemDao? = null,
+    private val plexSyncAdapter: PlexSyncAdapter? = null
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        mediaItemDao: MediaItemDao,
+        metadataDao: MetadataDao,
+        plexMediaItemDao: PlexMediaItemDao,
+        plexSyncService: PlexSyncService
+    ) : this(
+        mediaItemDao = mediaItemDao,
+        metadataDao = metadataDao,
+        plexMediaItemDao = plexMediaItemDao,
+        plexSyncAdapter = plexSyncService
+    )
 
     private val _uiState = MutableStateFlow(MetadataEditorUiState())
     val uiState: StateFlow<MetadataEditorUiState> = _uiState.asStateFlow()
@@ -137,6 +155,12 @@ class MetadataEditorViewModel @Inject constructor(
                     rating = metadata.rating?.toFloat()
                 )
 
+                syncLocalPlexRatingIfMapped(
+                    itemId = itemId,
+                    newRating = metadata.rating,
+                    previousRating = _uiState.value.originalMetadata?.rating
+                )
+
                 // Update metadata_book table if it exists
                 metadataDao.updateMetadataBook(
                     itemId = itemId,
@@ -192,6 +216,16 @@ class MetadataEditorViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    private suspend fun syncLocalPlexRatingIfMapped(
+        itemId: Long,
+        newRating: Int?,
+        previousRating: Int?
+    ) {
+        if (newRating == null || newRating == previousRating) return
+        val plexItem = plexMediaItemDao?.getMediaItemByLocalId(itemId) ?: return
+        plexSyncAdapter?.updateLocalRating(plexItem.id, newRating.toFloat())
     }
 
     /**

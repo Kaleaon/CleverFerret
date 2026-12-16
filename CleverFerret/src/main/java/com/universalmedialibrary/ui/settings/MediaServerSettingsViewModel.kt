@@ -96,8 +96,16 @@ class MediaServerSettingsViewModel @Inject constructor(
                     intervalMinutes = state.syncIntervalMinutes,
                     wifiOnly = state.syncWifiOnly
                 )
+                if (state.plexServers.any { it.isConnected }) {
+                    WorkScheduler.schedulePeriodicPlexSync(
+                        context = context,
+                        intervalMinutes = state.syncIntervalMinutes,
+                        wifiOnly = state.syncWifiOnly
+                    )
+                }
             } else {
                 WorkScheduler.cancelPeriodicRemoteSync(context)
+                WorkScheduler.cancelPeriodicPlexSync(context)
             }
         }
     }
@@ -113,6 +121,13 @@ class MediaServerSettingsViewModel @Inject constructor(
                     intervalMinutes = clamped,
                     wifiOnly = state.syncWifiOnly
                 )
+                if (state.plexServers.any { it.isConnected }) {
+                    WorkScheduler.schedulePeriodicPlexSync(
+                        context = context,
+                        intervalMinutes = clamped,
+                        wifiOnly = state.syncWifiOnly
+                    )
+                }
             }
         }
     }
@@ -127,6 +142,13 @@ class MediaServerSettingsViewModel @Inject constructor(
                     intervalMinutes = state.syncIntervalMinutes,
                     wifiOnly = wifiOnly
                 )
+                if (state.plexServers.any { it.isConnected }) {
+                    WorkScheduler.schedulePeriodicPlexSync(
+                        context = context,
+                        intervalMinutes = state.syncIntervalMinutes,
+                        wifiOnly = wifiOnly
+                    )
+                }
             }
         }
     }
