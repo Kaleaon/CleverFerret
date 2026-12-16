@@ -12,8 +12,8 @@ import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.ItemCollection
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.data.services.BackupMetadata
@@ -119,7 +119,7 @@ class ImportExportRepositoryTest {
             libraryDao = database.libraryDao(),
             mediaItemDao = database.mediaItemDao(),
             metadataDao = database.metadataDao(),
-            readingProgressDao = database.readingProgressDao(),
+            mediaProgressDao = database.mediaProgressDao(),
             bookmarkDao = database.bookmarkDao(),
             collectionDao = database.unifiedCollectionDao(),
             settingsRepository = settingsRepository,
@@ -177,8 +177,16 @@ class ImportExportRepositoryTest {
         sourceDb.metadataDao().insertMetadataCommon(
             MetadataCommon(itemId = sourceItemId, title = "Dune", year = 1965, rating = 5.0f)
         )
-        sourceDb.readingProgressDao().upsert(
-            ReadingProgress(itemId = sourceItemId, currentPage = 42, percentage = 0.25f)
+        sourceDb.mediaProgressDao().upsertProgress(
+            MediaProgress(
+                mediaItemId = sourceItemId.toString(),
+                mediaType = "BOOK",
+                currentPage = 42,
+                totalPages = 168,
+                percentage = 0.25f,
+                locator = """{"href":"chapter3.xhtml"}""",
+                lastUpdated = 1_700_000_000_000L
+            )
         )
         sourceDb.bookmarkDao().insertBookmark(
             Bookmark(itemId = sourceItemId, title = "Arrakis", page = 42, percentage = 0.25f)
@@ -206,7 +214,9 @@ class ImportExportRepositoryTest {
         assertTrue(entryNames.contains(ImportExportRepository.ARCHIVE_MANIFEST_ENTRY))
         assertTrue(entryNames.contains(ImportExportRepository.ARCHIVE_BACKUP_ENTRY))
         val decodedPayload = repo.decodeBackupPayload(archiveFile.readBytes())
+        assertEquals(ImportExportRepository.CURRENT_BACKUP_VERSION, decodedPayload.version)
         assertEquals("", decodedPayload.settingsBackup?.encryptedApiKeys)
+        assertEquals(1, decodedPayload.mediaProgress.size)
     }
 
     private suspend fun preSeedTargetDatabaseToShiftIds() {
@@ -238,7 +248,12 @@ class ImportExportRepositoryTest {
         assertNotEquals(sourceItemId, restoredItem.itemId)
 
         assertEquals("Dune", targetDb.metadataDao().getMetadataCommonByItemId(restoredItem.itemId)?.title)
-        assertEquals(42, targetDb.readingProgressDao().getProgressByItemIdSnapshot(restoredItem.itemId)?.currentPage)
+        val restoredProgress = targetDb.mediaProgressDao().getProgressByItemIdSnapshot(restoredItem.itemId.toString())
+        assertNotNull(restoredProgress)
+        assertEquals(42, restoredProgress!!.currentPage)
+        assertEquals("""{"href":"chapter3.xhtml"}""", restoredProgress.locator)
+        val inProgressIds = targetDb.mediaProgressDao().getInProgressItems().first().map { it.mediaItemId }
+        assertEquals(listOf(restoredItem.itemId.toString()), inProgressIds)
         assertEquals("Arrakis", targetDb.bookmarkDao().getBookmarksByMediaItem(restoredItem.itemId).single().title)
 
         val restoredCollection = targetDb.unifiedCollectionDao().getCollectionByName("Favorites")
@@ -299,9 +314,155 @@ class ImportExportRepositoryTest {
         val restoredItem = targetDb.mediaItemDao().getItemByPath("/legacy/book.epub")
         assertNotNull(restoredItem)
         assertEquals("Legacy Title", targetDb.metadataDao().getMetadataCommonByItemId(restoredItem!!.itemId)?.title)
-        assertEquals(12, targetDb.readingProgressDao().getProgressByItemIdSnapshot(restoredItem.itemId)?.currentPage)
+        val restoredProgress = targetDb.mediaProgressDao().getProgressByItemIdSnapshot(restoredItem.itemId.toString())
+        assertNotNull(restoredProgress)
+        assertEquals(12, restoredProgress!!.currentPage)
+        assertEquals(0.5f, restoredProgress.percentage, 0.001f)
+        assertEquals(
+            listOf(restoredItem.itemId.toString()),
+            targetDb.mediaProgressDao().getInProgressItems().first().map { it.mediaItemId }
+        )
         assertEquals(1, targetDb.bookmarkDao().getBookmarksByMediaItem(restoredItem.itemId).size)
         assertNotNull(targetDb.unifiedCollectionDao().getCollectionByName("Legacy Shelf"))
+    }
+
+    @Test
+    fun `v3 portable backup round trips all media types and preserves newer local progress`() = runTest {
+        seedMultiMediaSourceDatabase()
+        val archiveFile = File(tempDir, "multi_media_v3.zip")
+        val exportResult = createRepository(sourceDb).exportPortableBackupToUri(Uri.fromFile(archiveFile))
+        assertTrue(exportResult is ExportResult.Success)
+
+        val existingBookId = seedNewerLocalBookProgressInTarget()
+        val importResult = createRepository(targetDb).importLibraryFromUri(
+            inputUri = Uri.fromFile(archiveFile),
+            overwriteExisting = false
+        )
+        assertTrue(importResult is ImportResult.Success)
+
+        assertMultiMediaRestoredAndNewerLocalPreserved(existingBookId)
+    }
+
+    private suspend fun seedMultiMediaSourceDatabase() {
+        val libId = sourceDb.libraryDao().insertLibrary(
+            Library(name = "Unified Media", type = "BOOK", path = "/media")
+        )
+        val bookId = sourceDb.mediaItemDao().insertMediaItem(
+            MediaItem(
+                libraryId = libId, filePath = "/media/book.epub",
+                fileName = "book.epub", fileExtension = "epub", mediaType = "BOOK"
+            )
+        )
+        val comicId = sourceDb.mediaItemDao().insertMediaItem(
+            MediaItem(
+                libraryId = libId, filePath = "/media/comic.cbz",
+                fileName = "comic.cbz", fileExtension = "cbz", mediaType = "COMIC"
+            )
+        )
+        val audioId = sourceDb.mediaItemDao().insertMediaItem(
+            MediaItem(
+                libraryId = libId, filePath = "/media/audio.m4b",
+                fileName = "audio.m4b", fileExtension = "m4b", mediaType = "AUDIOBOOK"
+            )
+        )
+        val videoId = sourceDb.mediaItemDao().insertMediaItem(
+            MediaItem(
+                libraryId = libId, filePath = "/media/movie.mkv",
+                fileName = "movie.mkv", fileExtension = "mkv", mediaType = "MOVIE"
+            )
+        )
+
+        val progressDao = sourceDb.mediaProgressDao()
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = bookId.toString(), mediaType = "BOOK",
+                currentPage = 30, totalPages = 100, percentage = 0.30f, lastUpdated = 2_000L
+            )
+        )
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = comicId.toString(), mediaType = "COMIC",
+                currentPage = 10, totalPages = 20, percentage = 0.50f, lastUpdated = 2_000L
+            )
+        )
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = audioId.toString(), mediaType = "AUDIOBOOK",
+                positionMs = 60_000L, durationMs = 120_000L, percentage = 0.50f, lastUpdated = 2_000L
+            )
+        )
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = videoId.toString(), mediaType = "MOVIE",
+                positionMs = 300_000L, durationMs = 600_000L, percentage = 0.50f, lastUpdated = 2_000L
+            )
+        )
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = "podcast_ep_77", mediaType = "PODCAST",
+                positionMs = 45_000L, durationMs = 90_000L, percentage = 0.50f, lastUpdated = 2_000L
+            )
+        )
+        progressDao.upsertProgress(
+            MediaProgress(
+                mediaItemId = "plex_999", mediaType = "MOVIE",
+                positionMs = 120_000L, durationMs = 240_000L, percentage = 0.50f, lastUpdated = 2_000L
+            )
+        )
+    }
+
+    private suspend fun seedNewerLocalBookProgressInTarget(): Long {
+        val targetLibId = targetDb.libraryDao().insertLibrary(
+            Library(name = "Unified Media", type = "BOOK", path = "/media")
+        )
+        val existingBookId = targetDb.mediaItemDao().insertMediaItem(
+            MediaItem(
+                libraryId = targetLibId, filePath = "/media/book.epub",
+                fileName = "book.epub", fileExtension = "epub", mediaType = "BOOK"
+            )
+        )
+        targetDb.mediaProgressDao().upsertProgress(
+            MediaProgress(
+                mediaItemId = existingBookId.toString(),
+                mediaType = "BOOK",
+                currentPage = 80,
+                totalPages = 100,
+                percentage = 0.80f,
+                lastUpdated = 9_000L
+            )
+        )
+        return existingBookId
+    }
+
+    private suspend fun assertMultiMediaRestoredAndNewerLocalPreserved(existingBookId: Long) {
+        val progressDao = targetDb.mediaProgressDao()
+        val bookProgress = progressDao.getProgressByItemIdSnapshot(existingBookId.toString())
+        assertEquals(80, bookProgress?.currentPage)
+        assertEquals(9_000L, bookProgress?.lastUpdated)
+
+        val restoredComic = targetDb.mediaItemDao().getItemByPath("/media/comic.cbz")!!
+        val restoredAudio = targetDb.mediaItemDao().getItemByPath("/media/audio.m4b")!!
+        val restoredVideo = targetDb.mediaItemDao().getItemByPath("/media/movie.mkv")!!
+
+        assertEquals(10, progressDao.getProgressByItemIdSnapshot(restoredComic.itemId.toString())?.currentPage)
+        assertEquals(60_000L, progressDao.getProgressByItemIdSnapshot(restoredAudio.itemId.toString())?.positionMs)
+        assertEquals(300_000L, progressDao.getProgressByItemIdSnapshot(restoredVideo.itemId.toString())?.positionMs)
+        assertEquals(45_000L, progressDao.getProgressByItemIdSnapshot("podcast_ep_77")?.positionMs)
+        assertEquals(120_000L, progressDao.getProgressByItemIdSnapshot("plex_999")?.positionMs)
+
+        val continueShelfIds = progressDao.getInProgressItems().first().map { it.mediaItemId }
+        assertTrue(
+            continueShelfIds.containsAll(
+                listOf(
+                    existingBookId.toString(),
+                    restoredComic.itemId.toString(),
+                    restoredAudio.itemId.toString(),
+                    restoredVideo.itemId.toString(),
+                    "podcast_ep_77",
+                    "plex_999"
+                )
+            )
+        )
     }
 
     @Test

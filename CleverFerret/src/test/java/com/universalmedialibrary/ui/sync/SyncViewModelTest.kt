@@ -44,6 +44,7 @@ class SyncViewModelTest {
 
         every { cloudSyncEngine.syncState } returns syncStateFlow
         every { cloudSyncEngine.conflicts } returns conflictsFlow
+        every { cloudSyncEngine.isRemoteSyncConfigured } returns false
     }
 
     @After
@@ -196,5 +197,20 @@ class SyncViewModelTest {
         coVerify(exactly = 1) { cloudSyncEngine.sync(any()) }
         assertThat(viewModel.uiState.value.showSyncComplete).isTrue()
         assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test
+    fun testUnconfiguredStatusAndToggleAutoSyncDoesNotScheduleFeedCatalogSync() = runTest {
+        val viewModel = SyncViewModel(cloudSyncEngine, context)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.isRemoteSyncConfigured).isFalse()
+        assertThat(viewModel.uiState.value.unconfiguredMessage)
+            .isEqualTo(CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE)
+
+        viewModel.toggleAutoSync(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.isRemoteSyncConfigured).isFalse()
     }
 }

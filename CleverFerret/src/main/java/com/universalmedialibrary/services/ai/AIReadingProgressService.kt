@@ -3,11 +3,11 @@ package com.universalmedialibrary.services.ai
 import android.content.Context
 import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.ReadingAnalyticsDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.ReadingSessionLog
 import com.universalmedialibrary.services.reading.ReadingAnalyticsService
 import com.universalmedialibrary.services.reading.TimePeriod
@@ -41,7 +41,7 @@ import javax.inject.Singleton
 @Singleton
 class AIReadingProgressService @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val readingProgressDao: ReadingProgressDao,
+    private val mediaProgressDao: MediaProgressDao,
     private val readingAnalyticsDao: ReadingAnalyticsDao,
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
@@ -65,39 +65,42 @@ class AIReadingProgressService @Inject constructor(
      */
     suspend fun getCurrentlyReading(limit: Int = 5): List<CurrentReadingInfo> = withContext(Dispatchers.IO) {
         try {
-            val inProgressItems = readingProgressDao.getRecentlyRead(limit).first()
+            val inProgressItems = mediaProgressDao.getRecentInProgressItems(limit).first()
             
             inProgressItems.mapNotNull { progress ->
-                val mediaItem = mediaItemDao.getMediaItemById(progress.itemId) ?: return@mapNotNull null
-                val metadata = metadataDao.getCommonMetadataByItemId(progress.itemId)
-                val people = metadataDao.getPeopleForItem(progress.itemId)
-                val genres = metadataDao.getGenresForItem(progress.itemId)
+                val itemId = progress.mediaItemId.toLongOrNull() ?: return@mapNotNull null
+                val mediaItem = mediaItemDao.getMediaItemById(itemId) ?: return@mapNotNull null
+                val metadata = metadataDao.getCommonMetadataByItemId(itemId)
+                val people = metadataDao.getPeopleForItem(itemId)
+                val genres = metadataDao.getGenresForItem(itemId)
+                val sessions = readingAnalyticsDao.getSessionsByItemId(itemId).first()
+                val totalReadingTimeSeconds = readingAnalyticsDao.getTotalReadingTime(itemId) ?: 0L
+                val progressPercent = progress.normalizedPercentage() * PERCENT_SCALE
                 
                 val totalPages = estimateTotalPages(progress)
-                val remainingPages = (totalPages - progress.currentPage).coerceAtLeast(0)
-                val estimatedTimeRemaining = estimateTimeRemaining(progress, remainingPages)
+                val startedDate = sessions.lastOrNull()?.startTime
                 
                 CurrentReadingInfo(
-                    bookId = progress.itemId,
+                    bookId = itemId,
                     title = metadata?.title ?: mediaItem.fileName.substringBeforeLast('.'),
                     author = people.firstOrNull { it.role == "AUTHOR" }?.name,
                     currentPage = progress.currentPage,
                     totalPages = totalPages,
                     currentChapter = progress.currentChapter,
-                    progressPercent = progress.percentage,
-                    lastReadDate = progress.lastUpdate,
-                    lastReadFormatted = formatLastRead(progress.lastUpdate),
-                    totalReadingTimeMinutes = TimeUnit.MILLISECONDS.toMinutes(progress.totalReadingTime).toInt(),
-                    sessionCount = progress.sessionCount,
-                    estimatedMinutesRemaining = estimatedTimeRemaining,
+                    progressPercent = progressPercent,
+                    lastReadDate = progress.lastUpdated,
+                    lastReadFormatted = formatLastRead(progress.lastUpdated),
+                    totalReadingTimeMinutes = TimeUnit.SECONDS.toMinutes(totalReadingTimeSeconds).toInt(),
+                    sessionCount = sessions.size,
+                    estimatedMinutesRemaining = null,
                     genres = genres.map { it.name },
                     summary = metadata?.summary ?: metadata?.plot,
                     coverPath = metadata?.coverImagePath,
-                    startedDate = progress.startedDate,
-                    startedDateFormatted = progress.startedDate?.let { fullDateFormat.format(Date(it)) },
-                    readingSpeed = progress.readingSpeed,
-                    isNearingCompletion = progress.percentage >= 80f,
-                    isJustStarted = progress.percentage <= 10f
+                    startedDate = startedDate,
+                    startedDateFormatted = startedDate?.let { fullDateFormat.format(Date(it)) },
+                    readingSpeed = null,
+                    isNearingCompletion = progressPercent >= 80f,
+                    isJustStarted = progressPercent <= 10f
                 )
             }
         } catch (e: Exception) {
@@ -118,11 +121,12 @@ class AIReadingProgressService @Inject constructor(
      */
     suspend fun getBookProgress(bookId: Long): DetailedBookProgress? = withContext(Dispatchers.IO) {
         try {
-            val progress = readingProgressDao.getProgressByItemIdSnapshot(bookId) ?: return@withContext null
+            val progress = mediaProgressDao.getProgressByItemIdSnapshot(bookId.toString()) ?: return@withContext null
             val mediaItem = mediaItemDao.getMediaItemById(bookId) ?: return@withContext null
             val metadata = metadataDao.getCommonMetadataByItemId(bookId)
             val people = metadataDao.getPeopleForItem(bookId)
             val genres = metadataDao.getGenresForItem(bookId)
+            val progressPercent = progress.normalizedPercentage() * PERCENT_SCALE
             
             val totalPages = estimateTotalPages(progress)
             val sessions = readingAnalyticsDao.getSessionsByItemId(bookId).first()
@@ -142,14 +146,14 @@ class AIReadingProgressService @Inject constructor(
                 totalPages = totalPages,
                 currentChapter = progress.currentChapter,
                 totalChapters = estimateTotalChapters(metadata),
-                progressPercent = progress.percentage,
-                pagesRead = progress.pagesRead,
+                progressPercent = progressPercent,
+                pagesRead = progress.currentPage,
                 pagesRemaining = (totalPages - progress.currentPage).coerceAtLeast(0),
                 
                 // Time tracking
                 totalReadingTimeMinutes = TimeUnit.SECONDS.toMinutes(totalReadingTime).toInt(),
                 averageSessionMinutes = TimeUnit.SECONDS.toMinutes(averageSessionLength).toInt(),
-                estimatedMinutesRemaining = estimateTimeRemaining(progress, totalPages - progress.currentPage),
+                estimatedMinutesRemaining = null,
                 
                 // Session info
                 sessionCount = sessions.size,
@@ -169,10 +173,10 @@ class AIReadingProgressService @Inject constructor(
                 
                 // Status flags
                 isCompleted = progress.isCompleted,
-                completedDate = progress.completedDate,
-                startedDate = progress.startedDate,
-                isNearingCompletion = progress.percentage >= 80f,
-                isJustStarted = progress.percentage <= 10f,
+                completedDate = if (progress.isCompleted) progress.lastUpdated else null,
+                startedDate = sessions.lastOrNull()?.startTime,
+                isNearingCompletion = progressPercent >= 80f,
+                isJustStarted = progressPercent <= 10f,
                 isAbandoned = isBookAbandoned(progress)
             )
         } catch (e: Exception) {
@@ -193,23 +197,25 @@ class AIReadingProgressService @Inject constructor(
                 else TimePeriod.YEARLY
             )
             
-            val completedBooks = readingProgressDao.getCompleted().first()
-            val inProgressBooks = readingProgressDao.getInProgressItems().first()
+            val completedBooks = mediaProgressDao.getCompletedItems().first()
+            val inProgressBooks = mediaProgressDao.getInProgressItems().first()
             
             // Get recently completed books
             val recentlyCompleted = completedBooks
-                .filter { it.completedDate != null && it.completedDate > System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong()) }
+                .filter { it.lastUpdated > System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong()) }
                 .take(5)
                 .mapNotNull { progress ->
-                    val metadata = metadataDao.getCommonMetadataByItemId(progress.itemId)
-                    val people = metadataDao.getPeopleForItem(progress.itemId)
+                    val itemId = progress.mediaItemId.toLongOrNull() ?: return@mapNotNull null
+                    val metadata = metadataDao.getCommonMetadataByItemId(itemId)
+                    val people = metadataDao.getPeopleForItem(itemId)
+                    val totalReadingTimeSeconds = readingAnalyticsDao.getTotalReadingTime(itemId) ?: 0L
                     CompletedBookInfo(
-                        bookId = progress.itemId,
+                        bookId = itemId,
                         title = metadata?.title ?: "Unknown",
                         author = people.firstOrNull { it.role == "AUTHOR" }?.name,
-                        completedDate = progress.completedDate!!,
-                        completedDateFormatted = fullDateFormat.format(Date(progress.completedDate)),
-                        totalReadingTimeMinutes = TimeUnit.MILLISECONDS.toMinutes(progress.totalReadingTime).toInt()
+                        completedDate = progress.lastUpdated,
+                        completedDateFormatted = fullDateFormat.format(Date(progress.lastUpdated)),
+                        totalReadingTimeMinutes = TimeUnit.SECONDS.toMinutes(totalReadingTimeSeconds).toInt()
                     )
                 }
             
@@ -236,19 +242,21 @@ class AIReadingProgressService @Inject constructor(
      */
     suspend fun getCompletedBooks(limit: Int = 20): List<CompletedBookInfo> = withContext(Dispatchers.IO) {
         try {
-            val completedProgress = readingProgressDao.getCompleted().first().take(limit)
+            val completedProgress = mediaProgressDao.getCompletedItems().first().take(limit)
             
             completedProgress.mapNotNull { progress ->
-                val metadata = metadataDao.getCommonMetadataByItemId(progress.itemId)
-                val people = metadataDao.getPeopleForItem(progress.itemId)
+                val itemId = progress.mediaItemId.toLongOrNull() ?: return@mapNotNull null
+                val metadata = metadataDao.getCommonMetadataByItemId(itemId)
+                val people = metadataDao.getPeopleForItem(itemId)
+                val totalReadingTimeSeconds = readingAnalyticsDao.getTotalReadingTime(itemId) ?: 0L
                 
                 CompletedBookInfo(
-                    bookId = progress.itemId,
+                    bookId = itemId,
                     title = metadata?.title ?: "Unknown",
                     author = people.firstOrNull { it.role == "AUTHOR" }?.name,
-                    completedDate = progress.completedDate ?: progress.lastUpdate,
-                    completedDateFormatted = fullDateFormat.format(Date(progress.completedDate ?: progress.lastUpdate)),
-                    totalReadingTimeMinutes = TimeUnit.MILLISECONDS.toMinutes(progress.totalReadingTime).toInt()
+                    completedDate = progress.lastUpdated,
+                    completedDateFormatted = fullDateFormat.format(Date(progress.lastUpdated)),
+                    totalReadingTimeMinutes = TimeUnit.SECONDS.toMinutes(totalReadingTimeSeconds).toInt()
                 )
             }
         } catch (e: Exception) {
@@ -373,17 +381,18 @@ class AIReadingProgressService @Inject constructor(
      */
     suspend fun getReadingPositionContext(bookId: Long): ReadingPositionContext? = withContext(Dispatchers.IO) {
         try {
-            val progress = readingProgressDao.getProgressByItemIdSnapshot(bookId) ?: return@withContext null
+            val progress = mediaProgressDao.getProgressByItemIdSnapshot(bookId.toString()) ?: return@withContext null
             val metadata = metadataDao.getCommonMetadataByItemId(bookId)
             val totalPages = estimateTotalPages(progress)
+            val progressPercent = progress.normalizedPercentage() * PERCENT_SCALE
             
             // Determine reading phase
             val phase = when {
-                progress.percentage >= 90f -> ReadingPhase.FINALE
-                progress.percentage >= 75f -> ReadingPhase.CLIMAX
-                progress.percentage >= 50f -> ReadingPhase.MIDDLE
-                progress.percentage >= 25f -> ReadingPhase.RISING_ACTION
-                progress.percentage >= 10f -> ReadingPhase.EARLY
+                progressPercent >= 90f -> ReadingPhase.FINALE
+                progressPercent >= 75f -> ReadingPhase.CLIMAX
+                progressPercent >= 50f -> ReadingPhase.MIDDLE
+                progressPercent >= 25f -> ReadingPhase.RISING_ACTION
+                progressPercent >= 10f -> ReadingPhase.EARLY
                 else -> ReadingPhase.BEGINNING
             }
             
@@ -393,12 +402,12 @@ class AIReadingProgressService @Inject constructor(
                 currentPage = progress.currentPage,
                 totalPages = totalPages,
                 currentChapter = progress.currentChapter,
-                progressPercent = progress.percentage,
+                progressPercent = progressPercent,
                 phase = phase,
                 phaseDescription = getPhaseDescription(phase),
                 spoilerWarning = getSpoilerWarning(phase),
                 safeToDiscuss = "Everything up to page ${progress.currentPage} (chapter ${progress.currentChapter})",
-                doNotSpoil = if (progress.percentage < 90f) "Plot points after page ${progress.currentPage}" else null
+                doNotSpoil = if (progressPercent < 90f) "Plot points after page ${progress.currentPage}" else null
             )
         } catch (e: Exception) {
             null
@@ -407,9 +416,11 @@ class AIReadingProgressService @Inject constructor(
     
     // ==================== Helper Methods ====================
     
-    private fun estimateTotalPages(progress: ReadingProgress): Int {
-        return if (progress.percentage > 1.0f) { // Use threshold to avoid inaccurate estimates
-            (progress.currentPage / (progress.percentage / 100f)).toInt()
+    private fun estimateTotalPages(progress: MediaProgress): Int {
+        if (progress.totalPages > 0) return progress.totalPages
+        val normalized = progress.normalizedPercentage()
+        return if (normalized > MIN_ESTIMATE_PROGRESS) { // Use threshold to avoid inaccurate estimates
+            (progress.currentPage / normalized).toInt()
         } else {
             progress.currentPage.coerceAtLeast(1)
         }
@@ -418,12 +429,6 @@ class AIReadingProgressService @Inject constructor(
     private fun estimateTotalChapters(metadata: MetadataCommon?): Int? {
         // This would ideally come from book metadata
         return null
-    }
-    
-    private fun estimateTimeRemaining(progress: ReadingProgress, pagesRemaining: Int): Int? {
-        if (progress.readingSpeed == null || progress.readingSpeed <= 0) return null
-        // readingSpeed is pages per minute
-        return (pagesRemaining / progress.readingSpeed).toInt()
     }
     
     private fun formatLastRead(timestamp: Long): String {
@@ -524,10 +529,18 @@ class AIReadingProgressService @Inject constructor(
         return streak
     }
     
-    private fun isBookAbandoned(progress: ReadingProgress): Boolean {
+    private fun isBookAbandoned(progress: MediaProgress): Boolean {
         if (progress.isCompleted) return false
-        val daysSinceLastRead = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - progress.lastUpdate)
-        return daysSinceLastRead > 30 && progress.percentage < 90f
+        val daysSinceLastRead = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - progress.lastUpdated)
+        return daysSinceLastRead > ABANDONED_DAYS_THRESHOLD &&
+            progress.normalizedPercentage() < ABANDONED_PROGRESS_THRESHOLD
+    }
+
+    companion object {
+        private const val PERCENT_SCALE = 100f
+        private const val MIN_ESTIMATE_PROGRESS = 0.01f
+        private const val ABANDONED_DAYS_THRESHOLD = 30L
+        private const val ABANDONED_PROGRESS_THRESHOLD = 0.90f
     }
     
     private fun buildProgressContext(progress: DetailedBookProgress): String {

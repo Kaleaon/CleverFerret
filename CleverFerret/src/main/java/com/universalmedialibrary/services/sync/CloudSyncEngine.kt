@@ -4,33 +4,19 @@ import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.util.Log
 import androidx.room.withTransaction
-import androidx.work.*
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.entity.Bookmark
-import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.crdt.DeltaJournalSyncEngine
 import com.universalmedialibrary.data.crdt.CrdtCompactionEngine
 import com.universalmedialibrary.data.crdt.VectorClock
-import com.universalmedialibrary.jobs.JobContractType
-import com.universalmedialibrary.jobs.JobExecutionState
-import com.universalmedialibrary.jobs.JobStatusBus
-import com.universalmedialibrary.jobs.JobStatusEvent
-import com.universalmedialibrary.jobs.WorkScheduler
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.io.File
-import com.universalmedialibrary.utils.sha256
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,154 +28,64 @@ import javax.inject.Singleton
 class CloudSyncEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: AppDatabase,
+    @Suppress("UnusedPrivateProperty")
     private val deltaSyncEngine: DeltaJournalSyncEngine? = null,
+    @Suppress("UnusedPrivateProperty")
     private val compactionEngine: CrdtCompactionEngine? = null
 ) {
-    private val mediaItemDao = database.mediaItemDao()
     private val readingProgressDao = database.readingProgressDao()
     private val bookmarkDao = database.bookmarkDao()
+
+    val isRemoteSyncConfigured: Boolean = false
 
     private val _settings = MutableStateFlow(SyncSettings())
     val settings: StateFlow<SyncSettings> = _settings.asStateFlow()
 
-    private val _syncState = MutableStateFlow(SyncState())
+    private val _syncState = MutableStateFlow(
+        SyncState(
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
+        )
+    )
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
 
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
 
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-    }
-
     private val pendingSyncItems = mutableListOf<SyncItem>()
 
     /**
-     * Initialize engine with settings and schedule periodic sync if enabled.
+     * Initialize engine with settings. Remote cloud sync is not configured in offline-first mode,
+     * so background cloud sync jobs are never scheduled.
      */
     suspend fun initialize(settings: SyncSettings) = withContext(Dispatchers.IO) {
-        _settings.value = settings
-        if (settings.enabled && settings.autoSync) {
-            schedulePeriodicSync()
-        }
+        _settings.value = settings.copy(enabled = false, autoSync = false)
+        updateState(
+            isLoading = false,
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
+        )
     }
 
     /**
-     * Primary sync routine executed on Dispatchers.IO.
-     * Combines Room DAO changes, journal storage, legacy outgoing JSON migrations,
-     * conflict detection/resolution, and transactional database updates.
+     * Returns an explicit unconfigured status without reading or writing local sync_journal.json
+     * or scheduling feed catalog sync jobs.
      */
+    @Suppress("UnusedParameter")
     suspend fun sync(options: SyncOptions = SyncOptions()): SyncResult = withContext(Dispatchers.IO) {
         updateState(
-            isLoading = true,
-            status = "Starting sync...",
-            syncStatus = SyncStatus.SYNCING,
-            error = null,
-            errorMessage = null
+            isLoading = false,
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE,
+            error = REMOTE_SYNC_UNCONFIGURED_MESSAGE,
+            errorMessage = REMOTE_SYNC_UNCONFIGURED_MESSAGE
         )
 
-        return@withContext try {
-            // Step 0: Migrate any legacy file-based outgoing JSON files into Room DB
-            migrateLegacyOutgoingFiles()
-
-            val detectedConflicts = mutableListOf<SyncConflict>()
-            var itemsSynced = 0
-            var conflictsResolved = 0
-
-            // Step 1: Collect local changes from Room DAOs
-            updateState(status = "Collecting local changes...")
-            val localChanges = getLocalChanges(options.lastSyncTime)
-
-            // Step 2: Fetch remote changes
-            updateState(status = "Fetching remote changes...")
-            val remoteChanges = getRemoteChanges(options.lastSyncTime)
-
-            // Step 3: Detect conflicts between local and remote changes
-            updateState(status = "Detecting conflicts...")
-            val conflictPairs = detectConflicts(localChanges, remoteChanges)
-
-            // Step 4: Resolve conflicts according to strategy
-            for (conflict in conflictPairs) {
-                updateState(status = "Resolving conflict: ${conflict.itemId}")
-                val resolvedStrategy = resolveConflict(conflict, options.conflictResolution)
-                detectedConflicts.add(conflict.copy(resolution = resolvedStrategy))
-                conflictsResolved++
-            }
-
-            if (detectedConflicts.any { it.resolution == ConflictResolutionStrategy.ASK_USER }) {
-                _conflicts.value = detectedConflicts
-            }
-
-            // Step 5: Apply non-conflicting remote changes locally inside a Room database transaction
-            updateState(status = "Applying remote changes locally...")
-            database.withTransaction {
-                for (change in remoteChanges) {
-                    if (!conflictPairs.any { it.itemId == change.itemId }) {
-                        applyRemoteChange(change)
-                        itemsSynced++
-                    }
-                }
-            }
-
-            // Step 6: Upload local changes to remote change journal
-            updateState(status = "Uploading local changes...")
-            for (change in localChanges) {
-                if (!conflictPairs.any { it.itemId == change.itemId }) {
-                    uploadLocalChange(change)
-                    itemsSynced++
-                }
-            }
-
-            // Step 6b: CRDT Delta Journal Sync & Automated Log Compaction
-            updateState(status = "Syncing CRDT operation deltas...")
-            val pendingDeltas = deltaSyncEngine?.getPendingUnsyncedDeltas() ?: emptyList()
-            if (pendingDeltas.isNotEmpty()) {
-                deltaSyncEngine?.markDeltasSynced(pendingDeltas.map { it.operationId })
-                itemsSynced += pendingDeltas.size
-            }
-            compactionEngine?.compactAllEntities()
-
-            // Step 7: Save sync timestamp & update state
-            val syncTime = System.currentTimeMillis()
-            saveSyncTimestamp(syncTime)
-
-            val totalItemsProcessed = localChanges.size + remoteChanges.size
-            updateState(
-                isLoading = false,
-                status = "Sync complete",
-                syncStatus = SyncStatus.SYNCED,
-                lastSyncTime = syncTime,
-                progress = 1.0f,
-                itemsSynced = itemsSynced,
-                totalItems = totalItemsProcessed,
-                conflictsCount = _conflicts.value.size
-            )
-
-            SyncResult(
-                success = true,
-                itemsSynced = itemsSynced,
-                conflictsDetected = conflictPairs.size,
-                conflictsResolved = conflictsResolved,
-                conflicts = detectedConflicts,
-                timestamp = syncTime
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Sync failed: ${e.message}", e)
-            updateState(
-                isLoading = false,
-                status = "Sync failed: ${e.message}",
-                syncStatus = SyncStatus.ERROR,
-                error = e.message,
-                errorMessage = e.message
-            )
-
-            SyncResult(
-                success = false,
-                error = e.message,
-                timestamp = System.currentTimeMillis()
-            )
-        }
+        SyncResult(
+            success = false,
+            error = REMOTE_SYNC_UNCONFIGURED_MESSAGE,
+            timestamp = System.currentTimeMillis()
+        )
     }
 
     /**
@@ -205,14 +101,11 @@ class CloudSyncEngine @Inject constructor(
     }
 
     /**
-     * Queue an item for sync.
+     * Queue an item for sync when a remote backend is configured.
      */
     suspend fun queueForSync(item: SyncItem) = withContext(Dispatchers.IO) {
+        if (!isRemoteSyncConfigured) return@withContext
         pendingSyncItems.add(item)
-        if (_settings.value.enabled && _settings.value.autoSync &&
-            _syncState.value.syncStatus != SyncStatus.SYNCING) {
-            syncNow()
-        }
     }
 
     /**
@@ -335,63 +228,6 @@ class CloudSyncEngine @Inject constructor(
         }
     }
 
-    private fun detectConflicts(
-        localChanges: List<SyncChange>,
-        remoteChanges: List<SyncChange>
-    ): List<SyncConflict> {
-        val conflicts = mutableListOf<SyncConflict>()
-        val localMap = localChanges.associateBy { it.itemId }
-        val remoteMap = remoteChanges.associateBy { it.itemId }
-
-        for ((itemId, localChange) in localMap) {
-            val remoteChange = remoteMap[itemId]
-            if (remoteChange != null && localChange.timestamp != remoteChange.timestamp) {
-                conflicts.add(
-                    SyncConflict(
-                        itemId = itemId,
-                        itemType = localChange.itemType,
-                        localData = localChange,
-                        remoteData = remoteChange,
-                        localTimestamp = localChange.timestamp,
-                        remoteTimestamp = remoteChange.timestamp,
-                        conflictType = detectConflictType(localChange, remoteChange)
-                    )
-                )
-            }
-        }
-        return conflicts
-    }
-
-    private suspend fun resolveConflict(
-        conflict: SyncConflict,
-        strategy: ConflictResolutionStrategy
-    ): ConflictResolutionStrategy {
-        return when (strategy) {
-            ConflictResolutionStrategy.USE_LOCAL -> ConflictResolutionStrategy.USE_LOCAL
-            ConflictResolutionStrategy.USE_REMOTE -> ConflictResolutionStrategy.USE_REMOTE
-            ConflictResolutionStrategy.USE_NEWER -> {
-                if (conflict.localTimestamp > conflict.remoteTimestamp) {
-                    ConflictResolutionStrategy.USE_LOCAL
-                } else {
-                    ConflictResolutionStrategy.USE_REMOTE
-                }
-            }
-            ConflictResolutionStrategy.MERGE -> {
-                tryMerge(conflict)
-                ConflictResolutionStrategy.MERGE
-            }
-            ConflictResolutionStrategy.ASK_USER -> ConflictResolutionStrategy.ASK_USER
-        }
-    }
-
-    private suspend fun tryMerge(conflict: SyncConflict) {
-        when (conflict.itemType) {
-            "READING_PROGRESS" -> mergeReadingProgress(conflict)
-            "BOOKMARK" -> mergeBookmarks(conflict)
-            "MEDIA_ITEM" -> mergeMediaItem(conflict)
-        }
-    }
-
     internal suspend fun mergeReadingProgress(conflict: SyncConflict) {
         val localChange = conflict.localData as? SyncChange
         val remoteChange = conflict.remoteData as? SyncChange
@@ -430,303 +266,19 @@ class CloudSyncEngine @Inject constructor(
         }
     }
 
-    private suspend fun mergeBookmarks(conflict: SyncConflict) {
-        val localChange = conflict.localData as? SyncChange
-        val remoteChange = conflict.remoteData as? SyncChange
-
-        val localBookmarks = when (val data = localChange?.data) {
-            is Bookmark -> listOf(data)
-            is List<*> -> data.filterIsInstance<Bookmark>()
-            else -> emptyList()
-        }
-        val remoteBookmarks = when (val data = remoteChange?.data) {
-            is Bookmark -> listOf(data)
-            is List<*> -> data.filterIsInstance<Bookmark>()
-            else -> emptyList()
-        }
-
-        val mergedMap = mutableMapOf<Long, Bookmark>()
-        for (b in localBookmarks) {
-            mergedMap[b.bookmarkId] = b
-        }
-        for (b in remoteBookmarks) {
-            val existing = mergedMap[b.bookmarkId]
-            if (existing == null || b.dateCreated > existing.dateCreated) {
-                mergedMap[b.bookmarkId] = b
-            }
-        }
-
-        for (bookmark in mergedMap.values) {
-            try {
-                bookmarkDao.insertBookmark(bookmark)
-            } catch (e: SQLiteConstraintException) {
-                Log.w(TAG, "Foreign key missing for merged bookmark ${bookmark.bookmarkId}")
-            }
-        }
-    }
-
-    private suspend fun mergeMediaItem(conflict: SyncConflict) {
-        val localItem = (conflict.localData as? SyncChange)?.data as? MediaItem
-        val remoteItem = (conflict.remoteData as? SyncChange)?.data as? MediaItem
-
-        if (localItem != null && remoteItem != null) {
-            val newer = if (localItem.lastModified >= remoteItem.lastModified) localItem else remoteItem
-            val older = if (localItem.lastModified >= remoteItem.lastModified) remoteItem else localItem
-
-            val merged = newer.copy(
-                fileHash = newer.fileHash ?: older.fileHash,
-                mimeType = newer.mimeType ?: older.mimeType,
-                thumbnailPath = newer.thumbnailPath ?: older.thumbnailPath,
-                hasMetadata = newer.hasMetadata || older.hasMetadata,
-                hasThumbnail = newer.hasThumbnail || older.hasThumbnail,
-                isFavorite = newer.isFavorite || older.isFavorite,
-                playCount = maxOf(newer.playCount, older.playCount),
-                lastPlayed = maxOf(newer.lastPlayed, older.lastPlayed),
-                lastModified = maxOf(newer.lastModified, older.lastModified)
-            )
-
-            try {
-                mediaItemDao.insertMediaItem(merged)
-            } catch (e: SQLiteConstraintException) {
-                Log.w(TAG, "Failed to save merged media item ${merged.itemId}")
-            }
-        }
-    }
-
-    private fun detectConflictType(local: SyncChange, remote: SyncChange): ConflictType {
-        return when {
-            local.operation == ChangeOperation.DELETE && remote.operation == ChangeOperation.MODIFY ->
-                ConflictType.DELETE_MODIFY
-            local.operation == ChangeOperation.MODIFY && remote.operation == ChangeOperation.DELETE ->
-                ConflictType.MODIFY_DELETE
-            local.operation == ChangeOperation.MODIFY && remote.operation == ChangeOperation.MODIFY ->
-                ConflictType.MODIFY_MODIFY
-            else -> ConflictType.OTHER
-        }
-    }
-
-    private suspend fun getLocalChanges(since: Long): List<SyncChange> {
-        val changes = mutableListOf<SyncChange>()
-        try {
-            val modifiedItems = mediaItemDao.getMediaItemsModifiedSince(since)
-            for (item in modifiedItems) {
-                changes.add(
-                    SyncChange(
-                        itemId = item.itemId.toString(),
-                        itemType = "MEDIA_ITEM",
-                        operation = if (item.lastModified > since) ChangeOperation.MODIFY else ChangeOperation.CREATE,
-                        timestamp = item.lastModified,
-                        data = item,
-                        checksum = generateChecksum(item)
-                    )
-                )
-            }
-
-            val allProgress = readingProgressDao.getAllProgressSnapshot()
-            val progressChanges = allProgress.filter { it.lastModified > since }
-            for (progress in progressChanges) {
-                changes.add(
-                    SyncChange(
-                        itemId = progress.itemId.toString(),
-                        itemType = "READING_PROGRESS",
-                        operation = ChangeOperation.MODIFY,
-                        timestamp = progress.lastModified,
-                        data = progress,
-                        checksum = generateChecksum(progress)
-                    )
-                )
-            }
-
-            val allBookmarks = bookmarkDao.getAllBookmarks()
-            val bookmarkChanges = allBookmarks.filter { it.dateCreated > since }
-            for (bookmark in bookmarkChanges) {
-                changes.add(
-                    SyncChange(
-                        itemId = bookmark.itemId.toString(),
-                        itemType = "BOOKMARK",
-                        operation = ChangeOperation.MODIFY,
-                        timestamp = bookmark.dateCreated,
-                        data = bookmark,
-                        checksum = generateChecksum(bookmark)
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            updateState(error = "Failed to get local changes: ${e.message}")
-        }
-        return changes.sortedBy { it.timestamp }
-    }
-
-    private suspend fun getRemoteChanges(since: Long): List<SyncChange> {
-        val changes = mutableListOf<SyncChange>()
-        try {
-            val syncDir = File(context.filesDir, "sync_data")
-            val syncJournalFile = File(syncDir, "sync_journal.json")
-
-            if (!syncJournalFile.exists()) {
-                return emptyList()
-            }
-
-            val content = syncJournalFile.readText()
-            if (content.isBlank()) return emptyList()
-
-            val records = json.decodeFromString<List<SyncChangeRecord>>(content)
-            for (record in records) {
-                if (record.timestamp > since) {
-                    val data: Any? = try {
-                        when (record.itemType) {
-                            "MEDIA_ITEM" -> record.dataJson?.let { json.decodeFromString<MediaItem>(it) }
-                            "READING_PROGRESS" -> record.dataJson?.let { json.decodeFromString<ReadingProgress>(it) }
-                            "BOOKMARK" -> record.dataJson?.let { json.decodeFromString<Bookmark>(it) }
-                            else -> null
-                        }
-                    } catch (e: Exception) {
-                        null
-                    }
-
-                    changes.add(
-                        SyncChange(
-                            itemId = record.itemId,
-                            itemType = record.itemType,
-                            operation = record.operation,
-                            timestamp = record.timestamp,
-                            data = data,
-                            checksum = record.checksum
-                        )
-                    )
-                }
-            }
-        } catch (e: Exception) {
-            updateState(error = "Failed to fetch remote changes: ${e.message}")
-        }
-        return changes.sortedBy { it.timestamp }
-    }
-
-    private suspend fun applyRemoteChange(change: SyncChange) {
-        try {
-            when (change.itemType) {
-                "MEDIA_ITEM" -> {
-                    val mediaItem = change.data as? MediaItem
-                    if (mediaItem != null) {
-                        when (change.operation) {
-                            ChangeOperation.CREATE, ChangeOperation.MODIFY -> mediaItemDao.insertMediaItem(mediaItem)
-                            ChangeOperation.DELETE -> mediaItemDao.deleteMediaItem(mediaItem)
-                        }
-                    }
-                }
-                "READING_PROGRESS" -> {
-                    val progress = change.data as? ReadingProgress
-                    if (progress != null) {
-                        when (change.operation) {
-                            ChangeOperation.CREATE, ChangeOperation.MODIFY -> {
-                                try {
-                                    readingProgressDao.insertProgress(progress)
-                                } catch (e: SQLiteConstraintException) {
-                                    Log.w(TAG, "Skipping progress entry due to missing parent MediaItem: ${progress.itemId}")
-                                }
-                            }
-                            ChangeOperation.DELETE -> readingProgressDao.deleteProgressByItemId(progress.itemId)
-                        }
-                    }
-                }
-                "BOOKMARK" -> {
-                    val bookmark = change.data as? Bookmark
-                    if (bookmark != null) {
-                        when (change.operation) {
-                            ChangeOperation.CREATE, ChangeOperation.MODIFY -> {
-                                try {
-                                    bookmarkDao.insertBookmark(bookmark)
-                                } catch (e: SQLiteConstraintException) {
-                                    Log.w(TAG, "Skipping bookmark entry due to missing parent MediaItem: ${bookmark.itemId}")
-                                }
-                            }
-                            ChangeOperation.DELETE -> bookmarkDao.deleteBookmark(bookmark.bookmarkId)
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            updateState(error = "Failed to apply remote change: ${e.message}")
-        }
-    }
-
-    private suspend fun uploadLocalChange(change: SyncChange) {
-        try {
-            val dataJson: String? = when (val data = change.data) {
-                is MediaItem -> json.encodeToString(data)
-                is ReadingProgress -> json.encodeToString(data)
-                is Bookmark -> json.encodeToString(data)
-                else -> null
-            }
-
-            val record = SyncChangeRecord(
-                itemId = change.itemId,
-                itemType = change.itemType,
-                operation = change.operation,
-                timestamp = change.timestamp,
-                dataJson = dataJson,
-                checksum = change.checksum
-            )
-
-            val syncDir = File(context.filesDir, "sync_data")
-            if (!syncDir.exists()) {
-                syncDir.mkdirs()
-            }
-            val syncJournalFile = File(syncDir, "sync_journal.json")
-
-            val existingRecords: MutableList<SyncChangeRecord> = if (syncJournalFile.exists()) {
-                val content = syncJournalFile.readText()
-                if (content.isBlank()) {
-                    mutableListOf()
-                } else {
-                    try {
-                        json.decodeFromString<List<SyncChangeRecord>>(content).toMutableList()
-                    } catch (e: Exception) {
-                        mutableListOf()
-                    }
-                }
-            } else {
-                mutableListOf()
-            }
-
-            existingRecords.add(record)
-            syncJournalFile.writeText(json.encodeToString(existingRecords))
-        } catch (e: Exception) {
-            updateState(error = "Failed to upload local change: ${e.message}")
-        }
-    }
-
-    private fun saveSyncTimestamp(timestamp: Long) {
-        try {
-            val syncPrefs = context.getSharedPreferences("sync_state", Context.MODE_PRIVATE)
-            syncPrefs.edit()
-                .putLong("last_sync_timestamp", timestamp)
-                .putLong("last_remote_sync", timestamp)
-                .apply()
-        } catch (e: Exception) {
-            updateState(error = "Failed to save sync timestamp: ${e.message}")
-        }
-    }
-
-    private fun schedulePeriodicSync() {
-        WorkScheduler.scheduleFeedCatalogSync(
-            context = context,
-            intervalMinutes = _settings.value.syncInterval,
-            wifiOnly = _settings.value.syncOnWifiOnly
+    fun cancelScheduledSync() {
+        updateState(
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
         )
     }
 
-    fun cancelScheduledSync() {
-        WorkScheduler.cancelFeedCatalogSync(context)
-    }
-
     fun updateSettings(newSettings: SyncSettings) {
-        _settings.value = newSettings
-        if (newSettings.enabled && newSettings.autoSync) {
-            schedulePeriodicSync()
-        } else {
-            cancelScheduledSync()
-        }
+        _settings.value = newSettings.copy(enabled = false, autoSync = false)
+        updateState(
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
+        )
     }
 
     fun resolveConflict(conflictId: String, useLocal: Boolean) {
@@ -773,17 +325,11 @@ class CloudSyncEngine @Inject constructor(
         )
     }
 
-    private fun generateChecksum(data: Any): String {
-        val dataString = when (data) {
-            is MediaItem -> json.encodeToString(data)
-            is ReadingProgress -> json.encodeToString(data)
-            is Bookmark -> json.encodeToString(data)
-            else -> data.toString()
-        }
-        return dataString.sha256()
-    }
-
     companion object {
         private const val TAG = "CloudSyncEngine"
+        const val REMOTE_SYNC_UNCONFIGURED_STATUS = "Remote cloud sync is not configured"
+        const val REMOTE_SYNC_UNCONFIGURED_MESSAGE =
+            "Remote cloud sync is not configured. Use Import & Export scheduled SAF backups " +
+                "to back up and restore your library offline."
     }
 }
