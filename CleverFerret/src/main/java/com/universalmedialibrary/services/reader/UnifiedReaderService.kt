@@ -99,15 +99,15 @@ class UnifiedReaderService @Inject constructor(
                     } ?: ReaderType.Error("Failed to open EPUB: $targetPath")
                 }
                 
-                // Use Readium for PDF (better than basic PdfRenderer)
+                // Resolve PDF metadata via PDFBox (ReadiumPdfService is disabled)
                 "pdf" -> {
-                    return@withContext readiumPdfService.extractMetadata(targetPath)?.let { publication ->
-                        ReaderType.Pdf(
-                            filePath = targetPath,
-                            metadata = publication,
-                            service = readiumPdfService
-                        )
-                    } ?: ReaderType.Error("Failed to open PDF: $targetPath")
+                    val metadata = PdfOutlineExtractor.extractMetadataFromFile(file)
+                        ?: return@withContext ReaderType.Error("Failed to open PDF: $targetPath")
+                    return@withContext ReaderType.Pdf(
+                        filePath = targetPath,
+                        metadata = metadata,
+                        service = readiumPdfService
+                    )
                 }
                 
                 // Use Readium for Readium Audiobook format
