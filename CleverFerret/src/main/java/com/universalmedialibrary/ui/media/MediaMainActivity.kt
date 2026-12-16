@@ -72,10 +72,12 @@ private fun MediaAppRoot(
     val mainViewModel: MainViewModel = hiltViewModel()
     val palette by mainViewModel.selectedTheme.collectAsStateWithLifecycle(CleverFerretTheme.NAVY_GOLD)
     val darkMode by mainViewModel.darkMode.collectAsStateWithLifecycle(true)
+    val reduceMotion by mainViewModel.reduceMotion.collectAsStateWithLifecycle(false)
 
     CleverFerretTheme(
         palette = palette,
-        darkTheme = darkMode
+        darkTheme = darkMode,
+        reduceMotion = reduceMotion
     ) {
         // Bridge media-centric design tokens to the app-wide theme palette.
         MediaColors.SyncWithMaterialTheme()

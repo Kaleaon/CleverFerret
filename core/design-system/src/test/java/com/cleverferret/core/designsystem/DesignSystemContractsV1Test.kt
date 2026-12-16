@@ -1,5 +1,7 @@
 package com.cleverferret.core.designsystem
 
+import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.CFSpatialTokens
 import com.cleverferret.core.designsystem.theme.DefaultBaseThemes
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
 import com.cleverferret.core.designsystem.tokens.DesignTokensV1
@@ -112,5 +114,58 @@ class DesignSystemContractsV1Test {
         assertEquals("#222222", theme.color(KthemeThemeAdapterV1.SemanticRole.SURFACE_ELEVATED))
         // Background was null/blank, so it inherited from DefaultBaseThemes.DARK_BASE.background
         assertEquals(DefaultBaseThemes.DARK_BASE.background, theme.color(KthemeThemeAdapterV1.SemanticRole.SURFACE_BACKGROUND))
+    }
+
+    @Test
+    fun testSpatialTokenContractsAndDefaults() {
+        assertEquals(44, DesignTokensV1.spatial("spatial.touchTargetMinMobile"))
+        assertEquals(24, DesignTokensV1.spatial("spatial.touchTargetMinDesktop"))
+        assertEquals(4, DesignTokensV1.spatial("spatial.touchPaddingCompact"))
+        assertEquals(10, DesignTokensV1.spatial("spatial.touchPaddingCoarse"))
+        assertEquals(44.dp, CFSpatialTokens.Default.touchTargetMinMobile)
+        assertEquals(24.dp, CFSpatialTokens.Default.touchTargetMinDesktop)
+        assertEquals(4.dp, CFSpatialTokens.Default.touchPaddingCompact)
+        assertEquals(10.dp, CFSpatialTokens.Default.touchPaddingCoarse)
+    }
+
+    @Test
+    fun testKthemeAdapterParsesSpatialTokensAndMaintainsBackwardCompatibility() {
+        val withSpatialJson = """
+            {
+              "metadata": { "id": "spatial-theme" },
+              "darkMode": true,
+              "spatial": {
+                "touchTargetMinMobile": "48px",
+                "touchTargetMinDesktop": 24,
+                "touchPaddingCompact": "6px",
+                "touchPaddingCoarse": "12px"
+              }
+            }
+        """.trimIndent()
+        val themeWithSpatial = KthemeThemeAdapterV1.fromJson(withSpatialJson)
+        assertEquals(48.dp, themeWithSpatial.spatial.touchTargetMinMobile)
+        assertEquals(24.dp, themeWithSpatial.spatial.touchTargetMinDesktop)
+        assertEquals(6.dp, themeWithSpatial.spatial.touchPaddingCompact)
+        assertEquals(12.dp, themeWithSpatial.spatial.touchPaddingCoarse)
+
+        val nestedTokensJson = """
+            {
+              "metadata": { "id": "nested-spatial" },
+              "tokens": {
+                "spatial": {
+                  "targetBounds": { "minMobile": "46px", "minDesktop": "24px" },
+                  "padding": { "compact": "4px", "coarse": "10px" }
+                }
+              }
+            }
+        """.trimIndent()
+        val themeNested = KthemeThemeAdapterV1.fromJson(nestedTokensJson)
+        assertEquals(46.dp, themeNested.spatial.touchTargetMinMobile)
+        assertEquals(24.dp, themeNested.spatial.touchTargetMinDesktop)
+
+        val legacyJson = """{"metadata": {"id": "legacy-no-spatial"}, "darkMode": false}"""
+        val legacyTheme = KthemeThemeAdapterV1.fromJson(legacyJson)
+        assertEquals(44.dp, legacyTheme.spatial.touchTargetMinMobile)
+        assertEquals(24.dp, legacyTheme.spatial.touchTargetMinDesktop)
     }
 }

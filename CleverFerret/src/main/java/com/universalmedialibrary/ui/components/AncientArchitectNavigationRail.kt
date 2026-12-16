@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,15 +110,15 @@ fun AncientArchitectNavigationRailItem(
     val enableGlow = crystalGlowEnabled()
     
     // Glow animation for selected item
-    val infiniteTransition = rememberInfiniteTransition(label = "itemGlow")
-    val glowAlpha by infiniteTransition.animateFloat(
+    val glowAlpha by rememberMotionAwareInfiniteFloat(
         initialValue = 0.4f,
         targetValue = 0.8f,
         animationSpec = infiniteRepeatable(
             animation = tween(2000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "glowAlpha"
+        staticValue = 0.6f,
+        label = "itemGlow"
     )
     
     Box(

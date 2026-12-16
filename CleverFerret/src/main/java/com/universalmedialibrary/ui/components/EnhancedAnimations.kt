@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -97,15 +98,15 @@ fun Modifier.bounceClick(
  * Shimmer effect modifier
  */
 fun Modifier.shimmerEffect() = composed {
-    val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
-    val translateX by infiniteTransition.animateFloat(
+    val translateX by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
             animation = tween(1200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "shimmerTranslate"
+        staticValue = 500f,
+        label = "shimmer"
     )
     
     this.graphicsLayer {
@@ -208,14 +209,14 @@ fun Modifier.shakeEffect(
 fun rememberInfiniteRotation(
     durationMillis: Int = 1000
 ): Float {
-    val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-    val rotation by infiniteTransition.animateFloat(
+    val rotation by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
+        staticValue = 0f,
         label = "rotation"
     )
     return rotation

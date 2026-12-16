@@ -69,8 +69,13 @@ class MainActivity : ComponentActivity() {
             val mainViewModel: MainViewModel = hiltViewModel()
             val selectedTheme by mainViewModel.selectedTheme.collectAsStateWithLifecycle(CleverFerretTheme.NAVY_GOLD)
             val darkMode by mainViewModel.darkMode.collectAsStateWithLifecycle(true)
+            val reduceMotion by mainViewModel.reduceMotion.collectAsStateWithLifecycle(false)
             
-            UnifiedCleverFerretTheme(theme = selectedTheme, darkTheme = darkMode) {
+            UnifiedCleverFerretTheme(
+                theme = selectedTheme,
+                darkTheme = darkMode,
+                reduceMotion = reduceMotion
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
