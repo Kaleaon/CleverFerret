@@ -1,5 +1,6 @@
 package com.universalmedialibrary.data.repository
 
+import com.universalmedialibrary.data.local.dao.ItemTagWithName
 import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.ItemTag
 import com.universalmedialibrary.data.local.entity.TagType
@@ -81,25 +82,43 @@ class TagRepository @Inject constructor(
     }
 
     /**
-     * Batch-resolve tags by case-insensitive names.
-     */
-    suspend fun getTagsByNames(names: List<String>): List<UnifiedTag> {
-        val normalized = names.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
-        if (normalized.isEmpty()) return emptyList()
-        return tagDao.getTagsByNames(normalized)
-    }
-
-    /**
      * Get tag by ID
      */
     suspend fun getTagById(tagId: Long): UnifiedTag? = 
         tagDao.getTagById(tagId)
 
     /**
+     * Batch get tags by IDs
+     */
+    suspend fun getTagsByIds(tagIds: Collection<Long>): List<UnifiedTag> {
+        val distinctIds = tagIds.distinct()
+        if (distinctIds.isEmpty()) return emptyList()
+        return tagDao.getTagsByIds(distinctIds)
+    }
+
+    /**
      * Get tag by name
      */
     suspend fun getTagByName(name: String): UnifiedTag? = 
         tagDao.getTagByName(name)
+
+    /**
+     * Batch get tags by names (case-insensitive)
+     */
+    suspend fun getTagsByNames(names: Collection<String>): List<UnifiedTag> {
+        val normalized = names.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        if (normalized.isEmpty()) return emptyList()
+        return tagDao.getTagsByNames(normalized)
+    }
+
+    /**
+     * Batch get tags for multiple items grouped by itemId
+     */
+    suspend fun getTagsForItemsBatch(itemIds: Collection<Long>): Map<Long, List<ItemTagWithName>> {
+        val distinctIds = itemIds.distinct()
+        if (distinctIds.isEmpty()) return emptyMap()
+        return tagDao.getTagsForItemsBatch(distinctIds).groupBy { it.itemId }
+    }
 
     /**
      * Create a new tag

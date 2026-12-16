@@ -44,8 +44,14 @@ interface UnifiedTagDao {
     @Query("SELECT * FROM unified_tags WHERE tagId = :tagId")
     suspend fun getTagById(tagId: Long): UnifiedTag?
 
+    @Query("SELECT * FROM unified_tags WHERE tagId IN (:tagIds)")
+    suspend fun getTagsByIds(tagIds: List<Long>): List<UnifiedTag>
+
     @Query("SELECT * FROM unified_tags WHERE LOWER(name) = LOWER(:name) LIMIT 1")
     suspend fun getTagByName(name: String): UnifiedTag?
+
+    @Query("SELECT * FROM unified_tags WHERE LOWER(name) IN (:lowerNames)")
+    suspend fun getTagsByNames(lowerNames: List<String>): List<UnifiedTag>
 
     @Query("SELECT * FROM unified_tags ORDER BY name ASC")
     fun getAllTags(): Flow<List<UnifiedTag>>
@@ -96,16 +102,19 @@ interface UnifiedTagDao {
     suspend fun getTagsForItemSync(itemId: Long): List<UnifiedTag>
 
     @Query("""
+        SELECT it.itemId AS itemId, t.tagId AS tagId, t.name AS name
+        FROM item_tags it
+        INNER JOIN unified_tags t ON it.tagId = t.tagId
+        WHERE it.itemId IN (:itemIds)
+        ORDER BY t.name ASC
+    """)
+    suspend fun getTagsForItemsBatch(itemIds: List<Long>): List<ItemTagWithName>
+
+    @Query("""
         SELECT it.itemId, it.tagId FROM item_tags it
         WHERE it.itemId IN (:itemIds)
     """)
     suspend fun getTagIdsForItems(itemIds: List<Long>): List<ItemTagIdPair>
-
-    @Query("""
-        SELECT * FROM unified_tags
-        WHERE LOWER(name) IN (:normalizedNames)
-    """)
-    suspend fun getTagsByNames(normalizedNames: List<String>): List<UnifiedTag>
 
     // Get items for a tag
     @Query("""
@@ -227,6 +236,12 @@ interface UnifiedTagDao {
 data class UnifiedTagWithUsage(
     @Embedded val tag: UnifiedTag,
     @ColumnInfo(name = "filteredUsage") val filteredUsage: Int
+)
+
+data class ItemTagWithName(
+    @ColumnInfo(name = "itemId") val itemId: Long,
+    @ColumnInfo(name = "tagId") val tagId: Long,
+    @ColumnInfo(name = "name") val name: String
 )
 
 data class ItemTagIdPair(

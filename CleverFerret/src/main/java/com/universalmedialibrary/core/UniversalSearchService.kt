@@ -5,6 +5,7 @@ import com.universalmedialibrary.core.TagRegistry.UnifiedTagInfo
 import com.universalmedialibrary.data.MediaType
 import com.universalmedialibrary.data.isAudioType
 import com.universalmedialibrary.data.isVideoType
+import com.universalmedialibrary.data.local.dao.FtsSearchResult
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.repository.MediaRepository
@@ -109,7 +110,8 @@ class UniversalSearchService private constructor(
             val creator: String? = null,
             val genres: List<String> = emptyList(),
             val durationMs: Long? = null,
-            val pageCount: Int? = null
+            val pageCount: Int? = null,
+            val itemSource: String = SOURCE_LOCAL
         ) : SearchResult()
     }
 
@@ -185,24 +187,7 @@ class UniversalSearchService private constructor(
         val effectiveLimit = limit.coerceIn(1, MAX_MEDIA_SEARCH_LIMIT)
         return flow {
             if (facade != null) {
-                val hydrated = facade.search(query = trimmedQuery, limit = effectiveLimit).localMatches
-                val filtered = if (category != null) {
-                    hydrated.filter { matchesCategory(it.mediaItem, category) }
-                } else {
-                    hydrated
-                }
-                emit(
-                    filtered.map { match ->
-                        SearchResult.MediaResult(
-                            item = match.mediaItem,
-                            metadata = match.metadata,
-                            creator = match.creator,
-                            genres = match.genres,
-                            durationMs = match.durationMs,
-                            pageCount = match.pageCount
-                        )
-                    }
-                )
+                emit(searchMediaViaFts(facade, trimmedQuery, category, effectiveLimit))
             } else {
                 val items = repository!!.searchMediaItems(trimmedQuery, effectiveLimit)
                 val filteredItems = if (category != null) {
@@ -227,6 +212,61 @@ class UniversalSearchService private constructor(
                 )
             }
         }.flowOn(ioDispatcher)
+    }
+
+    private suspend fun searchMediaViaFts(
+        facade: FtsSearchFacade,
+        trimmedQuery: String,
+        category: FormatRegistry.FormatCategory?,
+        effectiveLimit: Int
+    ): List<SearchResult.MediaResult> {
+        val ftsResult = facade.search(query = trimmedQuery, limit = effectiveLimit)
+        val localResults = ftsResult.localMatches
+            .filter { category == null || matchesCategory(it.mediaItem, category) }
+            .map { match ->
+                SearchResult.MediaResult(
+                    item = match.mediaItem,
+                    metadata = match.metadata,
+                    creator = match.creator,
+                    genres = match.genres,
+                    durationMs = match.durationMs,
+                    pageCount = match.pageCount,
+                    itemSource = SOURCE_LOCAL
+                )
+            }
+        val externalResults = ftsResult.externalMatches
+            .map { toExternalMediaResult(it) }
+            .filter { category == null || matchesCategory(it.item, category) }
+        return (localResults + externalResults).take(effectiveLimit)
+    }
+
+    private fun toExternalMediaResult(ext: FtsSearchResult): SearchResult.MediaResult {
+        val mediaType = ext.mediaType?.takeIf { it.isNotBlank() } ?: "OTHER"
+        val title = ext.title?.takeIf { it.isNotBlank() } ?: "External Item #${ext.itemId}"
+        val syntheticItem = MediaItem(
+            itemId = ext.itemId,
+            libraryId = 0L,
+            filePath = "${ext.itemSource.lowercase()}://${ext.itemId}",
+            fileName = title,
+            fileExtension = "",
+            mediaType = mediaType,
+            hasMetadata = true
+        )
+        val syntheticMetadata = MetadataCommon(
+            itemId = ext.itemId,
+            title = title,
+            summary = ext.summary,
+            isVerified = true
+        )
+        return SearchResult.MediaResult(
+            item = syntheticItem,
+            metadata = syntheticMetadata,
+            creator = ext.creator,
+            genres = emptyList(),
+            durationMs = null,
+            pageCount = null,
+            itemSource = ext.itemSource
+        )
     }
 
     private fun resultDisplayName(result: SearchResult): String = when (result) {
@@ -359,6 +399,7 @@ class UniversalSearchService private constructor(
     }
 
     companion object {
+        const val SOURCE_LOCAL = "LOCAL"
         const val DEFAULT_MEDIA_SEARCH_LIMIT = 50
         const val MAX_MEDIA_SEARCH_LIMIT = 50
 
