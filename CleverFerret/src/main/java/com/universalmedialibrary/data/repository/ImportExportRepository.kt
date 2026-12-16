@@ -9,14 +9,15 @@ import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.dao.UnifiedCollectionDao
 import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.local.entity.ItemCollection
 import com.universalmedialibrary.data.local.entity.ItemPersonRole
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.People
 import com.universalmedialibrary.data.local.entity.ReadingProgress
@@ -64,7 +65,7 @@ class ImportExportRepository @Inject constructor(
     private val libraryDao: LibraryDao,
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
-    private val readingProgressDao: ReadingProgressDao,
+    private val mediaProgressDao: MediaProgressDao,
     private val bookmarkDao: BookmarkDao,
     private val collectionDao: UnifiedCollectionDao,
     private val settingsRepository: SettingsRepository,
@@ -96,8 +97,12 @@ class ImportExportRepository @Inject constructor(
         } else {
             emptyList()
         }
-        val progress = if (options.includeProgress) {
-            mediaItems.mapNotNull { readingProgressDao.getProgressByItemIdSnapshot(it.itemId) }
+        val mediaProgress = if (options.includeProgress) {
+            val backedUpItemIds = mediaItems.map { it.itemId.toString() }.toSet()
+            mediaProgressDao.getAllProgressSnapshot().filter { row ->
+                row.mediaItemId in backedUpItemIds ||
+                    (libraryIds == null && row.mediaItemId.toLongOrNull() == null)
+            }
         } else {
             emptyList()
         }
@@ -122,7 +127,8 @@ class ImportExportRepository @Inject constructor(
             libraries = libraries,
             mediaItems = mediaItems,
             metadata = metadata,
-            progress = progress,
+            progress = emptyList(),
+            mediaProgress = mediaProgress,
             bookmarks = bookmarks,
             collections = collections,
             collectionLinks = collectionLinks,
@@ -314,7 +320,14 @@ class ImportExportRepository @Inject constructor(
                 errors += mediaRestoreResult.errorCount
 
                 restoreMetadata(importData.metadata, mediaRestoreResult.itemIdMap)
-                restoreProgress(importData.progress, mediaRestoreResult.itemIdMap)
+                val mediaTypeByOldId = importData.mediaItems.associate { it.itemId to it.mediaType }
+                restoreMediaProgress(
+                    mediaProgressList = importData.mediaProgress,
+                    legacyProgressList = importData.progress,
+                    itemIdMap = mediaRestoreResult.itemIdMap,
+                    mediaTypeByOldId = mediaTypeByOldId,
+                    overwriteExisting = overwriteExisting
+                )
                 restoreBookmarks(importData.bookmarks, mediaRestoreResult.itemIdMap)
 
                 val collectionIdMap = restoreCollections(importData.collections, overwriteExisting)
@@ -863,18 +876,71 @@ class ImportExportRepository @Inject constructor(
         }
     }
 
-    private suspend fun restoreProgress(
-        progressList: List<ReadingProgress>,
-        itemIdMap: Map<Long, Long>
+    private suspend fun restoreMediaProgress(
+        mediaProgressList: List<MediaProgress>,
+        legacyProgressList: List<ReadingProgress>,
+        itemIdMap: Map<Long, Long>,
+        mediaTypeByOldId: Map<Long, String>,
+        overwriteExisting: Boolean
     ) {
-        for (progress in progressList) {
-            val newItemId = itemIdMap[progress.itemId] ?: continue
-            val existing = readingProgressDao.getProgressByItemIdSnapshot(newItemId)
-            val targetProgressId = existing?.progressId ?: 0L
-            readingProgressDao.upsert(
-                progress.copy(progressId = targetProgressId, itemId = newItemId)
+        for (progress in mediaProgressList) {
+            val numericId = progress.mediaItemId.toLongOrNull()
+            val remappedId = if (numericId != null) {
+                itemIdMap[numericId]?.toString() ?: continue
+            } else {
+                progress.mediaItemId
+            }
+            upsertMergedMediaProgress(
+                incoming = progress.copy(mediaItemId = remappedId),
+                overwriteExisting = overwriteExisting
             )
         }
+        for (legacy in legacyProgressList) {
+            val newItemId = itemIdMap[legacy.itemId] ?: continue
+            val mediaType = mediaTypeByOldId[legacy.itemId] ?: DEFAULT_MEDIA_TYPE
+            val converted = convertLegacyReadingProgress(legacy, newItemId, mediaType)
+            upsertMergedMediaProgress(
+                incoming = converted,
+                overwriteExisting = overwriteExisting
+            )
+        }
+    }
+
+    private suspend fun upsertMergedMediaProgress(
+        incoming: MediaProgress,
+        overwriteExisting: Boolean
+    ) {
+        val existing = mediaProgressDao.getProgressSnapshot(incoming.mediaItemId, incoming.mediaType)
+        if (!overwriteExisting && existing != null && existing.lastUpdated >= incoming.lastUpdated) {
+            return
+        }
+        mediaProgressDao.upsertProgress(incoming)
+    }
+
+    private fun convertLegacyReadingProgress(
+        legacy: ReadingProgress,
+        newItemId: Long,
+        mediaType: String
+    ): MediaProgress {
+        val normalizedPercentage = when {
+            legacy.isCompleted -> 1f
+            legacy.percentage > 1f && legacy.percentage <= LEGACY_PERCENT_MAX ->
+                (legacy.percentage / LEGACY_PERCENT_MAX).coerceIn(0f, 1f)
+            else -> legacy.percentage.coerceIn(0f, 1f)
+        }
+        return MediaProgress(
+            mediaItemId = newItemId.toString(),
+            mediaType = mediaType,
+            positionMs = legacy.currentPosition,
+            durationMs = 0L,
+            currentPage = legacy.currentPage,
+            totalPages = 0,
+            currentChapter = legacy.currentChapter,
+            percentage = normalizedPercentage,
+            isCompleted = legacy.isCompleted,
+            lastUpdated = maxOf(legacy.lastUpdate, legacy.lastModified),
+            locator = legacy.locator
+        )
     }
 
     private suspend fun restoreBookmarks(
@@ -1093,7 +1159,9 @@ class ImportExportRepository @Inject constructor(
 
     companion object {
         private const val TAG = "ImportExportRepository"
-        const val CURRENT_BACKUP_VERSION = 2
+        const val CURRENT_BACKUP_VERSION = 3
+        private const val DEFAULT_MEDIA_TYPE = "BOOK"
+        private const val LEGACY_PERCENT_MAX = 100f
         const val ARCHIVE_MANIFEST_ENTRY = "manifest.json"
         const val ARCHIVE_BACKUP_ENTRY = "backup.json"
         const val AUTO_BACKUP_PREFIX = "cleverferret_auto_backup_"
@@ -1145,7 +1213,8 @@ data class LibraryExportData(
     val libraries: List<Library>,
     val mediaItems: List<MediaItem>,
     val metadata: List<MetadataCommon>,
-    val progress: List<ReadingProgress>,
+    val progress: List<ReadingProgress> = emptyList(),
+    val mediaProgress: List<MediaProgress> = emptyList(),
     val bookmarks: List<Bookmark>,
     val collections: List<UnifiedCollection>,
     val collectionLinks: List<ItemCollection> = emptyList(),

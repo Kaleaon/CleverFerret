@@ -3,7 +3,6 @@ package com.universalmedialibrary.ui.sync
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.sync.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -14,6 +13,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SyncViewModel @Inject constructor(
     private val cloudSyncEngine: CloudSyncEngine,
+    @Suppress("UnusedPrivateProperty")
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -99,7 +99,10 @@ class SyncViewModel @Inject constructor(
 
     fun toggleAutoSync(enabled: Boolean) {
         _syncOptions.value = _syncOptions.value.copy(syncOnlyOnWifi = enabled)
-        scheduleAutoSync(enabled)
+        _uiState.value = _uiState.value.copy(
+            isRemoteSyncConfigured = false,
+            unconfiguredMessage = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE
+        )
     }
 
     fun setConflictResolution(strategy: ConflictResolutionStrategy) {
@@ -152,31 +155,12 @@ class SyncViewModel @Inject constructor(
             )
         }
     }
-
-    /**
-     * Schedule auto-sync using WorkScheduler
-     */
-    private fun scheduleAutoSync(enabled: Boolean) {
-        try {
-            if (enabled) {
-                WorkScheduler.scheduleFeedCatalogSync(
-                    context = context,
-                    intervalMinutes = 30,
-                    wifiOnly = _syncOptions.value.syncOnlyOnWifi
-                )
-                android.util.Log.i("SyncViewModel", "Auto-sync scheduled via WorkScheduler")
-            } else {
-                WorkScheduler.cancelFeedCatalogSync(context)
-                android.util.Log.i("SyncViewModel", "Auto-sync cancelled via WorkScheduler")
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("SyncViewModel", "Failed to schedule auto-sync: ${e.message}")
-        }
-    }
 }
 
 data class SyncUiState(
     val isSyncing: Boolean = false,
+    val isRemoteSyncConfigured: Boolean = false,
+    val unconfiguredMessage: String = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE,
     val lastSyncTime: Long? = null,
     val lastSyncResult: SyncResult? = null,
     val currentConflict: SyncConflict? = null,

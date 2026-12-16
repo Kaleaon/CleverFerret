@@ -1,8 +1,8 @@
 package com.universalmedialibrary.ui.bookshelf
 
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.testing.MainDispatcherRule
@@ -32,17 +32,17 @@ class BookshelfViewModelTest {
 
     private val mediaItemDao: MediaItemDao = mockk(relaxed = true)
     private val metadataDao: MetadataDao = mockk(relaxed = true)
-    private val readingProgressDao: ReadingProgressDao = mockk(relaxed = true)
+    private val mediaProgressDao: MediaProgressDao = mockk(relaxed = true)
 
     private lateinit var viewModel: BookshelfViewModel
 
     @Before
     fun setUp() {
-        every { readingProgressDao.getProgressForItems(any()) } returns flowOf(emptyList())
+        every { mediaProgressDao.getProgressForItems(any()) } returns flowOf(emptyList())
         viewModel = BookshelfViewModel(
             mediaItemDao = mediaItemDao,
             metadataDao = metadataDao,
-            readingProgressDao = readingProgressDao
+            mediaProgressDao = mediaProgressDao
         )
     }
 
