@@ -304,4 +304,21 @@ class AppDatabaseMigrationsTest {
             }
         ).isTrue()
     }
+
+    @Test
+    fun `migration 57_58 adds locator column to media_progress and backfills reading_progress`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_57_58.migrate(database)
+
+        assertThat(executedSql).hasSize(4)
+        assertThat(
+            executedSql.any { it.contains("ALTER TABLE `media_progress` ADD COLUMN `locator` TEXT") }
+        ).isTrue()
+        assertThat(executedSql.any { it.contains("DELETE FROM `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("UPDATE `media_progress`") }).isTrue()
+    }
 }

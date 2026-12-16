@@ -3,10 +3,10 @@ package com.universalmedialibrary.ui.bookshelf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.BookDetails
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.Job
@@ -18,7 +18,7 @@ import com.universalmedialibrary.utils.ErrorLogger
 class BookshelfViewModel @Inject constructor(
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
-    private val readingProgressDao: ReadingProgressDao
+    private val mediaProgressDao: MediaProgressDao
 ) : ViewModel() {
 
     private val _viewMode = MutableStateFlow(ViewMode.GRID)
@@ -42,12 +42,22 @@ class BookshelfViewModel @Inject constructor(
     private val _allBooks = MutableStateFlow<List<BookDetails>>(emptyList())
 
     // Expose reading progress for currently loaded books by itemId
-    val progressMap: StateFlow<Map<Long, ReadingProgress>> = _allBooks
+    val progressMap: StateFlow<Map<Long, MediaProgress>> = _allBooks
         .flatMapLatest { books ->
-            val ids = books.map { it.mediaItem.itemId }
-            if (ids.isEmpty()) flowOf(emptyList()) else readingProgressDao.getProgressForItems(ids)
+            val ids = books.map { it.mediaItem.itemId.toString() }
+            if (ids.isEmpty()) flowOf(emptyList()) else mediaProgressDao.getProgressForItems(ids)
         }
-        .map { progresses -> progresses.associateBy { it.itemId } }
+        .map { progresses ->
+            buildMap<Long, MediaProgress> {
+                for (progress in progresses) {
+                    val itemId = progress.mediaItemId.toLongOrNull() ?: continue
+                    val existing = this[itemId]
+                    if (existing == null || progress.lastUpdated > existing.lastUpdated) {
+                        this[itemId] = progress
+                    }
+                }
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
