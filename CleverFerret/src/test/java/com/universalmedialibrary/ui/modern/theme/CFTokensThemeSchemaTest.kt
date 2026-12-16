@@ -1,7 +1,9 @@
 package com.universalmedialibrary.ui.modern.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.cleverferret.core.designsystem.theme.CFLayout
+import com.cleverferret.core.designsystem.theme.CFSpatialTokens
 import com.universalmedialibrary.services.manga.source.MangaState
 import com.universalmedialibrary.services.webfiction.DownloadStatus
 import com.universalmedialibrary.services.webfiction.StoryStatus
@@ -155,5 +157,16 @@ class CFTokensThemeSchemaTest {
         assertEquals(CFLayout.GLASS, CFLayout.fromId("glass"))
         assertEquals(CFLayout.RULES, CFLayout.fromId("rules"))
         assertEquals(CFLayout.PRESS, CFLayout.fromId("press"))
+    }
+
+    @Test
+    fun testAllThemesExposeSpatialTouchTargetDefaults() {
+        for (palette in CFThemes.All) {
+            assertEquals(44.dp, palette.tokens.spatial.touchTargetMinMobile)
+            assertEquals(24.dp, palette.tokens.spatial.touchTargetMinDesktop)
+            assertEquals(4.dp, palette.tokens.spatial.touchPaddingCompact)
+            assertEquals(10.dp, palette.tokens.spatial.touchPaddingCoarse)
+        }
+        assertEquals(44.dp, CFSpatialTokens.Default.touchTargetMinMobile)
     }
 }

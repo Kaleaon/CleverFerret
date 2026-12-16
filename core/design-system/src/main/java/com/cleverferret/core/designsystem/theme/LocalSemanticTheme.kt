@@ -17,3 +17,7 @@ val LocalLiveRegionManager = staticCompositionLocalOf<LiveRegionManager> {
     NoOpLiveRegionManager
 }
 
+val LocalSpatialTokens = staticCompositionLocalOf {
+    CFSpatialTokens.Default
+}
+
