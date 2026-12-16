@@ -59,7 +59,7 @@ data class LibraryCollectionOption(
  * - Bulk selection and actions
  */
 
-@Suppress("FunctionNaming", "LongMethod", "LongParameterList")
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
@@ -76,6 +76,7 @@ fun MediaLibraryScreen(
     onRefresh: () -> Unit,
     onItemLongClick: (MediaItem) -> Unit = {},
     onToggleItemSelection: (MediaItem) -> Unit = {},
+    onSelectAll: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     onBulkFavorite: () -> Unit = {},
     onBulkMarkCompleted: () -> Unit = {},
@@ -107,7 +108,16 @@ fun MediaLibraryScreen(
             if (state.isSelectionMode) {
                 ContextualSelectionTopBar(
                     selectedCount = state.selectedItemIds.size,
+                    allSelected = state.allSelected,
+                    capabilities = state.bulkActionCapability,
                     onClearSelection = onClearSelection,
+                    onSelectAllClick = {
+                        if (state.allSelected) {
+                            onClearSelection()
+                        } else {
+                            onSelectAll()
+                        }
+                    },
                     onFavoriteClick = onBulkFavorite,
                     onMarkCompletedClick = onBulkMarkCompleted,
                     onAddToCollectionClick = { showCollectionPicker = true },
@@ -230,7 +240,7 @@ fun MediaLibraryScreen(
         }
 
         // Collection picker dialog
-        if (showCollectionPicker) {
+        if (showCollectionPicker && state.bulkActionCapability.canAddToCollection) {
             CollectionPickerDialog(
                 collections = state.availableCollections,
                 selectedCount = state.selectedItemIds.size,
@@ -243,7 +253,7 @@ fun MediaLibraryScreen(
         }
 
         // Bulk delete confirmation dialog
-        if (showDeleteConfirmation) {
+        if (showDeleteConfirmation && state.bulkActionCapability.canRemove) {
             BulkRemoveConfirmationDialog(
                 selectedCount = state.selectedItemIds.size,
                 onConfirm = {
@@ -714,6 +724,23 @@ internal fun FlowRowWrapper(
 // DATA MODELS
 // =============================================================================
 
+data class BulkActionCapability(
+    val canFavorite: Boolean = true,
+    val canMarkCompleted: Boolean = true,
+    val canAddToCollection: Boolean = true,
+    val canRemove: Boolean = true
+) {
+    companion object {
+        val ALL = BulkActionCapability()
+        val NONE = BulkActionCapability(
+            canFavorite = false,
+            canMarkCompleted = false,
+            canAddToCollection = false,
+            canRemove = false
+        )
+    }
+}
+
 data class LibraryScreenState(
     val libraryTitle: String,
     val mediaType: MediaType,
@@ -726,8 +753,12 @@ data class LibraryScreenState(
     val isLoading: Boolean = false,
     val isSelectionMode: Boolean = false,
     val selectedItemIds: Set<String> = emptySet(),
-    val availableCollections: List<LibraryCollectionOption> = emptyList()
-)
+    val availableCollections: List<LibraryCollectionOption> = emptyList(),
+    val bulkActionCapability: BulkActionCapability = BulkActionCapability.ALL
+) {
+    val allSelected: Boolean
+        get() = items.isNotEmpty() && items.all { it.id in selectedItemIds }
+}
 
 enum class LibraryFilter(val displayName: String) {
     ALL("All"),

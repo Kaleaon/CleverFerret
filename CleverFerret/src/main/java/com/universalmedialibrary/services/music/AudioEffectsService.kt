@@ -3,6 +3,7 @@ package com.universalmedialibrary.services.music
 import android.content.Context
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,6 +18,7 @@ import javax.inject.Singleton
  * - Virtualizer (3D/Surround)
  * - Reverb
  * - Custom Equalizer
+ * - Voice Boost (LoudnessEnhancer)
  */
 @Singleton
 class AudioEffectsService @Inject constructor(
@@ -26,6 +28,7 @@ class AudioEffectsService @Inject constructor(
     private var virtualizer: Virtualizer? = null
     private var reverb: PresetReverb? = null
     private var equalizer: Equalizer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private var currentAudioSessionId: Int = 0
 
@@ -41,20 +44,40 @@ class AudioEffectsService @Inject constructor(
             bassBoost = BassBoost(0, audioSessionId).apply {
                 enabled = false
             }
+        } catch (_: Exception) {
+            bassBoost = null
+        }
 
+        try {
             virtualizer = Virtualizer(0, audioSessionId).apply {
                 enabled = false
             }
+        } catch (_: Exception) {
+            virtualizer = null
+        }
 
+        try {
             reverb = PresetReverb(0, audioSessionId).apply {
                 enabled = false
             }
+        } catch (_: Exception) {
+            reverb = null
+        }
 
+        try {
             equalizer = Equalizer(0, audioSessionId).apply {
                 enabled = true
             }
-        } catch (e: Exception) {
-            // Some devices don't support all effects
+        } catch (_: Exception) {
+            equalizer = null
+        }
+
+        try {
+            loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
+                enabled = false
+            }
+        } catch (_: Exception) {
+            loudnessEnhancer = null
         }
     }
 
@@ -117,6 +140,17 @@ class AudioEffectsService @Inject constructor(
     }
 
     /**
+     * Voice boost using LoudnessEnhancer (0..1500 millibels)
+     */
+    fun setVoiceBoost(enabled: Boolean, gainMb: Int = DEFAULT_VOICE_BOOST_GAIN_MB) {
+        val clampedGainMb = gainMb.coerceIn(MIN_VOICE_BOOST_GAIN_MB, MAX_VOICE_BOOST_GAIN_MB)
+        loudnessEnhancer?.apply {
+            setTargetGain(clampedGainMb)
+            this.enabled = enabled
+        }
+    }
+
+    /**
      * Get current effects state
      */
     fun getEffectsState(): AudioEffectsState {
@@ -126,7 +160,9 @@ class AudioEffectsService @Inject constructor(
             virtualizerStrength = virtualizer?.roundedStrength?.toInt() ?: 0,
             virtualizerEnabled = virtualizer?.enabled ?: false,
             reverbEnabled = reverb?.enabled ?: false,
-            equalizerEnabled = equalizer?.enabled ?: true
+            equalizerEnabled = equalizer?.enabled ?: true,
+            voiceBoostEnabled = loudnessEnhancer?.enabled ?: false,
+            voiceBoostGainMb = loudnessEnhancer?.targetGain?.toInt() ?: 0
         )
     }
 
@@ -134,19 +170,23 @@ class AudioEffectsService @Inject constructor(
      * Release all effects
      */
     fun release() {
-        try {
-            bassBoost?.release()
-            virtualizer?.release()
-            reverb?.release()
-            equalizer?.release()
-        } catch (e: Exception) {
-            // Ignore
-        }
-        
+        runCatching { bassBoost?.release() }
+        runCatching { virtualizer?.release() }
+        runCatching { reverb?.release() }
+        runCatching { equalizer?.release() }
+        runCatching { loudnessEnhancer?.release() }
+
         bassBoost = null
         virtualizer = null
         reverb = null
         equalizer = null
+        loudnessEnhancer = null
+    }
+
+    companion object {
+        const val MIN_VOICE_BOOST_GAIN_MB = 0
+        const val MAX_VOICE_BOOST_GAIN_MB = 1500
+        const val DEFAULT_VOICE_BOOST_GAIN_MB = 600
     }
 }
 
@@ -186,5 +226,7 @@ data class AudioEffectsState(
     val virtualizerStrength: Int = 0,
     val virtualizerEnabled: Boolean = false,
     val reverbEnabled: Boolean = false,
-    val equalizerEnabled: Boolean = true
+    val equalizerEnabled: Boolean = true,
+    val voiceBoostEnabled: Boolean = false,
+    val voiceBoostGainMb: Int = 0
 )

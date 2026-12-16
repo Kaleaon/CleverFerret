@@ -70,6 +70,19 @@ object DatabaseModule {
     }
 
     @Provides
+    fun provideUserMetadataOverrideDao(database: AppDatabase): UserMetadataOverrideDao {
+        return database.userMetadataOverrideDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideUserMetadataOverrideRepository(
+        repository: com.universalmedialibrary.data.repository.RoomUserMetadataOverrideRepository
+    ): com.universalmedialibrary.services.metadata.aggregation.UserMetadataOverrideRepository {
+        return repository
+    }
+
+    @Provides
     fun provideBookmarkDao(database: AppDatabase): BookmarkDao {
         return database.bookmarkDao()
     }
