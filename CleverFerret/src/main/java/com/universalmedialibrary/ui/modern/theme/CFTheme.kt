@@ -20,6 +20,7 @@ import com.cleverferret.core.designsystem.theme.LocalLiveRegionManager
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionPolicy
 import com.cleverferret.core.designsystem.theme.LocalProxyTheme
 import com.cleverferret.core.designsystem.theme.LocalSemanticTheme
+import com.cleverferret.core.designsystem.theme.LocalSpatialTokens
 import com.cleverferret.core.designsystem.theme.rememberSnapshotThemeProxy
 import com.universalmedialibrary.ui.theme.rememberFocusHighlightIndication
 
@@ -57,7 +58,8 @@ fun CFTheme(
             outline = String.format("#%08X", palette.scheme.outline.toArgb()),
             error = String.format("#%08X", palette.scheme.error.toArgb()),
             onError = String.format("#%08X", palette.scheme.onError.toArgb()),
-            liveRegion = palette.tokens.liveRegion
+            liveRegion = palette.tokens.liveRegion,
+            spatial = palette.tokens.spatial
         )
         KthemeThemeAdapterV1.adapt(kthemeSnapshot)
     }
@@ -80,6 +82,7 @@ fun CFTheme(
         LocalProxyTheme provides snapshotProxy.proxyTheme,
         LocalCFTokens provides palette.tokens,
         LocalSemanticTheme provides semanticTheme,
+        LocalSpatialTokens provides semanticTheme.spatial,
         LocalLiveRegionPolicy provides semanticTheme.liveRegion,
         LocalLiveRegionManager provides liveRegionManager,
         LocalIndication provides focusIndication
