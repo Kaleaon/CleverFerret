@@ -177,8 +177,7 @@ class EmbySyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true, error = null)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.getLibraries(server.apiKey ?: "")
 
@@ -249,8 +248,7 @@ class EmbySyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.getLibraryItems(
                 userId = server.userId ?: "",
@@ -318,7 +316,7 @@ class EmbySyncService @Inject constructor(
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
 
                             // Create metadata
-                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId, server.apiKey ?: "")
+                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId)
                             val metadata = MetadataCommon(
                                 itemId = localItemId,
                                 title = name,
@@ -327,7 +325,7 @@ class EmbySyncService @Inject constructor(
                             )
 
                             metadataDao.insertMetadataCommon(metadata)
-                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
+                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download"
                             if (!cacheCapacityExhausted && downloadScheduler != null) {
                                 val scheduled = downloadScheduler.scheduleDownload(
                                     com.universalmedialibrary.services.cache.MediaDownloadRequest(
@@ -391,8 +389,8 @@ class EmbySyncService @Inject constructor(
         }
     }
 
-    private fun getEmbyImageUrl(serverUrl: String, itemId: String, token: String): String {
-        return "$serverUrl/Items/$itemId/Images/Primary?api_key=$token"
+    private fun getEmbyImageUrl(serverUrl: String, itemId: String): String {
+        return "$serverUrl/Items/$itemId/Images/Primary"
     }
 
     fun disconnectServer() {
@@ -408,7 +406,7 @@ class EmbySyncService @Inject constructor(
         positionTicks: Long
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.updateProgress(
                 userId = server.userId ?: "",
@@ -450,7 +448,7 @@ class EmbySyncService @Inject constructor(
         rating: Double
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.updateRating(
                 userId = server.userId ?: "",

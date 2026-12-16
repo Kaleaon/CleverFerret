@@ -5,6 +5,7 @@ import android.util.Log
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.entity.PlexServer
+import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import com.universalmedialibrary.services.cache.CacheManager
 import com.universalmedialibrary.utils.NetworkObserver
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,7 +50,8 @@ class PlexVirtualUriResolver @Inject constructor(
     private val cacheManager: CacheManager,
     private val networkObserver: NetworkObserver,
     private val plexServerDao: PlexServerDao,
-    private val mediaItemDao: MediaItemDao
+    private val mediaItemDao: MediaItemDao,
+    private val credentialVault: EncryptedCredentialVault
 ) {
     var customDownloader: (suspend (server: PlexServer, ratingKey: String, targetFile: File) -> Result<File>)? = null
 
@@ -185,13 +187,18 @@ class PlexVirtualUriResolver @Inject constructor(
         }
 
         try {
-            val downloadUrl = "http://${server.host}:${server.port}/library/parts/$ratingKey/file?X-Plex-Token=${server.token}"
+            val resolvedToken = credentialVault?.getPlexToken(server.serverId)
+                ?.takeIf { it.isNotBlank() }
+                ?: server.token
+            val downloadUrl = PlexUrlUtils.buildMediaStreamPartUrl(server, ratingKey)
             val url = URL(downloadUrl)
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
-                setRequestProperty("X-Plex-Token", server.token)
+                if (resolvedToken.isNotBlank()) {
+                    setRequestProperty("X-Plex-Token", resolvedToken)
+                }
             }
 
             val responseCode = connection.responseCode

@@ -7,10 +7,12 @@ import androidx.work.workDataOf
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.services.cache.MediaCacheManager
+import com.universalmedialibrary.services.cache.RemoteDownloadAuthHeaderResolver
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -123,7 +125,8 @@ class MediaDownloadWorkerTest {
         every { params.inputData } returns inputData
         coEvery { mediaCacheManager.ensureCapacityForDownload(2048L) } returns false
 
-        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient)
+        val authHeaderResolver = mockk<RemoteDownloadAuthHeaderResolver>(relaxed = true)
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient, authHeaderResolver)
         val result = worker.doWork()
 
         assertTrue(result is ListenableWorker.Result.Failure)
@@ -165,7 +168,9 @@ class MediaDownloadWorkerTest {
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } returns response
 
-        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient)
+        val authHeaderResolver = mockk<RemoteDownloadAuthHeaderResolver>(relaxed = true)
+        coEvery { authHeaderResolver.resolveHeadersForRemoteUri(any()) } returns emptyMap()
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient, authHeaderResolver)
         val result = worker.doWork()
 
         assertTrue(result is ListenableWorker.Result.Failure)
@@ -174,5 +179,50 @@ class MediaDownloadWorkerTest {
         coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(0L) }
         coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(12L) }
         coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(11L, DownloadState.FAILED, any()) }
+    }
+
+    @Test
+    fun `doWork strips query credentials and sends dynamically resolved auth headers`() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val okHttpClient = mockk<OkHttpClient>(relaxed = true)
+        val authHeaderResolver = mockk<RemoteDownloadAuthHeaderResolver>()
+        val call = mockk<Call>(relaxed = true)
+        val requestSlot = slot<Request>()
+
+        val targetFile = File(tempFolder.root, "media_12.mp4")
+        val inputData = workDataOf(
+            MediaDownloadWorker.KEY_ITEM_ID to 12L,
+            MediaDownloadWorker.KEY_REMOTE_URI to "jellyfin://1/item-12",
+            MediaDownloadWorker.KEY_DOWNLOAD_URL to "https://jf.example.com/Items/item-12/Download?api_key=leaked-key",
+            MediaDownloadWorker.KEY_LOCAL_PATH to targetFile.absolutePath
+        )
+        every { params.inputData } returns inputData
+        coEvery { mediaCacheManager.ensureCapacityForDownload(any()) } returns true
+        coEvery { authHeaderResolver.resolveHeadersForRemoteUri("jellyfin://1/item-12") } returns mapOf(
+            "X-Emby-Token" to "vault-secret-token"
+        )
+
+        val payload = byteArrayOf(0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6D, 0x70, 0x34, 0x32)
+        val response = Response.Builder()
+            .request(Request.Builder().url("https://jf.example.com/Items/item-12/Download").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .header("Content-Type", "video/mp4")
+            .body(payload.toResponseBody("video/mp4".toMediaType()))
+            .build()
+        every { okHttpClient.newCall(capture(requestSlot)) } returns call
+        every { call.execute() } returns response
+
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient, authHeaderResolver)
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals("https://jf.example.com/Items/item-12/Download", requestSlot.captured.url.toString())
+        assertFalse(requestSlot.captured.url.toString().contains("api_key"))
+        assertEquals("vault-secret-token", requestSlot.captured.header("X-Emby-Token"))
     }
 }

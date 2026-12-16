@@ -283,7 +283,12 @@ class RemoteSyncWorker @AssistedInject constructor(
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val baseUrl = "http://${credentials.host}:${credentials.port}"
+        val baseUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+            scheme = credentials.scheme,
+            host = credentials.host,
+            port = credentials.port,
+            basePath = credentials.basePath
+        )
         val okHttpClient = OkHttpClient.Builder()
             .addInterceptor(interceptor)
             .connectTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -329,7 +334,12 @@ class RemoteSyncWorker @AssistedInject constructor(
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val serverUrl = "http://${credentials.host}:${credentials.port}"
+        val serverUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+            scheme = credentials.scheme,
+            host = credentials.host,
+            port = credentials.port,
+            basePath = credentials.basePath
+        )
         val api = jellyfinIntegrationService.createApi(serverUrl, interceptor)
         val token = credentials.token ?: ""
         val userId = getJellyfinUserId(credentials.serverId)
@@ -364,7 +374,12 @@ class RemoteSyncWorker @AssistedInject constructor(
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val serverUrl = "http://${credentials.host}:${credentials.port}"
+        val serverUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+            scheme = credentials.scheme,
+            host = credentials.host,
+            port = credentials.port,
+            basePath = credentials.basePath
+        )
         val api = embyIntegrationService.createApi(serverUrl, interceptor)
         val token = credentials.token ?: ""
         val userId = getEmbyUserId(credentials.serverId)

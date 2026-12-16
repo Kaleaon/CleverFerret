@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude all KeyStore-backed credential vaults and database key stores -->
+    <exclude domain="sharedpref" path="central_encrypted_credential_vault.xml" />
+    <exclude domain="sharedpref" path="secure_server_credentials.xml" />
+    <exclude domain="sharedpref" path="sqlcipher_key_vault.xml" />
+    <exclude domain="sharedpref" path="opds_encrypted_credentials.xml" />
+    <exclude domain="sharedpref" path="opds_fallback_credentials.xml" />
+
+    <!-- Exclude network storage DataStore preferences -->
+    <exclude domain="file" path="datastore/network_storage_settings.preferences_pb" />
+</full-backup-content>

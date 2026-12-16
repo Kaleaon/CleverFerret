@@ -27,9 +27,20 @@ data class WebDavVaultCredentials(
  * and Plex server access tokens.
  */
 @Singleton
-class EncryptedCredentialVault @Inject constructor(
-    @ApplicationContext private val context: Context
+class EncryptedCredentialVault internal constructor(
+    private val context: Context,
+    private val preferencesFactory: (() -> SharedPreferences)?,
+    private val keyStoreResetter: (() -> Unit)?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context
+    ) : this(
+        context = context,
+        preferencesFactory = null,
+        keyStoreResetter = null
+    )
+
     companion object {
         private const val TAG = "EncryptedCredentialVault"
         private const val PREFS_NAME = "central_encrypted_credential_vault"
@@ -46,6 +57,11 @@ class EncryptedCredentialVault @Inject constructor(
         private const val KEY_ONEDRIVE_TOKEN = "onedrive_access_token"
 
         private const val KEY_PLEX_TOKEN_PREFIX = "plex_token_"
+        private const val KEY_JELLYFIN_API_KEY_PREFIX = "jellyfin_api_key_"
+        private const val KEY_EMBY_API_KEY_PREFIX = "emby_api_key_"
+        private const val KEY_SMB_PASSWORD_PREFIX = "smb_password_"
+        private const val KEY_WEBDAV_CONFIG_PASSWORD_PREFIX = "webdav_config_password_"
+        private const val KEY_SERVER_CRED_PREFIX = "server_cred_"
     }
 
     private val prefs: SharedPreferences by lazy {
@@ -60,9 +76,13 @@ class EncryptedCredentialVault @Inject constructor(
             Log.w(TAG, "EncryptedSharedPreferences initialization failed. Recovering KeyStore MasterKey...", e)
             try {
                 context.deleteSharedPreferences(PREFS_NAME)
-                val keyStore = KeyStore.getInstance("AndroidKeyStore")
-                keyStore.load(null)
-                keyStore.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                if (keyStoreResetter != null) {
+                    keyStoreResetter.invoke()
+                } else {
+                    val keyStore = KeyStore.getInstance("AndroidKeyStore")
+                    keyStore.load(null)
+                    keyStore.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                }
             } catch (cleanEx: Exception) {
                 Log.e(TAG, "Error resetting KeyStore MasterKey during recovery", cleanEx)
             }
@@ -71,6 +91,9 @@ class EncryptedCredentialVault @Inject constructor(
     }
 
     private fun createEncryptedPreferences(): SharedPreferences {
+        if (preferencesFactory != null) {
+            return preferencesFactory.invoke()
+        }
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
@@ -186,5 +209,106 @@ class EncryptedCredentialVault @Inject constructor(
     fun clearPlexToken(serverId: Long) {
         if (serverId == 0L) return
         prefs.edit().remove("${KEY_PLEX_TOKEN_PREFIX}$serverId").apply()
+    }
+
+    // --- Jellyfin & Emby Server Token Vault Operations ---
+
+    fun getJellyfinApiKey(serverId: Long): String? {
+        if (serverId == 0L) return null
+        return prefs.getString("${KEY_JELLYFIN_API_KEY_PREFIX}$serverId", null)
+    }
+
+    fun saveJellyfinApiKey(serverId: Long, apiKey: String) {
+        if (serverId == 0L) return
+        prefs.edit().putString("${KEY_JELLYFIN_API_KEY_PREFIX}$serverId", apiKey).apply()
+    }
+
+    fun clearJellyfinApiKey(serverId: Long) {
+        if (serverId == 0L) return
+        prefs.edit().remove("${KEY_JELLYFIN_API_KEY_PREFIX}$serverId").apply()
+    }
+
+    fun getEmbyApiKey(serverId: Long): String? {
+        if (serverId == 0L) return null
+        return prefs.getString("${KEY_EMBY_API_KEY_PREFIX}$serverId", null)
+    }
+
+    fun saveEmbyApiKey(serverId: Long, apiKey: String) {
+        if (serverId == 0L) return
+        prefs.edit().putString("${KEY_EMBY_API_KEY_PREFIX}$serverId", apiKey).apply()
+    }
+
+    fun clearEmbyApiKey(serverId: Long) {
+        if (serverId == 0L) return
+        prefs.edit().remove("${KEY_EMBY_API_KEY_PREFIX}$serverId").apply()
+    }
+
+    // --- SMB & WebDAV Config Password Vault Operations ---
+
+    fun getSmbPassword(configId: String): String? {
+        if (configId.isBlank()) return null
+        return prefs.getString("${KEY_SMB_PASSWORD_PREFIX}$configId", null)
+    }
+
+    fun saveSmbPassword(configId: String, password: String) {
+        if (configId.isBlank()) return
+        prefs.edit().putString("${KEY_SMB_PASSWORD_PREFIX}$configId", password).apply()
+    }
+
+    fun clearSmbPassword(configId: String) {
+        if (configId.isBlank()) return
+        prefs.edit().remove("${KEY_SMB_PASSWORD_PREFIX}$configId").apply()
+    }
+
+    fun getWebDavConfigPassword(configId: String): String? {
+        if (configId.isBlank()) return null
+        return prefs.getString("${KEY_WEBDAV_CONFIG_PASSWORD_PREFIX}$configId", null)
+    }
+
+    fun saveWebDavConfigPassword(configId: String, password: String) {
+        if (configId.isBlank()) return
+        prefs.edit().putString("${KEY_WEBDAV_CONFIG_PASSWORD_PREFIX}$configId", password).apply()
+    }
+
+    fun clearWebDavConfigPassword(configId: String) {
+        if (configId.isBlank()) return
+        prefs.edit().remove("${KEY_WEBDAV_CONFIG_PASSWORD_PREFIX}$configId").apply()
+    }
+
+    // --- Scoped Server Credential Operations (used by ServerCredentialManager) ---
+
+    fun getServerCredentialString(scopeKey: String): String? {
+        if (scopeKey.isBlank()) return null
+        return prefs.getString("${KEY_SERVER_CRED_PREFIX}$scopeKey", null)
+    }
+
+    fun getServerCredentialInt(scopeKey: String, defaultValue: Int): Int {
+        if (scopeKey.isBlank()) return defaultValue
+        return prefs.getInt("${KEY_SERVER_CRED_PREFIX}$scopeKey", defaultValue)
+    }
+
+    fun putServerCredentialStrings(values: Map<String, String?>, intValues: Map<String, Int> = emptyMap()) {
+        val editor = prefs.edit()
+        values.forEach { (key, value) ->
+            if (key.isNotBlank()) {
+                editor.putString("${KEY_SERVER_CRED_PREFIX}$key", value)
+            }
+        }
+        intValues.forEach { (key, value) ->
+            if (key.isNotBlank()) {
+                editor.putInt("${KEY_SERVER_CRED_PREFIX}$key", value)
+            }
+        }
+        editor.apply()
+    }
+
+    fun removeServerCredentialKeys(keys: Iterable<String>) {
+        val editor = prefs.edit()
+        keys.forEach { key ->
+            if (key.isNotBlank()) {
+                editor.remove("${KEY_SERVER_CRED_PREFIX}$key")
+            }
+        }
+        editor.apply()
     }
 }

@@ -249,4 +249,48 @@ class MediaServerSettingsViewModelTest {
 
         coVerify(exactly = 1) { mediaServerRepository.deleteEmbyServerById(1L) }
     }
+
+    @Test
+    fun `addServer blocks cleartext http for non-private remote hosts`() = runTest {
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        viewModel.addServer(
+            type = ServerType.JELLYFIN,
+            name = "Public Jellyfin",
+            url = "http://media.example.com:8096",
+            username = "",
+            password = "",
+            apiKey = "secret-key"
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.addServerSuccess).isFalse()
+        assertThat(viewModel.uiState.value.addServerError).contains("https://")
+        coVerify(exactly = 0) { mediaServerRepository.insertJellyfinServer(any()) }
+    }
+
+    @Test
+    fun `addServer defaults scheme-less Jellyfin, Emby, and Plex URLs to https`() = runTest {
+        val authUrlSlot = slot<String>()
+        coEvery {
+            mediaServerRepository.authenticateJellyfin(capture(authUrlSlot), "alice", "secret")
+        } returns Result.success(JellyfinAuthResult(accessToken = "jf-tok", userId = "uid-1"))
+        val insertedSlot = slot<JellyfinServer>()
+        coEvery { mediaServerRepository.insertJellyfinServer(capture(insertedSlot)) } returns 1L
+
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        viewModel.addServer(
+            type = ServerType.JELLYFIN,
+            name = "Default HTTPS Jellyfin",
+            url = "jelly.example.com",
+            username = "alice",
+            password = "secret",
+            apiKey = ""
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.addServerSuccess).isTrue()
+        assertThat(authUrlSlot.captured).startsWith("https://jelly.example.com")
+        assertThat(insertedSlot.captured.scheme).isEqualTo("https")
+        assertThat(insertedSlot.captured.useHttps).isTrue()
+    }
 }

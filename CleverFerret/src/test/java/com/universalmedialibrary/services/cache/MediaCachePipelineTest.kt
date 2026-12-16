@@ -239,7 +239,9 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { "$serverBaseUrl/media/track.mp3" }
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.failure())
@@ -293,7 +295,9 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { "$serverBaseUrl/media/track.mp3" }
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.success())
