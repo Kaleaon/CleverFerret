@@ -28,13 +28,19 @@ import javax.inject.Singleton
 class RealMetadataService @Inject constructor(
     private val apiKeyRepository: APIKeyRepository,
     private val centralizedApiClient: CentralizedMetadataApiClient,
-    private val metadataAggregator: MetadataAggregator
+    private val metadataAggregator: MetadataAggregator,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) {
 
     constructor(
         apiKeyRepository: APIKeyRepository,
         centralizedApiClient: CentralizedMetadataApiClient
-    ) : this(apiKeyRepository, centralizedApiClient, MetadataAggregator())
+    ) : this(
+        apiKeyRepository,
+        centralizedApiClient,
+        MetadataAggregator(),
+        MetadataNetworkPolicy.permissive()
+    )
 
     internal fun aggregateCandidates(
         candidates: List<MetadataCandidateBundle>,
@@ -57,6 +63,9 @@ class RealMetadataService @Inject constructor(
         author: String? = null,
         itemId: String? = null
     ): BookMetadataResult = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return@withContext BookMetadataResult(null, emptyList())
+        }
         val results = mutableListOf<BookMetadata>()
 
         coroutineScope {
@@ -153,6 +162,9 @@ class RealMetadataService @Inject constructor(
         imdbId: String? = null,
         itemId: String? = null
     ): MovieMetadataResult = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return@withContext MovieMetadataResult(null, emptyList())
+        }
         val results = mutableListOf<MovieMetadata>()
 
         coroutineScope {
@@ -250,6 +262,9 @@ class RealMetadataService @Inject constructor(
         track: String? = null,
         itemId: String? = null
     ): MusicMetadataResult = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return@withContext MusicMetadataResult(null, emptyList())
+        }
         val searchQuery = when {
             !query.isNullOrBlank() -> query
             !artist.isNullOrBlank() && !album.isNullOrBlank() -> "artist:$artist AND release:$album"

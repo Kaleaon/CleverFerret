@@ -13,6 +13,8 @@ import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.MediaRepository
 import com.universalmedialibrary.services.music.AdvancedMusicPlayerService
+import com.universalmedialibrary.services.music.AudioEffectsService
+import com.universalmedialibrary.services.music.EqualizerPreset
 import com.universalmedialibrary.services.music.PlaylistMode
 import com.universalmedialibrary.services.music.MusicMetadataService
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
@@ -75,8 +77,14 @@ class MusicPlayerViewModel @Inject constructor(
     private val _volume = MutableStateFlow(1.0f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
     
-    private val _equalizerPreset = MutableStateFlow("Normal")
+    private val _equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT.displayName)
     val equalizerPreset: StateFlow<String> = _equalizerPreset.asStateFlow()
+
+    private val _voiceBoostEnabled = MutableStateFlow(false)
+    val voiceBoostEnabled: StateFlow<Boolean> = _voiceBoostEnabled.asStateFlow()
+
+    private val _voiceBoostGainMb = MutableStateFlow(AudioEffectsService.DEFAULT_VOICE_BOOST_GAIN_MB)
+    val voiceBoostGainMb: StateFlow<Int> = _voiceBoostGainMb.asStateFlow()
     
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
@@ -273,15 +281,59 @@ class MusicPlayerViewModel @Inject constructor(
      * Set equalizer preset
      */
     fun setEqualizerPreset(preset: String) {
-        _equalizerPreset.value = preset
-        // Equalizer settings would be applied here in production
-        // Example: equalizerService.applyPreset(preset)
+        val resolvedPreset = resolveEqualizerPreset(preset)
+        _equalizerPreset.value = resolvedPreset.displayName
+        musicPlayerService.setEqualizerPreset(resolvedPreset.ordinal)
     }
-    
+
+    /**
+     * Enable or disable voice boost
+     */
+    fun setVoiceBoostEnabled(enabled: Boolean) {
+        _voiceBoostEnabled.value = enabled
+        musicPlayerService.setVoiceBoost(enabled, _voiceBoostGainMb.value)
+    }
+
+    /**
+     * Set voice boost gain in millibels (0..1500)
+     */
+    fun setVoiceBoostGainMb(gainMb: Int) {
+        val clampedGainMb = gainMb.coerceIn(
+            AudioEffectsService.MIN_VOICE_BOOST_GAIN_MB,
+            AudioEffectsService.MAX_VOICE_BOOST_GAIN_MB
+        )
+        _voiceBoostGainMb.value = clampedGainMb
+        musicPlayerService.setVoiceBoost(_voiceBoostEnabled.value, clampedGainMb)
+    }
+
+    private fun resolveEqualizerPreset(preset: String): EqualizerPreset {
+        return EqualizerPreset.entries.firstOrNull {
+            it.displayName.equals(preset, ignoreCase = true) ||
+                it.name.equals(preset, ignoreCase = true)
+        } ?: EqualizerPreset.FLAT
+    }
+
+    private fun hydrateAudioEffectsState() {
+        runCatching { musicPlayerService.getAudioEffectsSnapshot() }
+            .getOrNull()
+            ?.let { snapshot ->
+                val displayName = snapshot.eqPreset.displayName
+                if (displayName.isNotBlank()) {
+                    _equalizerPreset.value = displayName
+                }
+                _voiceBoostEnabled.value = snapshot.voiceBoostEnabled
+                _voiceBoostGainMb.value = snapshot.voiceBoostGainMb.coerceIn(
+                    AudioEffectsService.MIN_VOICE_BOOST_GAIN_MB,
+                    AudioEffectsService.MAX_VOICE_BOOST_GAIN_MB
+                )
+            }
+    }
+
     /**
      * Toggle favorite status
      */
     init {
+        hydrateAudioEffectsState()
         viewModelScope.launch {
             currentTrack.collect { track ->
                 val trackId = track?.id?.toLongOrNull()

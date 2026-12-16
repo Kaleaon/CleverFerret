@@ -9,6 +9,7 @@ import com.universalmedialibrary.api.plugin.MetadataSearchResult
 import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
 import com.universalmedialibrary.services.metadata.MetadataSource
 import com.universalmedialibrary.services.metadata.aggregation.AggregatedMetadata
 import com.universalmedialibrary.services.metadata.aggregation.CoverAsset
@@ -39,10 +40,33 @@ import javax.inject.Singleton
 @Singleton
 class RemoteEnrichmentProcessor @Inject constructor(
     private val pluginRegistry: PluginRegistry,
-    private val metadataAggregator: MetadataAggregator
+    private val metadataAggregator: MetadataAggregator,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) : MetadataPipelineProcessor {
 
-    constructor(pluginRegistry: PluginRegistry) : this(pluginRegistry, MetadataAggregator())
+    constructor(pluginRegistry: PluginRegistry) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = MetadataAggregator(),
+        metadataNetworkPolicy = MetadataNetworkPolicy.permissive()
+    )
+
+    constructor(
+        pluginRegistry: PluginRegistry,
+        metadataAggregator: MetadataAggregator
+    ) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = metadataAggregator,
+        metadataNetworkPolicy = MetadataNetworkPolicy.permissive()
+    )
+
+    constructor(
+        pluginRegistry: PluginRegistry,
+        metadataNetworkPolicy: MetadataNetworkPolicy
+    ) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = MetadataAggregator(),
+        metadataNetworkPolicy = metadataNetworkPolicy
+    )
 
     override val stage: PipelineStage = PipelineStage.REMOTE_ENRICHMENT
     override val name: String = "RemoteEnrichmentProcessor"
@@ -63,7 +87,11 @@ class RemoteEnrichmentProcessor @Inject constructor(
     )
 
     override suspend fun process(context: CatalogingPipelineContext): CatalogingPipelineContext {
-        val common = context.normalizedCommon ?: return context
+        val common = context.normalizedCommon
+        if (common == null || !metadataNetworkPolicy.canAutoFetchRemoteMetadata()) {
+            return context
+        }
+
         val targetMediaType = mapToPluginMediaType(context.mediaType)
         val providers = getMatchingProviders(targetMediaType)
         val hits = if (providers.isEmpty()) {

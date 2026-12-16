@@ -185,4 +185,50 @@ class ComicReaderViewModelSessionTest {
             )
         }
     }
+
+    @Test
+    fun toggleCropSpreadAndMarkCompletedUpdatesStateAndRecordsFullProgress() = runTest {
+        val mediaItem = com.universalmedialibrary.data.local.entity.MediaItem(
+            itemId = 999L,
+            libraryId = 1L,
+            filePath = "content://comic/505",
+            fileName = "Chapter 12.cbz",
+            fileExtension = "cbz"
+        )
+        coEvery { comicPanelDao.getReadingSession(505L) } returns null
+        coEvery { mediaItemDao.getMediaItemByFilePath("content://comic/505") } returns mediaItem
+        coEvery { mediaItemDao.getItemByPath("content://comic/505") } returns mediaItem
+
+        val viewModel = createViewModel()
+        viewModel.initializeSessionForExtractedPages(
+            comicId = 505L,
+            comicPath = "content://comic/505",
+            comicTitle = "Chapter 12",
+            pagePaths = listOf("/tmp/p1.jpg", "/tmp/p2.jpg", "/tmp/p3.jpg")
+        )
+        advanceUntilIdle()
+
+        viewModel.toggleBorderCrop()
+        viewModel.cycleSpreadMode()
+        viewModel.setCurrentZoomScale(3.5f)
+        viewModel.markCurrentIssueCompleted()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(com.universalmedialibrary.data.preferences.ComicBorderCropMode.AUTO, state.borderCropMode)
+        assertEquals(com.universalmedialibrary.data.preferences.ComicSpreadMode.AUTO_LANDSCAPE, state.spreadMode)
+        assertEquals(3.5f, state.currentZoomScale, 0.01f)
+        assertEquals(2, state.currentPage)
+
+        coVerify { comicPanelDao.updateReadingProgress(505L, 2, 0, any()) }
+        coVerify {
+            readingProgressRepository.updateProgress(
+                itemId = 999L,
+                currentPage = 3,
+                percentage = 100f,
+                currentChapter = 3,
+                currentPosition = 0L
+            )
+        }
+    }
 }
