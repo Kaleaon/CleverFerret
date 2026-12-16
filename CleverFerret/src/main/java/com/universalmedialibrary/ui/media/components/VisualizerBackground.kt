@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.*
@@ -42,27 +43,27 @@ fun VisualizerBackground(
     isPlaying: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "visualizer")
-    
     // Animation for smooth transitions when no real audio data
-    val animatedPhase by infiniteTransition.animateFloat(
+    val animatedPhase by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 2 * PI.toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(3000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "phase"
+        staticValue = 0f,
+        label = "visualizer_phase"
     )
-    
-    val animatedScale by infiniteTransition.animateFloat(
+
+    val animatedScale by rememberMotionAwareInfiniteFloat(
         initialValue = 0.8f,
         targetValue = 1.2f,
         animationSpec = infiniteRepeatable(
             animation = tween(2000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "scale"
+        staticValue = 1f,
+        label = "visualizer_scale"
     )
     
     // Generate simulated data if no real data provided

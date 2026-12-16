@@ -471,12 +471,14 @@ val LocalIsAncientArchitect = compositionLocalOf { false }
  * @param enableCrystalGlow Enable glow effects on crystalline elements
  * @param content The content to theme
  */
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 fun AncientArchitectTheme(
     variant: AncientArchitectVariant = AncientArchitectVariant.ANCIENT_BRONZE,
     enableGeometricPatterns: Boolean = true,
     enableMetallicShimmer: Boolean = true,
     enableCrystalGlow: Boolean = true,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val ancientColors = when (variant) {
@@ -510,7 +512,10 @@ fun AncientArchitectTheme(
     val semanticTheme = KthemeThemeAdapterV1.adapt(kthemeSnapshot)
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val reduceMotion = remember(configuration) { com.universalmedialibrary.ui.media.theme.MediaMotion.isReducedMotionEnabled() }
+    val systemReduceMotion = remember(configuration) {
+        com.universalmedialibrary.ui.media.theme.MediaMotion.isReducedMotionEnabled()
+    }
+    val effectiveReduceMotion = reduceMotion || systemReduceMotion
     val snapshotProxy = rememberSnapshotThemeProxy(
         colorScheme = materialColorScheme,
         semanticTheme = semanticTheme
@@ -524,7 +529,7 @@ fun AncientArchitectTheme(
         LocalEnableMetallicShimmer provides enableMetallicShimmer,
         LocalEnableCrystalGlow provides enableCrystalGlow,
         LocalIsAncientArchitect provides true,
-        LocalReduceMotion provides reduceMotion
+        LocalReduceMotion provides effectiveReduceMotion
     ) {
         MaterialTheme(
             colorScheme = materialColorScheme,
@@ -635,39 +640,47 @@ private fun getMetallicEffectForTheme(palette: CleverFerretTheme): MetallicGradi
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
 fun CleverFerretTheme(
     palette: CleverFerretTheme = CleverFerretTheme.NAVY_GOLD,
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false, // Disable to maintain custom branding
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     UnifiedCleverFerretTheme(
         theme = palette,
         darkTheme = darkTheme,
+        reduceMotion = reduceMotion,
         content = content
     )
 }
 
+@Suppress("FunctionNaming")
 @Composable
 fun CleverFerretTheme(
     palette: UnifiedThemePalette,
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     UnifiedCleverFerretTheme(
         theme = palette.toCleverFerretTheme(),
         darkTheme = darkTheme,
+        reduceMotion = reduceMotion,
         content = content
     )
 }
 
+@Suppress("FunctionNaming", "CyclomaticComplexMethod")
 @Composable
 fun CleverFerretUnifiedTheme(
     palette: UnifiedThemePalette = UnifiedThemePalette.NAVY_GOLD,
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (palette) {
@@ -699,12 +712,13 @@ fun CleverFerretUnifiedTheme(
     }
 
     val configuration = LocalConfiguration.current
-    val reduceMotion = remember(configuration) { MediaMotion.isReducedMotionEnabled() }
+    val systemReduceMotion = remember(configuration) { MediaMotion.isReducedMotionEnabled() }
+    val effectiveReduceMotion = reduceMotion || systemReduceMotion
     val focusIndication = rememberFocusHighlightIndication(focusColor = colorScheme.primary)
 
     CompositionLocalProvider(
         LocalMetallicGradient provides metallicGradient,
-        LocalReduceMotion provides reduceMotion,
+        LocalReduceMotion provides effectiveReduceMotion,
         LocalIndication provides focusIndication
     ) {
         MaterialTheme(
