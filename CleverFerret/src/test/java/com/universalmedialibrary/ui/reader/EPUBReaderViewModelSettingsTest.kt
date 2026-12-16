@@ -2,10 +2,14 @@ package com.universalmedialibrary.ui.reader
 
 import android.app.Application
 import android.net.Uri
+import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.CustomFontEntity
 import com.universalmedialibrary.data.local.entity.ReaderSettings
 import com.universalmedialibrary.data.local.entity.ReaderSettingsEntity
+import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
+import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.EpubReaderState
 import com.universalmedialibrary.services.reader.AnnotationService
@@ -45,6 +49,10 @@ class EPUBReaderViewModelSettingsTest {
     private val epubReaderService: EpubReaderService = mockk(relaxed = true)
     private val annotationService: AnnotationService = mockk(relaxed = true)
     private val readerSettingsRepository: ReaderSettingsRepository = mockk(relaxed = true)
+    private val readingProgressRepository: ReadingProgressRepository = mockk(relaxed = true)
+    private val bookmarkRepository: BookmarkRepository = mockk(relaxed = true)
+    private val mediaItemDao: MediaItemDao = mockk(relaxed = true)
+    private val epubPositionCoordinator: EpubPositionCoordinator = mockk(relaxed = true)
 
     private val globalFlow = MutableStateFlow(ReaderSettingsEntity(fontSize = 18, fontFamily = "SERIF", theme = "Light"))
     private val bookFlow = MutableStateFlow(
@@ -59,12 +67,26 @@ class EPUBReaderViewModelSettingsTest {
     @Before
     fun setup() {
         every { epubReaderService.readerState } returns MutableStateFlow(EpubReaderState())
-        coEvery { epubReaderService.loadEPUB(any<Uri>()) } returns true
+        coEvery { epubReaderService.loadEPUB(any<Uri>(), any()) } returns true
         every { readerSettingsRepository.getGlobalSettingsFlow() } returns globalFlow
         every { readerSettingsRepository.getReaderSettingsFlow(BOOK_ID) } returns bookFlow
         every { readerSettingsRepository.getCustomFontsFlow() } returns customFontsFlow
+        every { readingProgressRepository.getProgress(any()) } returns MutableStateFlow(null)
+        coEvery { bookmarkRepository.getBookmarksForItem(any()) } returns emptyList()
+        coEvery { mediaItemDao.getMediaItemByFilePath(any()) } returns null
+        coEvery { mediaItemDao.getMediaItemByPath(any()) } returns null
+        coEvery { epubPositionCoordinator.loadPosition(any(), any()) } returns null
+        coEvery { epubPositionCoordinator.getBookmarkedChapters(any(), any()) } returns emptySet()
 
-        viewModel = EPUBReaderViewModel(epubReaderService, annotationService, readerSettingsRepository)
+        viewModel = EPUBReaderViewModel(
+            epubReaderService = epubReaderService,
+            annotationService = annotationService,
+            readerSettingsRepository = readerSettingsRepository,
+            readingProgressRepository = readingProgressRepository,
+            bookmarkRepository = bookmarkRepository,
+            mediaItemDao = mediaItemDao,
+            epubPositionCoordinator = epubPositionCoordinator
+        )
     }
 
     @Test

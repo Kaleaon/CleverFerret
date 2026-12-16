@@ -176,4 +176,19 @@ class CustomFontWebViewClientTest {
 
         assertNull(response)
     }
+
+    @Test
+    fun onPageFinished_invokesConfiguredCallbackWithUrl() {
+        val fontsDir = tempFolder.newFolder("fonts")
+        var receivedUrl: String? = null
+        val client = CustomFontWebViewClient(
+            fontsDir = fontsDir,
+            fontsProvider = { emptyList() },
+            onPageFinishedCallback = { _, url -> receivedUrl = url }
+        )
+
+        client.onPageFinished(null, "https://appassets.cleverferret.local/chapter-3.html")
+
+        assertEquals("https://appassets.cleverferret.local/chapter-3.html", receivedUrl)
+    }
 }

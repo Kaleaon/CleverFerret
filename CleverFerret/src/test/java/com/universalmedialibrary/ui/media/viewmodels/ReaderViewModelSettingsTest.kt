@@ -15,6 +15,7 @@ import com.universalmedialibrary.data.repository.ComicRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.reader.ComicReaderEngine
 import com.universalmedialibrary.services.reader.UnifiedReaderService
@@ -160,7 +161,8 @@ class ReaderViewModelSettingsTest {
             epubReaderService = mockk<EpubReaderService>(relaxed = true),
             comicReaderEngine = mockk<ComicReaderEngine>(relaxed = true),
             webFictionService = mockk<WebFictionService>(relaxed = true),
-            readerSettingsRepository = readerSettingsRepository
+            readerSettingsRepository = readerSettingsRepository,
+            epubPositionCoordinator = mockk<EpubPositionCoordinator>(relaxed = true)
         )
     }
 }
