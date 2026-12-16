@@ -10,7 +10,7 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 ## Summary
 
 - Registered routes: 94 current, 45 legacy
-- Resolvable `navigate` calls: 180 (180 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Resolvable `navigate` calls: 181 (181 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -151,7 +151,7 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:170` |
 | `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:168` |
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:77` |
-| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
+| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:125` |
 | `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:191` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:316` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:79` |
@@ -227,5 +227,5 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:79` |
 | `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:95` |
 | `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:155` |
-| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:155` |
+| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:157` |
 | `visualizer` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:179` |
