@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.music
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import com.universalmedialibrary.utils.media.formatAsMediaTime
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -190,16 +191,15 @@ fun EnhancedPlayerUI(
  */
 @Composable
 private fun AnimatedBackground(track: Track?) {
-    val infiniteTransition = rememberInfiniteTransition(label = "background")
-    
-    val offset by infiniteTransition.animateFloat(
+    val offset by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
             animation = tween(20000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "offset"
+        staticValue = 0f,
+        label = "background"
     )
 
     Box(

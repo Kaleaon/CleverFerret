@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
@@ -49,15 +50,15 @@ fun EnhancedEmptyState(
                 modifier = Modifier.padding(48.dp)
             ) {
                 // Animated icon
-                val infiniteTransition = rememberInfiniteTransition(label = "icon")
-                val iconScale by infiniteTransition.animateFloat(
+                val iconScale by rememberMotionAwareInfiniteFloat(
                     initialValue = 1f,
                     targetValue = 1.1f,
                     animationSpec = infiniteRepeatable(
                         animation = tween(2000, easing = FastOutSlowInEasing),
                         repeatMode = RepeatMode.Reverse
                     ),
-                    label = "iconScale"
+                    staticValue = 1f,
+                    label = "icon"
                 )
                 
                 Surface(

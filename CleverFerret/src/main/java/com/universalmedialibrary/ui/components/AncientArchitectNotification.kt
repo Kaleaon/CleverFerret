@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,15 +82,15 @@ fun AncientArchitectNotification(
     }
     
     // Pulse animation for glow
-    val infiniteTransition = rememberInfiniteTransition(label = "notificationPulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
+    val pulseAlpha by rememberMotionAwareInfiniteFloat(
         initialValue = 0.3f,
         targetValue = 0.7f,
         animationSpec = infiniteRepeatable(
             animation = tween(1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulseAlpha"
+        staticValue = 0.5f,
+        label = "notificationPulse"
     )
     
     Box(
