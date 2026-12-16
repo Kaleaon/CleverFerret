@@ -142,6 +142,10 @@ object PlexProgressReconciler {
         val remoteViewCount = remote.viewCount ?: 0
         val remoteLastViewedAtMs = remote.lastViewedAt
 
+        if (remoteLastViewedAtMs != null && remoteLastViewedAtMs < existing.updatedAt) {
+            return ProgressReconciliationResult(ReconciliationDecision.NO_CHANGE, existing)
+        }
+
         val remoteChanged = remoteOffset != existing.plexProgress ||
             remoteOffset != existing.localProgress ||
             remoteViewCount != existing.viewCount ||

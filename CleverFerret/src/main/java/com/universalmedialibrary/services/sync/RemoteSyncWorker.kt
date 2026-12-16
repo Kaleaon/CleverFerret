@@ -156,11 +156,18 @@ class RemoteSyncWorker @AssistedInject constructor(
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun syncAllRemoteProviders(jobId: String): kotlin.Result<Unit> {
-        val providers: List<Pair<String, suspend () -> kotlin.Result<Unit>>> = listOf(
-            "Plex" to { plexSyncService.syncAllServers() },
-            "Jellyfin" to { jellyfinSyncService.syncAllServers() },
-            "Emby" to { embySyncService.syncAllServers() }
-        )
+        val isPeriodicRun = runCatching { tags.contains(TAG_PERIODIC_REMOTE_SYNC) }.getOrDefault(false)
+        val providers = buildList<Pair<String, suspend () -> kotlin.Result<Unit>>> {
+            // Periodic Plex sync is handled by PlexSyncWorker on the same schedule;
+            // skip redundant full Plex sync during periodic RemoteSyncWorker runs.
+            if (isPeriodicRun) {
+                Log.i(TAG, "Skipping redundant periodic Plex sync; delegated to PlexSyncWorker")
+            } else {
+                add("Plex" to { plexSyncService.syncAllServers() })
+            }
+            add("Jellyfin" to { jellyfinSyncService.syncAllServers() })
+            add("Emby" to { embySyncService.syncAllServers() })
+        }
         val failures = mutableListOf<String>()
         var succeededProviders = 0
 
