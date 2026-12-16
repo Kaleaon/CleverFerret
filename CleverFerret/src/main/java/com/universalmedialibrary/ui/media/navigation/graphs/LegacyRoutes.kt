@@ -280,6 +280,7 @@ fun NavGraphBuilder.legacyRoutes(
             onRefresh = { viewModel.refresh() },
             onItemLongClick = { viewModel.enterSelectionMode(it.id) },
             onToggleItemSelection = { viewModel.toggleItemSelection(it.id) },
+            onSelectAll = { viewModel.selectAll() },
             onClearSelection = { viewModel.clearSelection() },
             onBulkFavorite = { viewModel.bulkFavorite() },
             onBulkMarkCompleted = { viewModel.bulkMarkCompleted() },
