@@ -13,6 +13,9 @@ abstract class GenerateKthemeLayoutTokensTask : DefaultTask() {
     @get:InputFile
     abstract val jsonFile: RegularFileProperty
 
+    @get:InputFile
+    abstract val tokensJsonFile: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -28,14 +31,85 @@ abstract class GenerateKthemeLayoutTokensTask : DefaultTask() {
         val layouts = jsonMap["layouts"] as? Map<String, Map<String, Any>>
             ?: error("Invalid layout JSON format: missing 'layouts' object")
 
+        val tokensFile = tokensJsonFile.get().asFile
+        require(tokensFile.exists()) { "Tokens JSON file does not exist at ${tokensFile.absolutePath}" }
+        @Suppress("UNCHECKED_CAST")
+        val tokensMap = slurper.parseText(tokensFile.readText()) as Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val spatialMap = (tokensMap["spatial"] as? Map<String, Any>)
+            ?: ((tokensMap["tokens"] as? Map<String, Any>)?.get("spatial") as? Map<String, Any>)
+            ?: emptyMap()
+
         val targetDir = outputDir.get().asFile.resolve("com/cleverferret/core/designsystem/theme")
         targetDir.mkdirs()
 
         targetDir.resolve("CFCornerTokens.kt").writeText(generateCornerTokensCode())
+        targetDir.resolve("CFSpatialTokens.kt").writeText(generateSpatialTokensCode(spatialMap))
         targetDir.resolve("CFTypographySpec.kt").writeText(generateTypographySpecCode())
         targetDir.resolve("CFNavigationSpec.kt").writeText(generateNavigationSpecCode())
         targetDir.resolve("CFLcarsFrameSpec.kt").writeText(generateLcarsFrameSpecCode())
         targetDir.resolve("CFLayout.kt").writeText(generateLayoutEnumCode(layouts))
+    }
+
+    private fun parseSpatialInt(raw: Any?, fallback: Int): Int {
+        if (raw is Number) return raw.toInt()
+        val text = raw?.toString()?.trim() ?: return fallback
+        val numeric = text.removeSuffix("px").removeSuffix("dp").trim()
+        return numeric.toDoubleOrNull()?.toInt() ?: fallback
+    }
+
+    private fun generateSpatialTokensCode(spatial: Map<String, Any>): String {
+        @Suppress("UNCHECKED_CAST")
+        val targetBounds = spatial["targetBounds"] as? Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val padding = spatial["padding"] as? Map<String, Any>
+
+        val minMobile = parseSpatialInt(
+            spatial["touchTargetMinMobile"] ?: targetBounds?.get("minMobile") ?: spatial["minTargetHeight"],
+            44,
+        )
+        val minDesktop = parseSpatialInt(
+            spatial["touchTargetMinDesktop"] ?: targetBounds?.get("minDesktop"),
+            24,
+        )
+        val paddingCompact = parseSpatialInt(
+            spatial["touchPaddingCompact"] ?: padding?.get("compact"),
+            4,
+        )
+        val paddingCoarse = parseSpatialInt(
+            spatial["touchPaddingCoarse"] ?: padding?.get("coarse"),
+            10,
+        )
+
+        return """
+        package com.cleverferret.core.designsystem.theme
+
+        import androidx.compose.ui.unit.Dp
+        import androidx.compose.ui.unit.dp
+        import kotlinx.serialization.Serializable
+
+        @Serializable
+        data class CFSpatialTokens(
+            val touchTargetMinMobileDp: Int = $minMobile,
+            val touchTargetMinDesktopDp: Int = $minDesktop,
+            val touchPaddingCompactDp: Int = $paddingCompact,
+            val touchPaddingCoarseDp: Int = $paddingCoarse,
+        ) {
+            val touchTargetMinMobile: Dp get() = touchTargetMinMobileDp.dp
+            val touchTargetMinDesktop: Dp get() = touchTargetMinDesktopDp.dp
+            val touchPaddingCompact: Dp get() = touchPaddingCompactDp.dp
+            val touchPaddingCoarse: Dp get() = touchPaddingCoarseDp.dp
+
+            companion object {
+                val Default: CFSpatialTokens = CFSpatialTokens(
+                    touchTargetMinMobileDp = $minMobile,
+                    touchTargetMinDesktopDp = $minDesktop,
+                    touchPaddingCompactDp = $paddingCompact,
+                    touchPaddingCoarseDp = $paddingCoarse,
+                )
+            }
+        }
+        """.trimIndent()
     }
 
     private fun generateCornerTokensCode(): String = """
@@ -284,8 +358,15 @@ val layoutJsonFile = provider {
     if (kthemeFile.exists()) kthemeFile else localFile
 }
 
+val kthemeTokensJsonFile = provider {
+    val kthemeFile = file("${project.rootDir}/../Ktheme/packages/tokens/dist/tokens.json")
+    val localFile = file("src/main/resources/standards/tokens.json")
+    if (kthemeFile.exists()) kthemeFile else localFile
+}
+
 val generateLayoutTokensTask = tasks.register<GenerateKthemeLayoutTokensTask>("generateKthemeLayoutTokens") {
     jsonFile.set(layoutJsonFile.get())
+    tokensJsonFile.set(kthemeTokensJsonFile.get())
     outputDir.set(layout.buildDirectory.dir("generated/ksp/src/main/kotlin"))
 }
 

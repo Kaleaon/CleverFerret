@@ -17,13 +17,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cleverferret.core.designsystem.theme.CFLayout
+import com.cleverferret.core.designsystem.theme.CFSpatialTokens
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
 import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import com.universalmedialibrary.services.manga.source.MangaState
 import com.universalmedialibrary.services.webfiction.DownloadStatus
 import com.universalmedialibrary.services.webfiction.StoryStatus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 
 // ─── Domain status & player control tokens ─────────────────────────────
 data class CFStatusColors(
@@ -128,6 +131,7 @@ data class CFTokens(
     val playerControls: CFPlayerControls = CFPlayerControls(),
     val gridMinItemWidth: CFGridMinItemWidth = CFGridMinItemWidth(),
     val liveRegion: KthemeThemeAdapterV1.LiveRegionPolicy = KthemeThemeAdapterV1.LiveRegionPolicy(),
+    val spatial: CFSpatialTokens = CFSpatialTokens.Default,
     val mediaCategories: CFMediaCategoryColors = CFMediaCategoryDefaults.darkPalette(),
     val placeholderCoverColors: List<Color> = emptyList(),
 )
@@ -686,13 +690,46 @@ data class KthemeAdaptationDto(
 )
 
 @Serializable
+data class KthemeSpatialTargetBoundsDto(
+    val minMobile: JsonPrimitive? = null,
+    val minDesktop: JsonPrimitive? = null,
+    val height: JsonPrimitive? = null,
+    val width: JsonPrimitive? = null
+)
+
+@Serializable
+data class KthemeSpatialPaddingDto(
+    val compact: JsonPrimitive? = null,
+    val coarse: JsonPrimitive? = null
+)
+
+@Serializable
+data class KthemeSpatialDto(
+    val minTargetHeight: JsonPrimitive? = null,
+    val minTargetWidth: JsonPrimitive? = null,
+    val touchTargetMinMobile: JsonPrimitive? = null,
+    val touchTargetMinDesktop: JsonPrimitive? = null,
+    val touchPaddingCompact: JsonPrimitive? = null,
+    val touchPaddingCoarse: JsonPrimitive? = null,
+    val targetBounds: KthemeSpatialTargetBoundsDto? = null,
+    val padding: KthemeSpatialPaddingDto? = null
+)
+
+@Serializable
+data class KthemeTokensDto(
+    val spatial: KthemeSpatialDto? = null
+)
+
+@Serializable
 data class KthemeThemeDefinitionDto(
     val schemaVersion: Int = 1,
     val metadata: KthemeMetadataDto = KthemeMetadataDto(),
     val darkMode: Boolean = true,
     val colorScheme: KthemeColorSchemeDto = KthemeColorSchemeDto(),
     val effects: KthemeEffectsDto? = null,
-    val adaptation: KthemeAdaptationDto? = null
+    val adaptation: KthemeAdaptationDto? = null,
+    val spatial: KthemeSpatialDto? = null,
+    val tokens: KthemeTokensDto? = null
 )
 
 private fun hexToColor(hex: String?, fallback: Color): Color {
@@ -808,6 +845,30 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
         atomic = liveReg?.atomic ?: true,
         relevant = liveReg?.relevant ?: "all"
     )
+    val spatialDto = spatial ?: tokens?.spatial
+    val spatialDefaults = CFSpatialTokens.Default
+    val spatialTokens = if (spatialDto == null) {
+        spatialDefaults
+    } else {
+        CFSpatialTokens(
+            touchTargetMinMobileDp = DesignTokensV1.parseSpatialDp(
+                (spatialDto.touchTargetMinMobile ?: spatialDto.targetBounds?.minMobile ?: spatialDto.minTargetHeight)?.content,
+                spatialDefaults.touchTargetMinMobileDp
+            ),
+            touchTargetMinDesktopDp = DesignTokensV1.parseSpatialDp(
+                (spatialDto.touchTargetMinDesktop ?: spatialDto.targetBounds?.minDesktop)?.content,
+                spatialDefaults.touchTargetMinDesktopDp
+            ),
+            touchPaddingCompactDp = DesignTokensV1.parseSpatialDp(
+                (spatialDto.touchPaddingCompact ?: spatialDto.padding?.compact)?.content,
+                spatialDefaults.touchPaddingCompactDp
+            ),
+            touchPaddingCoarseDp = DesignTokensV1.parseSpatialDp(
+                (spatialDto.touchPaddingCoarse ?: spatialDto.padding?.coarse)?.content,
+                spatialDefaults.touchPaddingCoarseDp
+            )
+        )
+    }
 
     val tokens = CFTokens(
         id = id,
@@ -844,6 +905,7 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
             )
         },
         liveRegion = livePolicy,
+        spatial = spatialTokens,
         mediaCategories = when (id) {
             "e-ink" -> EInkTokens.mediaCategories
             "high-contrast" -> HighContrastTokens.mediaCategories

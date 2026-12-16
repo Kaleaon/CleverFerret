@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -462,15 +463,15 @@ fun MediaPosterCardSkeleton(
         MediaColors.BackgroundElevated
     )
     
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim by transition.animateFloat(
+    val translateAnim by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
             animation = tween(1200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "shimmer_translate"
+        staticValue = 500f,
+        label = "shimmer"
     )
     
     val brush = Brush.linearGradient(

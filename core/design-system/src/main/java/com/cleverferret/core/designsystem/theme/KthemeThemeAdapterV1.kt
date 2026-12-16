@@ -3,6 +3,7 @@ package com.cleverferret.core.designsystem.theme
 import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 
 object KthemeThemeAdapterV1 {
 
@@ -42,6 +43,7 @@ object KthemeThemeAdapterV1 {
         val error: String? = null,
         val onError: String? = null,
         val liveRegion: LiveRegionPolicy = LiveRegionPolicy(),
+        val spatial: CFSpatialTokens = CFSpatialTokens.Default,
         val passthroughRoles: Map<String, String> = emptyMap(),
     )
 
@@ -80,6 +82,37 @@ object KthemeThemeAdapterV1 {
     )
 
     @Serializable
+    private data class KthemeSpatialTargetBoundsDto(
+        val minMobile: JsonPrimitive? = null,
+        val minDesktop: JsonPrimitive? = null,
+        val height: JsonPrimitive? = null,
+        val width: JsonPrimitive? = null,
+    )
+
+    @Serializable
+    private data class KthemeSpatialPaddingDto(
+        val compact: JsonPrimitive? = null,
+        val coarse: JsonPrimitive? = null,
+    )
+
+    @Serializable
+    private data class KthemeSpatialDto(
+        val minTargetHeight: JsonPrimitive? = null,
+        val minTargetWidth: JsonPrimitive? = null,
+        val touchTargetMinMobile: JsonPrimitive? = null,
+        val touchTargetMinDesktop: JsonPrimitive? = null,
+        val touchPaddingCompact: JsonPrimitive? = null,
+        val touchPaddingCoarse: JsonPrimitive? = null,
+        val targetBounds: KthemeSpatialTargetBoundsDto? = null,
+        val padding: KthemeSpatialPaddingDto? = null,
+    )
+
+    @Serializable
+    private data class KthemeTokensDto(
+        val spatial: KthemeSpatialDto? = null,
+    )
+
+    @Serializable
     private data class ThemeJsonDto(
         val id: String? = null,
         val darkMode: Boolean = false,
@@ -98,6 +131,8 @@ object KthemeThemeAdapterV1 {
         val metadata: KthemeMetadataDto? = null,
         val colorScheme: KthemeColorSchemeDto? = null,
         val adaptation: KthemeAdaptationDto? = null,
+        val spatial: KthemeSpatialDto? = null,
+        val tokens: KthemeTokensDto? = null,
     )
 
     enum class SemanticRole(val token: String) {
@@ -123,6 +158,7 @@ object KthemeThemeAdapterV1 {
         val semanticColors: Map<String, String>,
         val passthroughRoles: Map<String, String>,
         val liveRegion: LiveRegionPolicy = LiveRegionPolicy(),
+        val spatial: CFSpatialTokens = CFSpatialTokens.Default,
     ) {
         fun color(role: SemanticRole): String = requireNotNull(semanticColors[role.token]) {
             "Missing semantic role ${role.token} in theme '$id'"
@@ -131,6 +167,21 @@ object KthemeThemeAdapterV1 {
         fun color(roleToken: String): String = requireNotNull(semanticColors[roleToken] ?: passthroughRoles[roleToken]) {
             "Missing semantic role '$roleToken' in theme '$id'"
         }
+    }
+
+    private fun resolveSpatialTokens(dto: KthemeSpatialDto?): CFSpatialTokens {
+        if (dto == null) return CFSpatialTokens.Default
+        val defaults = CFSpatialTokens.Default
+        val minMobileRaw = (dto.touchTargetMinMobile ?: dto.targetBounds?.minMobile ?: dto.minTargetHeight)?.content
+        val minDesktopRaw = (dto.touchTargetMinDesktop ?: dto.targetBounds?.minDesktop)?.content
+        val compactRaw = (dto.touchPaddingCompact ?: dto.padding?.compact)?.content
+        val coarseRaw = (dto.touchPaddingCoarse ?: dto.padding?.coarse)?.content
+        return CFSpatialTokens(
+            touchTargetMinMobileDp = DesignTokensV1.parseSpatialDp(minMobileRaw, defaults.touchTargetMinMobileDp),
+            touchTargetMinDesktopDp = DesignTokensV1.parseSpatialDp(minDesktopRaw, defaults.touchTargetMinDesktopDp),
+            touchPaddingCompactDp = DesignTokensV1.parseSpatialDp(compactRaw, defaults.touchPaddingCompactDp),
+            touchPaddingCoarseDp = DesignTokensV1.parseSpatialDp(coarseRaw, defaults.touchPaddingCoarseDp),
+        )
     }
 
     /**
@@ -145,6 +196,7 @@ object KthemeThemeAdapterV1 {
             val liveRegionPolicy = dto.adaptation?.layout?.accessibility?.liveRegion
                 ?: dto.liveRegion
                 ?: LiveRegionPolicy()
+            val spatialTokens = resolveSpatialTokens(dto.spatial ?: dto.tokens?.spatial)
 
             KthemeSnapshot(
                 id = themeId,
@@ -160,6 +212,7 @@ object KthemeThemeAdapterV1 {
                 error = dto.colorScheme?.error ?: dto.error,
                 onError = dto.colorScheme?.onError ?: dto.onError,
                 liveRegion = liveRegionPolicy,
+                spatial = spatialTokens,
                 passthroughRoles = dto.passthroughRoles
             )
         } catch (e: Exception) {
@@ -223,6 +276,7 @@ object KthemeThemeAdapterV1 {
             semanticColors = semantic.toMap(),
             passthroughRoles = snapshot.passthroughRoles.toMap(),
             liveRegion = snapshot.liveRegion,
+            spatial = snapshot.spatial,
         )
     }
 

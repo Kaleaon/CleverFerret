@@ -1,5 +1,7 @@
 package com.cleverferret.core.designsystem.tokens
 
+import com.cleverferret.core.designsystem.theme.CFSpatialTokens
+
 object DesignTokensV1 {
     object ColorRoles {
         const val ACTION_PRIMARY = "color.action.primary"
@@ -59,7 +61,24 @@ object DesignTokensV1 {
     val MOTION_DURATION = MotionDuration(100, 200, 320)
     val CONTRAST_TARGETS = ContrastTargets(4.5, 3.0, 3.0, 3.0)
 
+    val SPATIAL: CFSpatialTokens = CFSpatialTokens.Default
+
+    val SPATIAL_DP = linkedMapOf(
+        "spatial.touchTargetMinMobile" to SPATIAL.touchTargetMinMobileDp,
+        "spatial.touchTargetMinDesktop" to SPATIAL.touchTargetMinDesktopDp,
+        "spatial.touchPaddingCompact" to SPATIAL.touchPaddingCompactDp,
+        "spatial.touchPaddingCoarse" to SPATIAL.touchPaddingCoarseDp,
+    )
+
     fun spacing(name: String): Int = requireNotNull(SPACING_DP[name]) { "Unknown spacing token: $name" }
 
     fun radius(name: String): Int = requireNotNull(RADIUS_DP[name]) { "Unknown radius token: $name" }
+
+    fun spatial(name: String): Int = requireNotNull(SPATIAL_DP[name]) { "Unknown spatial token: $name" }
+
+    fun parseSpatialDp(raw: String?, fallback: Int): Int {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return fallback
+        val normalized = trimmed.removeSuffix("px").removeSuffix("dp").trim()
+        return normalized.toDoubleOrNull()?.toInt() ?: fallback
+    }
 }
