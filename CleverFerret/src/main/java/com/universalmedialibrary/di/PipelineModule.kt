@@ -105,8 +105,9 @@ object PipelineModule {
     @Singleton
     fun provideCatalogingPipelineEngine(
         processors: List<MetadataPipelineProcessor>,
-        interceptorRegistry: PipelineStageInterceptorRegistry
+        interceptorRegistry: PipelineStageInterceptorRegistry,
+        scanCheckpointDao: com.universalmedialibrary.data.local.dao.ScanCheckpointDao
     ): CatalogingPipelineEngine {
-        return CatalogingPipelineEngineImpl(processors, interceptorRegistry)
+        return CatalogingPipelineEngineImpl(processors, interceptorRegistry, scanCheckpointDao)
     }
 }

@@ -1,5 +1,6 @@
 package com.universalmedialibrary.services.pipeline
 
+import com.universalmedialibrary.data.local.dao.ScanCheckpointDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +39,15 @@ interface CatalogingPipelineEngine {
 @Singleton
 class CatalogingPipelineEngineImpl @Inject constructor(
     private val processors: List<@JvmSuppressWildcards MetadataPipelineProcessor>,
-    private val interceptorRegistry: PipelineStageInterceptorRegistry = PipelineStageInterceptorRegistry()
+    private val interceptorRegistry: PipelineStageInterceptorRegistry = PipelineStageInterceptorRegistry(),
+    private val scanCheckpointDao: ScanCheckpointDao? = null
 ) : CatalogingPipelineEngine {
+
+    init {
+        if (scanCheckpointDao != null) {
+            interceptorRegistry.register(PipelineFailurePersistenceInterceptor(scanCheckpointDao))
+        }
+    }
 
     override suspend fun execute(
         file: File,
@@ -90,6 +98,7 @@ class CatalogingPipelineEngineImpl @Inject constructor(
             }
         }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun executeStageWithInterceptors(
         processor: MetadataPipelineProcessor,
         context: CatalogingPipelineContext
@@ -97,6 +106,7 @@ class CatalogingPipelineEngineImpl @Inject constructor(
         val stage = processor.stage
         val stageInterceptors = interceptorRegistry.getInterceptorsForStage(stage)
 
+        var stageError: Throwable? = null
         var currentContext = runStageInterceptors(
             phase = PHASE_BEFORE,
             stage = stage,
@@ -105,23 +115,58 @@ class CatalogingPipelineEngineImpl @Inject constructor(
         ) { interceptor, ctx ->
             interceptor.onBeforeStage(stage, ctx)
         }
-        if (currentContext.status == PipelineStatus.FAILED) {
-            return currentContext
+
+        if (currentContext.status != PipelineStatus.FAILED) {
+            currentContext = try {
+                processor.process(currentContext)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                stageError = e
+                val detail = e.message ?: e::class.java.simpleName ?: "Unknown error"
+                currentContext.copy(
+                    status = PipelineStatus.FAILED,
+                    errors = currentContext.errors + "Stage ${stage.name} failed: $detail"
+                )
+            }
         }
 
-        currentContext = processor.process(currentContext)
-        if (currentContext.status == PipelineStatus.FAILED) {
-            return currentContext
+        if (currentContext.status != PipelineStatus.FAILED) {
+            currentContext = runStageInterceptors(
+                phase = PHASE_AFTER,
+                stage = stage,
+                context = currentContext,
+                interceptors = stageInterceptors
+            ) { interceptor, ctx ->
+                interceptor.onAfterStage(stage, ctx)
+            }
         }
 
-        return runStageInterceptors(
-            phase = PHASE_AFTER,
-            stage = stage,
-            context = currentContext,
-            interceptors = stageInterceptors
-        ) { interceptor, ctx ->
-            interceptor.onAfterStage(stage, ctx)
+        return if (currentContext.status == PipelineStatus.FAILED) {
+            notifyStageError(stage, currentContext, stageError, stageInterceptors)
+        } else {
+            currentContext
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun notifyStageError(
+        stage: PipelineStage,
+        failedContext: CatalogingPipelineContext,
+        error: Throwable?,
+        interceptors: List<PipelineStageInterceptor>
+    ): CatalogingPipelineContext {
+        var currentContext = failedContext
+        for (interceptor in interceptors) {
+            currentContext = try {
+                interceptor.onStageError(stage, currentContext, error)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                currentContext
+            }
+        }
+        return currentContext
     }
 
     @Suppress("TooGenericExceptionCaught")

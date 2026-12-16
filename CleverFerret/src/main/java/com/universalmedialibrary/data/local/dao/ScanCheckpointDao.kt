@@ -81,6 +81,16 @@ interface ScanCheckpointDao {
 
     @Query(
         """
+        SELECT * FROM scan_sessions
+        WHERE scanType = :scanType
+        ORDER BY updatedAt DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestSessionByType(scanType: String): ScanSession?
+
+    @Query(
+        """
         UPDATE scan_sessions
         SET status = :status, updatedAt = :updatedAt, completedAt = :completedAt
         WHERE sessionId = :sessionId
@@ -363,6 +373,18 @@ interface ScanCheckpointDao {
 
     @Query("SELECT * FROM scan_mutation_journals WHERE idempotencyKey = :idempotencyKey LIMIT 1")
     suspend fun getJournalByIdempotencyKey(idempotencyKey: String): ScanMutationJournal?
+
+    @Query(
+        """
+        SELECT * FROM scan_mutation_journals
+        WHERE sessionId = :sessionId AND mutationType = :mutationType
+        ORDER BY sequenceNumber ASC
+        """
+    )
+    suspend fun getJournalEntriesForSessionByType(
+        sessionId: String,
+        mutationType: String
+    ): List<ScanMutationJournal>
 
     @Query("SELECT COUNT(*) FROM scan_mutation_journals WHERE sessionId = :sessionId")
     suspend fun getJournalCountForSession(sessionId: String): Int
