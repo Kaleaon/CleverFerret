@@ -359,7 +359,9 @@ class MediaCachePipelineTest {
                     mapOf("Id" to "jf3", "Name" to "Episode 3", "Type" to "Episode", "Size" to 10_000_000L)
                 )
             )
-            coEvery { jellyfinApi.getLibraryItems(any(), any()) } returns Response.success(itemsPayload)
+            coEvery {
+                jellyfinApi.getLibraryItems(any(), any(), any(), any(), any(), any())
+            } returns Response.success(itemsPayload)
             coEvery { mediaItemDao.getExistingFilePaths(any()) } returns emptyList()
             coEvery { mediaItemDao.insertMediaItem(any()) } returnsMany listOf(1L, 2L, 3L)
             coEvery { downloadScheduler.scheduleDownload(any<MediaDownloadRequest>()) } returnsMany listOf(true, false)
