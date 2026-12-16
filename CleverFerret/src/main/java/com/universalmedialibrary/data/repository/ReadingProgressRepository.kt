@@ -21,12 +21,14 @@ class ReadingProgressRepository @Inject constructor(
     fun getCompleted(): Flow<List<ReadingProgress>> =
         readingProgressDao.getCompleted()
 
+    @Suppress("LongParameterList")
     suspend fun updateProgress(
         itemId: Long,
         currentPage: Int,
         percentage: Float,
         currentPosition: Long = 0,
-        currentChapter: Int = 1
+        currentChapter: Int = 1,
+        locator: String? = null
     ) {
         try {
             val existing = readingProgressDao.getProgress(itemId).first()
@@ -39,6 +41,7 @@ class ReadingProgressRepository @Inject constructor(
                 currentChapter = currentChapter,
                 currentPosition = currentPosition,
                 percentage = percentage,
+                locator = locator ?: existing?.locator,
                 isCompleted = isCompleted,
                 lastUpdate = timestamp,
                 lastModified = timestamp,

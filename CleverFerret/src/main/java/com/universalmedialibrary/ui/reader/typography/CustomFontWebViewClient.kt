@@ -28,17 +28,20 @@ private const val CHARSET_UTF8 = "UTF-8"
 class CustomFontWebViewClient(
     private val fontsDir: File,
     private val fontsProvider: () -> List<CustomFontEntity>,
-    private val shouldOverrideUrl: (WebView?, String?) -> Boolean = { _, _ -> false }
+    private val shouldOverrideUrl: (WebView?, String?) -> Boolean = { _, _ -> false },
+    private val onPageFinishedCallback: (WebView?, String?) -> Unit = { _, _ -> }
 ) : WebViewClient() {
 
     constructor(
         context: Context,
         fontsProvider: () -> List<CustomFontEntity>,
-        shouldOverrideUrl: (WebView?, String?) -> Boolean = { _, _ -> false }
+        shouldOverrideUrl: (WebView?, String?) -> Boolean = { _, _ -> false },
+        onPageFinishedCallback: (WebView?, String?) -> Unit = { _, _ -> }
     ) : this(
         fontsDir = File(context.filesDir, FONTS_DIR_NAME),
         fontsProvider = fontsProvider,
-        shouldOverrideUrl = shouldOverrideUrl
+        shouldOverrideUrl = shouldOverrideUrl,
+        onPageFinishedCallback = onPageFinishedCallback
     )
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -50,6 +53,11 @@ class CustomFontWebViewClient(
         request: WebResourceRequest?
     ): WebResourceResponse? {
         return interceptFontRequest(request?.url)
+    }
+
+    override fun onPageFinished(view: WebView?, url: String?) {
+        super.onPageFinished(view, url)
+        onPageFinishedCallback(view, url)
     }
 
     fun interceptFontRequest(uri: Uri?): WebResourceResponse? {

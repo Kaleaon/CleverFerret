@@ -1,8 +1,12 @@
 package com.universalmedialibrary.ui.reader
 
+import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
+import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.epub.EpubChapter
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.EpubReaderState
 import com.universalmedialibrary.services.reader.AnnotationExportFormat
@@ -54,6 +58,10 @@ class EPUBReaderViewModelSessionTest {
     private val epubReaderService: EpubReaderService = mockk(relaxed = true)
     private val annotationService: AnnotationService = mockk(relaxed = true)
     private val readerSettingsRepository: ReaderSettingsRepository = mockk(relaxed = true)
+    private val readingProgressRepository: ReadingProgressRepository = mockk(relaxed = true)
+    private val bookmarkRepository: BookmarkRepository = mockk(relaxed = true)
+    private val mediaItemDao: MediaItemDao = mockk(relaxed = true)
+    private val epubPositionCoordinator: EpubPositionCoordinator = mockk(relaxed = true)
     private val readerStateFlow = MutableStateFlow(
         EpubReaderState(
             isLoaded = true,
@@ -72,9 +80,23 @@ class EPUBReaderViewModelSessionTest {
             ReaderSettings.fromEntity(ReaderSettings.default())
         )
         every { readerSettingsRepository.getCustomFontsFlow() } returns flowOf(emptyList())
-        coEvery { epubReaderService.loadEPUB(any<android.net.Uri>()) } returns true
-        coEvery { epubReaderService.loadEPUB(any<java.io.File>()) } returns true
-        viewModel = EPUBReaderViewModel(epubReaderService, annotationService, readerSettingsRepository)
+        every { readingProgressRepository.getProgress(any()) } returns flowOf(null)
+        coEvery { bookmarkRepository.getBookmarksForItem(any()) } returns emptyList()
+        coEvery { mediaItemDao.getMediaItemByFilePath(any()) } returns null
+        coEvery { mediaItemDao.getMediaItemByPath(any()) } returns null
+        coEvery { epubPositionCoordinator.loadPosition(any(), any()) } returns null
+        coEvery { epubPositionCoordinator.getBookmarkedChapters(any(), any()) } returns emptySet()
+        coEvery { epubReaderService.loadEPUB(any<android.net.Uri>(), any()) } returns true
+        coEvery { epubReaderService.loadEPUB(any<java.io.File>(), any()) } returns true
+        viewModel = EPUBReaderViewModel(
+            epubReaderService = epubReaderService,
+            annotationService = annotationService,
+            readerSettingsRepository = readerSettingsRepository,
+            readingProgressRepository = readingProgressRepository,
+            bookmarkRepository = bookmarkRepository,
+            mediaItemDao = mediaItemDao,
+            epubPositionCoordinator = epubPositionCoordinator
+        )
     }
 
     @Test
