@@ -2,8 +2,10 @@ package com.universalmedialibrary.ui.bookshelf
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 
 /**
  * Enhanced Bookshelf Screen
@@ -57,10 +60,22 @@ internal fun ListBookItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardShape = CardDefaults.shape
+
     Card(
+        shape = cardShape,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .accessibleFocusRing(
+                interactionSource = interactionSource,
+                shape = cardShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (isSelected) 4.dp else 1.dp
         ),
