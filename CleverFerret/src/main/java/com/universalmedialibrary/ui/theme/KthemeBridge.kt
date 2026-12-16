@@ -80,7 +80,7 @@ object KthemeBridge {
             return NavyGoldUnified.lightScheme
         }
         val palette = DynamicCFThemeRegistry.byId(themeId)
-        if (!darkTheme && palette.tokens.id != "paper-ink" && palette.tokens.id != "e-ink") {
+        if (!darkTheme && !palette.tokens.isLight) {
             return legacyColorScheme(theme, darkTheme)
         }
         return palette.scheme

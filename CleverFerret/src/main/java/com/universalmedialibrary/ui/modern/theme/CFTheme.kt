@@ -47,7 +47,7 @@ fun CFTheme(
     val semanticTheme = remember(palette) {
         val kthemeSnapshot = KthemeThemeAdapterV1.KthemeSnapshot(
             id = palette.tokens.id,
-            darkMode = palette.tokens.id != "paper-ink",
+            darkMode = !palette.tokens.isLight,
             primary = String.format("#%08X", palette.scheme.primary.toArgb()),
             onPrimary = String.format("#%08X", palette.scheme.onPrimary.toArgb()),
             background = String.format("#%08X", palette.scheme.background.toArgb()),

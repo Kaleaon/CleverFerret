@@ -6,35 +6,41 @@
     "description": "LCARS-inspired interface with warm rails and compact controls",
     "author": "Ktheme",
     "version": "1.0.0",
-    "tags": ["regal", "dark", "lcars", "sci-fi", "console"],
+    "tags": [
+      "regal",
+      "dark",
+      "lcars",
+      "sci-fi",
+      "console"
+    ],
     "createdAt": "2026-02-16T11:46:58.141Z",
-    "updatedAt": "2026-02-16T11:46:58.141Z"
+    "updatedAt": "2026-11-28T00:00:00.000Z"
   },
   "darkMode": true,
   "colorScheme": {
-    "error": "#CF6679",
-    "onError": "#FFFFFF",
-    "errorContainer": "#93000A",
-    "onErrorContainer": "#FFDAD6",
-    "primary": "#F2A65A",
+    "error": "#FF0000",
+    "onError": "#000000",
+    "errorContainer": "#000000",
+    "onErrorContainer": "#FF6666",
+    "primary": "#FF9900",
     "onPrimary": "#1B0E24",
     "primaryContainer": "#CC7A2B",
-    "onPrimaryContainer": "#FFE6CC",
-    "secondary": "#C5678D",
+    "onPrimaryContainer": "#3D1F00",
+    "secondary": "#CC6699",
     "onSecondary": "#2B1224",
     "secondaryContainer": "#220D40",
     "onSecondaryContainer": "#F0E6FF",
-    "tertiary": "#A485F7",
+    "tertiary": "#CC99CC",
     "onTertiary": "#170F2E",
     "tertiaryContainer": "#775D48",
     "onTertiaryContainer": "#F0E6D9",
-    "background": "#120C1C",
+    "background": "#000000",
     "onBackground": "#F3E9FF",
     "surface": "#1C132A",
     "onSurface": "#F3E9FF",
     "surfaceVariant": "#3D1F5C",
     "onSurfaceVariant": "#D0B3E6",
-    "outline": "#9B7A99",
+    "outline": "#A08AB8",
     "outlineVariant": "#4D2F5C",
     "scrim": "#000000",
     "inverseSurface": "#F0E6FF",
@@ -54,10 +60,10 @@
       "intensity": 0
     },
     "shadows": {
-      "enabled": true,
-      "elevation": 4,
-      "blur": 8,
-      "color": "#00000066"
+      "enabled": false,
+      "elevation": 0,
+      "blur": 0,
+      "color": "#00000000"
     }
   },
   "adaptation": {

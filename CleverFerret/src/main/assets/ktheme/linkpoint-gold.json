@@ -6,14 +6,20 @@
     "description": "Signature Linkpoint UI kit theme featuring high-contrast gold metallic accents and deep navy obsidian background",
     "author": "Linkpoint & Ktheme",
     "version": "1.0.0",
-    "tags": ["metallic", "linkpoint", "dark", "hero", "gold"],
+    "tags": [
+      "metallic",
+      "linkpoint",
+      "dark",
+      "hero",
+      "gold"
+    ],
     "createdAt": "2026-02-15T20:42:39.610Z",
-    "updatedAt": "2026-02-15T20:42:39.610Z"
+    "updatedAt": "2026-11-25T00:00:00.000Z"
   },
   "darkMode": true,
   "colorScheme": {
     "error": "#EF4444",
-    "onError": "#FFFFFF",
+    "onError": "#1B1B1B",
     "errorContainer": "#7F1D1D",
     "onErrorContainer": "#FEE2E2",
     "primary": "#D4AF37",
@@ -34,7 +40,7 @@
     "onSurface": "#F3F4F6",
     "surfaceVariant": "#1F293D",
     "onSurfaceVariant": "#9CA3AF",
-    "outline": "#374151",
+    "outline": "#7586A2",
     "outlineVariant": "#1F293D",
     "scrim": "#000000",
     "inverseSurface": "#F3F4F6",
