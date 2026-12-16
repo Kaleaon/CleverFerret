@@ -6,10 +6,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.zip.ZipFile
 import javax.inject.Inject
@@ -33,7 +29,9 @@ import javax.inject.Singleton
  */
 @Singleton
 class ComicMetadataService @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val centralizedApiClient: CentralizedMetadataApiClient,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) {
     companion object {
         private const val TAG = "ComicMetadataService"
@@ -43,9 +41,6 @@ class ComicMetadataService @Inject constructor(
         private const val COMIC_VINE_SEARCH = "$COMIC_VINE_BASE/search"
         private const val COMIC_VINE_ISSUE = "$COMIC_VINE_BASE/issue"
         private const val COMIC_VINE_VOLUME = "$COMIC_VINE_BASE/volume"
-        
-        private const val USER_AGENT = "CleverFerret/1.0 (Android; Universal Media Library)"
-        private const val TIMEOUT = 15000
         
         // ComicInfo.xml tag names (ComicRack format)
         object ComicInfoTags {
@@ -245,6 +240,11 @@ class ComicMetadataService @Inject constructor(
             return@withContext null
         }
         
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            Log.d(TAG, "Skipping Comic Vine lookup while Offline-only mode is active")
+            return@withContext null
+        }
+
         try {
             // First search for the volume (series)
             val query = URLEncoder.encode(seriesName, "UTF-8")
@@ -431,9 +431,17 @@ class ComicMetadataService @Inject constructor(
     /**
      * Auto-tag a comic by combining embedded metadata with online lookup.
      */
-    suspend fun autoTag(cbzPath: String, filename: String): ComicMetadata? = withContext(Dispatchers.IO) {
+    suspend fun autoTag(
+        cbzPath: String,
+        filename: String,
+        isUserInitiated: Boolean = false
+    ): ComicMetadata? = withContext(Dispatchers.IO) {
         // First, try to read embedded ComicInfo.xml
         val embedded = readComicInfoXml(cbzPath)
+
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = isUserInitiated)) {
+            return@withContext embedded
+        }
         
         // Parse filename for series/issue
         val (seriesFromFile, issueFromFile) = parseFilename(filename)
@@ -495,27 +503,15 @@ class ComicMetadataService @Inject constructor(
     }
     
     private fun makeHttpRequest(urlString: String): String? {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlString)
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = TIMEOUT
-            connection.readTimeout = TIMEOUT
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = reader.readText()
-                reader.close()
-                return response
-            }
+        return try {
+            centralizedApiClient.executeGet(urlString)
+        } catch (e: OfflineModeBlockedException) {
+            Log.d(TAG, "Blocked comic metadata HTTP request while Offline-only mode is active: $urlString", e)
+            null
         } catch (e: Exception) {
             Log.e(TAG, "HTTP request failed: $urlString", e)
-        } finally {
-            connection?.disconnect()
+            null
         }
-        return null
     }
 }
 

@@ -12,16 +12,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
 import com.universalmedialibrary.services.media.SleepTimerState
+import com.universalmedialibrary.services.music.AudioEffectsService
+import com.universalmedialibrary.services.music.EqualizerPreset
 import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val QUICK_EXTEND_MINUTES = 10
 private const val MINUTES_PER_HOUR = 60
 private const val SECONDS_PER_MINUTE = 60L
+private const val MILLIBELS_PER_DB = 100
+private const val MIN_VOICE_BOOST_DB = 3
+private const val MAX_VOICE_BOOST_DB = 15
+private const val VOICE_BOOST_SLIDER_STEPS = MAX_VOICE_BOOST_DB - MIN_VOICE_BOOST_DB - 1
 private val SLEEP_TIMER_PRESET_MINUTES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 private val SHAKE_EXTEND_OPTIONS_MINUTES = listOf(5, 10, 15, 30)
 
@@ -96,49 +104,40 @@ fun PlaybackSpeedDialog(
 }
 
 /**
- * Equalizer dialog with presets
+ * Audio effects & equalizer dialog with Voice Boost and real EqualizerPreset options
  */
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 fun EqualizerDialog(
     currentPreset: String,
     onPresetSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    voiceBoostEnabled: Boolean = false,
+    voiceBoostGainMb: Int = AudioEffectsService.DEFAULT_VOICE_BOOST_GAIN_MB,
+    onVoiceBoostEnabledChange: (Boolean) -> Unit = {},
+    onVoiceBoostGainChange: (Int) -> Unit = {}
 ) {
-    val presets = listOf(
-        "Normal" to "Flat response",
-        "Pop" to "Emphasis on vocals",
-        "Rock" to "Enhanced bass and treble",
-        "Jazz" to "Smooth mids and highs",
-        "Classical" to "Natural acoustic",
-        "Hip Hop" to "Heavy bass",
-        "Electronic" to "Punchy bass and highs",
-        "Acoustic" to "Warm natural sound"
-    )
-    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Equalizer Preset") },
+        title = { Text("Audio Effects & Equalizer") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                presets.forEach { (name, description) ->
-                    ListItem(
-                        headlineContent = { Text(name) },
-                        supportingContent = { Text(description, style = MaterialTheme.typography.bodySmall) },
-                        leadingContent = {
-                            RadioButton(
-                                selected = currentPreset == name,
-                                onClick = { 
-                                    onPresetSelected(name)
-                                    onDismiss()
-                                }
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            onPresetSelected(name)
-                            onDismiss()
-                        }
-                    )
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
+            ) {
+                VoiceBoostSection(
+                    enabled = voiceBoostEnabled,
+                    gainMb = voiceBoostGainMb,
+                    onEnabledChange = onVoiceBoostEnabledChange,
+                    onGainChange = onVoiceBoostGainChange
+                )
+                HorizontalDivider()
+                EqualizerPresetSection(
+                    currentPreset = currentPreset,
+                    onPresetSelected = onPresetSelected
+                )
             }
         },
         confirmButton = {
@@ -147,6 +146,165 @@ fun EqualizerDialog(
             }
         }
     )
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun VoiceBoostSection(
+    enabled: Boolean,
+    gainMb: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onGainChange: (Int) -> Unit
+) {
+    val boostDb = (gainMb / MILLIBELS_PER_DB).coerceIn(MIN_VOICE_BOOST_DB, MAX_VOICE_BOOST_DB)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Voice Boost",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Amplify quiet spoken voices",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange
+            )
+        }
+
+        if (enabled) {
+            VoiceBoostGainSlider(
+                boostDb = boostDb,
+                onGainChange = onGainChange
+            )
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun VoiceBoostGainSlider(
+    boostDb: Int,
+    onGainChange: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.XS)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Boost level",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "+$boostDb dB",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = boostDb.toFloat(),
+            onValueChange = { value ->
+                onGainChange(value.roundToInt() * MILLIBELS_PER_DB)
+            },
+            valueRange = MIN_VOICE_BOOST_DB.toFloat()..MAX_VOICE_BOOST_DB.toFloat(),
+            steps = VOICE_BOOST_SLIDER_STEPS,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "+$MIN_VOICE_BOOST_DB dB",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "+$MAX_VOICE_BOOST_DB dB",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun EqualizerPresetSection(
+    currentPreset: String,
+    onPresetSelected: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.XS)
+    ) {
+        Text(
+            text = "Equalizer Preset",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        EqualizerPreset.entries.forEach { preset ->
+            val isSelected = currentPreset.equals(preset.displayName, ignoreCase = true) ||
+                currentPreset.equals(preset.name, ignoreCase = true)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = { onPresetSelected(preset.displayName) }
+                    )
+                    .padding(vertical = MediaSpacing.SM),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+            ) {
+                RadioButton(
+                    selected = isSelected,
+                    onClick = null
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = preset.displayName,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = equalizerPresetDescription(preset),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun equalizerPresetDescription(preset: EqualizerPreset): String = when (preset) {
+    EqualizerPreset.FLAT -> "Balanced response"
+    EqualizerPreset.BASS_BOOST -> "Stronger low frequencies"
+    EqualizerPreset.TREBLE_BOOST -> "Crisper high frequencies"
+    EqualizerPreset.VOCAL -> "Clearer spoken voice"
+    EqualizerPreset.DEEP -> "Rich low-end warmth"
+    EqualizerPreset.ELECTRONIC -> "Punchy lows and highs"
+    EqualizerPreset.ROCK -> "Enhanced bass and treble"
+    EqualizerPreset.JAZZ -> "Smooth mids and highs"
 }
 
 /**

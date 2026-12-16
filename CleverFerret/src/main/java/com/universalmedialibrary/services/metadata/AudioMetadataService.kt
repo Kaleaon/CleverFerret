@@ -10,10 +10,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,7 +37,8 @@ import javax.inject.Singleton
 class AudioMetadataService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val centralizedApiClient: CentralizedMetadataApiClient,
-    private val embeddedTagExtractor: EmbeddedTagExtractor
+    private val embeddedTagExtractor: EmbeddedTagExtractor,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) {
     companion object {
         private const val TAG = "AudioMetadataService"
@@ -55,13 +52,8 @@ class AudioMetadataService @Inject constructor(
         // Cover Art Archive
         private const val COVER_ART_ARCHIVE = "https://coverartarchive.org/release"
         
-        // User agent required by MusicBrainz
-        private const val USER_AGENT = "CleverFerret/1.0 (Android; Universal Media Library)"
-        
         // Rate limiting (MusicBrainz requires max 1 req/sec)
         private const val REQUEST_DELAY_MS = 1100L
-        
-        private const val TIMEOUT = 15000
         
         // Common audio tag keys (ID3v2 / Vorbis / MP4)
         object TagKeys {
@@ -105,6 +97,11 @@ class AudioMetadataService @Inject constructor(
         isrc: String? = null,
         musicBrainzId: String? = null
     ): AudioMetadata? = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            Log.d(TAG, "Skipping MusicBrainz lookup due to privacy/offline policy")
+            return@withContext null
+        }
+
         // If we have a MusicBrainz ID, do a direct lookup
         if (!musicBrainzId.isNullOrBlank()) {
             return@withContext lookupRecordingById(musicBrainzId)
@@ -202,6 +199,9 @@ class AudioMetadataService @Inject constructor(
      * Fetch album artwork from Cover Art Archive.
      */
     suspend fun fetchAlbumArtwork(releaseId: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return@withContext null
+        }
         try {
             enforceRateLimit()
             
@@ -246,6 +246,9 @@ class AudioMetadataService @Inject constructor(
         albumTitle: String,
         artist: String?
     ): AlbumMetadata? = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return@withContext null
+        }
         try {
             enforceRateLimit()
             
@@ -273,13 +276,17 @@ class AudioMetadataService @Inject constructor(
     /**
      * Auto-tag an audio file by combining embedded metadata with online lookup.
      */
-    suspend fun autoTag(uri: Uri): AudioMetadata? = withContext(Dispatchers.IO) {
+    suspend fun autoTag(uri: Uri, isUserInitiated: Boolean = false): AudioMetadata? = withContext(Dispatchers.IO) {
         // First, read embedded metadata
         val embedded = readEmbeddedMetadata(uri)
         
         if (embedded == null) {
             Log.w(TAG, "Could not read embedded metadata")
             return@withContext null
+        }
+
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = isUserInitiated)) {
+            return@withContext embedded
         }
         
         // If we have enough embedded data, try to enhance with MusicBrainz
@@ -510,49 +517,27 @@ class AudioMetadataService @Inject constructor(
     }
     
     private fun makeHttpRequest(urlString: String): String? {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlString)
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = TIMEOUT
-            connection.readTimeout = TIMEOUT
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            connection.setRequestProperty("Accept", "application/json")
-            
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = reader.readText()
-                reader.close()
-                return response
-            }
+        return try {
+            centralizedApiClient.executeGet(urlString, acceptHeader = "application/json")
+        } catch (e: OfflineModeBlockedException) {
+            Log.d(TAG, "Blocked audio metadata HTTP request while Offline-only mode is active: $urlString", e)
+            null
         } catch (e: Exception) {
             Log.e(TAG, "HTTP request failed: $urlString", e)
-        } finally {
-            connection?.disconnect()
+            null
         }
-        return null
     }
     
     private fun downloadImage(urlString: String): ByteArray? {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlString)
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = TIMEOUT
-            connection.readTimeout = TIMEOUT
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                return connection.inputStream.readBytes()
-            }
+        return try {
+            centralizedApiClient.executeGetBytes(urlString)
+        } catch (e: OfflineModeBlockedException) {
+            Log.d(TAG, "Blocked cover art download while Offline-only mode is active: $urlString", e)
+            null
         } catch (e: Exception) {
             Log.e(TAG, "Image download failed: $urlString", e)
-        } finally {
-            connection?.disconnect()
+            null
         }
-        return null
     }
 }
 

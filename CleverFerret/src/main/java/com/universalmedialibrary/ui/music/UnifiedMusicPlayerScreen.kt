@@ -55,6 +55,8 @@ fun UnifiedMusicPlayerScreen(
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
     val equalizerPreset by viewModel.equalizerPreset.collectAsStateWithLifecycle()
+    val voiceBoostEnabled by viewModel.voiceBoostEnabled.collectAsStateWithLifecycle()
+    val voiceBoostGainMb by viewModel.voiceBoostGainMb.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
@@ -549,7 +551,11 @@ fun UnifiedMusicPlayerScreen(
         EqualizerDialog(
             currentPreset = equalizerPreset,
             onPresetSelected = viewModel::setEqualizerPreset,
-            onDismiss = { showEqualizerDialog = false }
+            onDismiss = { showEqualizerDialog = false },
+            voiceBoostEnabled = voiceBoostEnabled,
+            voiceBoostGainMb = voiceBoostGainMb,
+            onVoiceBoostEnabledChange = viewModel::setVoiceBoostEnabled,
+            onVoiceBoostGainChange = viewModel::setVoiceBoostGainMb
         )
     }
 

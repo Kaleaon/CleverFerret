@@ -95,6 +95,18 @@ interface UnifiedTagDao {
     """)
     suspend fun getTagsForItemSync(itemId: Long): List<UnifiedTag>
 
+    @Query("""
+        SELECT it.itemId, it.tagId FROM item_tags it
+        WHERE it.itemId IN (:itemIds)
+    """)
+    suspend fun getTagIdsForItems(itemIds: List<Long>): List<ItemTagIdPair>
+
+    @Query("""
+        SELECT * FROM unified_tags
+        WHERE LOWER(name) IN (:normalizedNames)
+    """)
+    suspend fun getTagsByNames(normalizedNames: List<String>): List<UnifiedTag>
+
     // Get items for a tag
     @Query("""
         SELECT it.itemId FROM item_tags it
@@ -215,4 +227,9 @@ interface UnifiedTagDao {
 data class UnifiedTagWithUsage(
     @Embedded val tag: UnifiedTag,
     @ColumnInfo(name = "filteredUsage") val filteredUsage: Int
+)
+
+data class ItemTagIdPair(
+    val itemId: Long,
+    val tagId: Long
 )

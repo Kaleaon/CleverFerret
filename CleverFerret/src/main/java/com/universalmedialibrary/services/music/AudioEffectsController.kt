@@ -30,6 +30,10 @@ class AudioEffectsController @Inject constructor(
         private set
     @Volatile var currentReverbPreset: ReverbPreset = ReverbPreset.SMALL_ROOM
         private set
+    @Volatile var currentVoiceBoostEnabled: Boolean = false
+        private set
+    @Volatile var currentVoiceBoostGainMb: Int = DEFAULT_VOICE_BOOST_GAIN_MB
+        private set
 
     fun loadPreferences() {
         val eqOrdinal = audioPrefs.getInt(KEY_EQ_PRESET, EqualizerPreset.FLAT.ordinal)
@@ -40,6 +44,11 @@ class AudioEffectsController @Inject constructor(
 
         val reverbOrdinal = audioPrefs.getInt(KEY_REVERB_PRESET, ReverbPreset.SMALL_ROOM.ordinal)
         currentReverbPreset = ReverbPreset.values().getOrElse(reverbOrdinal) { ReverbPreset.SMALL_ROOM }
+
+        currentVoiceBoostEnabled = audioPrefs.getBoolean(KEY_VOICE_BOOST_ENABLED, false)
+        currentVoiceBoostGainMb = audioPrefs
+            .getInt(KEY_VOICE_BOOST_GAIN_MB, DEFAULT_VOICE_BOOST_GAIN_MB)
+            .coerceIn(MIN_VOICE_BOOST_GAIN_MB, MAX_VOICE_BOOST_GAIN_MB)
 
         val replayGainEnabled = audioPrefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, true)
         val replayGainPreamp = audioPrefs.getInt(KEY_REPLAY_GAIN_PREAMP, 0)
@@ -66,6 +75,17 @@ class AudioEffectsController @Inject constructor(
             audioEffectsService.setReverb(currentReverbPreset, currentReverbEnabled)
         } catch (ignored: Exception) {
             Log.w(TAG, "Reverb not available on this device")
+        }
+        try {
+            audioEffectsService.setVoiceBoost(
+                enabled = currentVoiceBoostEnabled,
+                gainMb = currentVoiceBoostGainMb.coerceIn(
+                    MIN_VOICE_BOOST_GAIN_MB,
+                    MAX_VOICE_BOOST_GAIN_MB
+                )
+            )
+        } catch (ignored: Exception) {
+            Log.w(TAG, "Voice boost not available on this device")
         }
     }
 
@@ -117,6 +137,21 @@ class AudioEffectsController @Inject constructor(
         }
     }
 
+    fun setVoiceBoost(enabled: Boolean, gainMb: Int = currentVoiceBoostGainMb) {
+        val clampedGainMb = gainMb.coerceIn(MIN_VOICE_BOOST_GAIN_MB, MAX_VOICE_BOOST_GAIN_MB)
+        currentVoiceBoostEnabled = enabled
+        currentVoiceBoostGainMb = clampedGainMb
+        persist {
+            putBoolean(KEY_VOICE_BOOST_ENABLED, enabled)
+            putInt(KEY_VOICE_BOOST_GAIN_MB, clampedGainMb)
+        }
+        try {
+            audioEffectsService.setVoiceBoost(enabled = enabled, gainMb = clampedGainMb)
+        } catch (ignored: Exception) {
+            Log.w(TAG, "Voice boost not available on this device")
+        }
+    }
+
     fun setReplayGainEnabled(enabled: Boolean, currentTrack: TrackInfo?, applyReplayGain: (TrackInfo) -> Unit) {
         replayGainService.setEnabled(enabled)
         currentTrack?.let { applyReplayGain(it) }
@@ -138,6 +173,8 @@ class AudioEffectsController @Inject constructor(
             reverbPreset = currentReverbPreset,
             replayGainEnabled = replayGainSettings.enabled,
             replayGainPreamp = replayGainSettings.preampGain.roundToInt(),
+            voiceBoostEnabled = currentVoiceBoostEnabled,
+            voiceBoostGainMb = currentVoiceBoostGainMb,
         )
     }
 
@@ -157,5 +194,10 @@ class AudioEffectsController @Inject constructor(
         private const val KEY_REVERB_PRESET = "reverb_preset"
         private const val KEY_REPLAY_GAIN_ENABLED = "replay_gain_enabled"
         private const val KEY_REPLAY_GAIN_PREAMP = "replay_gain_preamp"
+        internal const val KEY_VOICE_BOOST_ENABLED = "voice_boost_enabled"
+        internal const val KEY_VOICE_BOOST_GAIN_MB = "voice_boost_gain_mb"
+        const val MIN_VOICE_BOOST_GAIN_MB = AudioEffectsService.MIN_VOICE_BOOST_GAIN_MB
+        const val MAX_VOICE_BOOST_GAIN_MB = AudioEffectsService.MAX_VOICE_BOOST_GAIN_MB
+        const val DEFAULT_VOICE_BOOST_GAIN_MB = AudioEffectsService.DEFAULT_VOICE_BOOST_GAIN_MB
     }
 }

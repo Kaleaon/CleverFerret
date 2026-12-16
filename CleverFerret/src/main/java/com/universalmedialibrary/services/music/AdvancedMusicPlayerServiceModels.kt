@@ -57,7 +57,9 @@ data class AudioEffectsSnapshot(
     val reverbEnabled: Boolean,
     val reverbPreset: ReverbPreset,
     val replayGainEnabled: Boolean,
-    val replayGainPreamp: Int
+    val replayGainPreamp: Int,
+    val voiceBoostEnabled: Boolean = false,
+    val voiceBoostGainMb: Int = AudioEffectsService.DEFAULT_VOICE_BOOST_GAIN_MB
 )
 /**
  * Playlist modes for music playback
