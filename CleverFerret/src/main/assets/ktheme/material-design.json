@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "metadata": {
+    "author": "Google (Material Design 3 baseline) / Ktheme",
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "description": "Material Design 3 baseline light scheme — Google design tokens v0.192 (seed #6750A4), m3.material.io. Dynamic-color roles with the tonal surface-container ladder; pairs with the compose layout.",
+    "id": "material-design",
+    "name": "Material Design 3",
+    "tags": [
+      "material",
+      "material-design-3",
+      "m3",
+      "light",
+      "baseline",
+      "roboto",
+      "google"
+    ],
+    "updatedAt": "2026-11-29T00:00:00.000Z",
+    "version": "1.0.0"
+  },
+  "darkMode": false,
+  "colorScheme": {
+    "primary": "#6750A4",
+    "onPrimary": "#FFFFFF",
+    "primaryContainer": "#EADDFF",
+    "onPrimaryContainer": "#21005D",
+    "secondary": "#625B71",
+    "onSecondary": "#FFFFFF",
+    "secondaryContainer": "#E8DEF8",
+    "onSecondaryContainer": "#1D192B",
+    "tertiary": "#7D5260",
+    "onTertiary": "#FFFFFF",
+    "tertiaryContainer": "#FFD8E4",
+    "onTertiaryContainer": "#31111D",
+    "error": "#B3261E",
+    "onError": "#FFFFFF",
+    "errorContainer": "#F9DEDC",
+    "onErrorContainer": "#410E0B",
+    "background": "#FEF7FF",
+    "onBackground": "#1D1B20",
+    "surface": "#FEF7FF",
+    "onSurface": "#1D1B20",
+    "surfaceVariant": "#E7E0EC",
+    "onSurfaceVariant": "#49454F",
+    "surfaceDim": "#DED8E1",
+    "surfaceBright": "#FEF7FF",
+    "surfaceContainerLowest": "#FFFFFF",
+    "surfaceContainerLow": "#F7F2FA",
+    "surfaceContainer": "#F3EDF7",
+    "surfaceContainerHigh": "#ECE6F0",
+    "surfaceContainerHighest": "#E6E0E9",
+    "outline": "#79747E",
+    "outlineVariant": "#CAC4D0",
+    "scrim": "#000000",
+    "inverseSurface": "#322F35",
+    "inverseOnSurface": "#F5EFF7",
+    "inversePrimary": "#D0BCFF",
+    "primaryFixed": "#EADDFF",
+    "primaryFixedDim": "#D0BCFF",
+    "onPrimaryFixed": "#21005D",
+    "onPrimaryFixedVariant": "#4F378B",
+    "secondaryFixed": "#E8DEF8",
+    "secondaryFixedDim": "#CCC2DC",
+    "onSecondaryFixed": "#1D192B",
+    "onSecondaryFixedVariant": "#4A4458",
+    "tertiaryFixed": "#FFD8E4",
+    "tertiaryFixedDim": "#EFB8C8",
+    "onTertiaryFixed": "#31111D",
+    "onTertiaryFixedVariant": "#633B48",
+    "surfaceTint": "#6750A4"
+  },
+  "effects": {
+    "shadows": {
+      "blur": 2,
+      "color": "#00000022",
+      "elevation": 1,
+      "enabled": true
+    }
+  },
+  "typography": {
+    "fontFamily": "Roboto, system-ui, sans-serif",
+    "fontSize": {
+      "large": 16,
+      "medium": 14,
+      "small": 12,
+      "xlarge": 22
+    },
+    "fontWeight": {
+      "bold": 700,
+      "light": 300,
+      "medium": 500,
+      "regular": 400
+    },
+    "letterSpacing": 0,
+    "lineHeight": 1.5
+  },
+  "adaptation": {}
+}

@@ -9,7 +9,8 @@
     "tags": [
       "e-ink",
       "monochrome",
-      "light"
+      "light",
+      "accessibility"
     ]
   },
   "darkMode": false,
@@ -20,13 +21,16 @@
     "onPrimaryContainer": "#000000",
     "secondary": "#000000",
     "onSecondary": "#FFFFFF",
+    "tertiary": "#4D4D4D",
+    "onTertiary": "#FFFFFF",
     "background": "#FFFFFF",
     "onBackground": "#000000",
     "surface": "#FFFFFF",
     "onSurface": "#000000",
     "surfaceVariant": "#E0E0E0",
-    "onSurfaceVariant": "#000000",
+    "onSurfaceVariant": "#2B2B2B",
     "outline": "#000000",
+    "outlineVariant": "#000000",
     "error": "#000000",
     "onError": "#FFFFFF"
   },

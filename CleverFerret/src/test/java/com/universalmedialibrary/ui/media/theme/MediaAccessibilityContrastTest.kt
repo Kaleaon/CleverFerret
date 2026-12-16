@@ -91,24 +91,53 @@ class MediaAccessibilityContrastTest {
 
     @Test
     fun allThemes_onBackgroundContrast_meetsWcagAaThreshold() {
-        val palettes = listOf(
-            CFThemes.NavyGold,
-            CFThemes.RoseGold,
-            CFThemes.EmeraldSilver,
-            CFThemes.MidnightAmber,
-            CFThemes.PaperInk,
-            CFThemes.NeoNoirNeon,
-            CFThemes.Lcars,
-            CFThemes.Metro,
-            CFThemes.EInk,
-            CFThemes.HighContrast
-        )
+        val palettes = CFThemes.All
+        assertTrue("Expected at least 37 palettes, got ${palettes.size}", palettes.size >= 37)
 
         palettes.forEach { palette ->
-            val ratio = calculateContrastRatio(palette.scheme.onBackground, palette.scheme.background)
+            val id = palette.tokens.id
+            val s = palette.scheme
+
+            val onBgRatio = calculateContrastRatio(s.onBackground, s.background)
             assertTrue(
-                "Theme ${palette.tokens.id} onBackground must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $ratio",
-                ratio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+                "Theme $id onBackground must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $onBgRatio",
+                onBgRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+            )
+
+            val onSurfRatio = calculateContrastRatio(s.onSurface, s.surface)
+            assertTrue(
+                "Theme $id onSurface must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $onSurfRatio",
+                onSurfRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+            )
+
+            val onSurfVarRatio = calculateContrastRatio(s.onSurfaceVariant, s.surface)
+            assertTrue(
+                "Theme $id onSurfaceVariant on surface must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $onSurfVarRatio",
+                onSurfVarRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+            )
+
+            val onPriRatio = calculateContrastRatio(s.onPrimary, s.primary)
+            assertTrue(
+                "Theme $id onPrimary on primary must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $onPriRatio",
+                onPriRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+            )
+
+            val onPriCRatio = calculateContrastRatio(s.onPrimaryContainer, s.primaryContainer)
+            assertTrue(
+                "Theme $id onPrimaryContainer on primaryContainer must meet >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $onPriCRatio",
+                onPriCRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD
+            )
+
+            val outlineBgRatio = calculateContrastRatio(s.outline, s.background)
+            assertTrue(
+                "Theme $id outline on background must meet >= $WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $outlineBgRatio",
+                outlineBgRatio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD
+            )
+
+            val outlineSurfRatio = calculateContrastRatio(s.outline, s.surface)
+            assertTrue(
+                "Theme $id outline on surface must meet >= $WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $outlineSurfRatio",
+                outlineSurfRatio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD
             )
         }
     }

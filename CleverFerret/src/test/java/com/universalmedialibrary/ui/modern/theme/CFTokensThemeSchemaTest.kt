@@ -17,7 +17,7 @@ class CFTokensThemeSchemaTest {
     @Test
     fun testAllThemesRegisteredInRegistry() {
         val themes = CFThemes.All
-        assertTrue("Registry must load all 28 theme definitions", themes.size >= 28)
+        assertTrue("Registry must expose at least 37 unified Ktheme palettes, got ${themes.size}", themes.size >= 37)
 
         val themeIds = themes.map { it.tokens.id }
         assertTrue(themeIds.contains("navy-gold"))
@@ -34,6 +34,57 @@ class CFTokensThemeSchemaTest {
         assertTrue(themeIds.contains("art-nouveau"))
         assertTrue(themeIds.contains("frutiger-aero"))
         assertTrue(themeIds.contains("solarpunk-civic"))
+        assertTrue(themeIds.contains("material-design"))
+        assertTrue(themeIds.contains("material-design-dark"))
+        assertTrue(themeIds.contains("metro-zune"))
+        assertTrue(themeIds.contains("stargate-atlantis"))
+        assertTrue(themeIds.contains("stargate-sg1"))
+    }
+
+    @Test
+    fun testSevenPreviouslyDivergentPalettesMatchCanonicalKthemeHex() {
+        assertEquals(Color(0xFFD4AF37), CFThemes.NavyGold.scheme.primary)
+        assertEquals(Color(0xFF0A1630), CFThemes.NavyGold.scheme.background)
+
+        assertEquals(Color(0xFFC1818B), CFThemes.RoseGold.scheme.primary)
+        assertEquals(Color(0xFF3D1F2B), CFThemes.RoseGold.scheme.background)
+
+        assertEquals(Color(0xFFC0C0C0), CFThemes.EmeraldSilver.scheme.primary)
+        assertEquals(Color(0xFF0D3B2E), CFThemes.EmeraldSilver.scheme.background)
+
+        assertEquals(Color(0xFFFFBF00), CFThemes.MidnightAmber.scheme.primary)
+        assertEquals(Color(0xFF0C1824), CFThemes.MidnightAmber.scheme.background)
+
+        assertEquals(Color(0xFFAA43FF), CFThemes.NeoNoirNeon.scheme.primary)
+        assertEquals(Color(0xFF090A10), CFThemes.NeoNoirNeon.scheme.background)
+
+        assertEquals(Color(0xFFFF9900), CFThemes.Lcars.scheme.primary)
+        assertEquals(Color(0xFF000000), CFThemes.Lcars.scheme.background)
+
+        assertEquals(Color(0xFF00AEEF), CFThemes.Metro.scheme.primary)
+        assertEquals(Color(0xFF000000), CFThemes.Metro.scheme.background)
+    }
+
+    @Test
+    fun testIsLightFlagMatchesCanonicalLightAndDarkPalettes() {
+        val expectedLight = setOf(
+            "paper-ink",
+            "e-ink",
+            "frutiger-aero",
+            "art-nouveau",
+            "calm-clinical",
+            "solarpunk-civic",
+            "material-design",
+            "liquid-glass",
+        )
+        for (palette in CFThemes.All) {
+            val shouldBeLight = palette.tokens.id in expectedLight
+            assertEquals(
+                "Palette ${palette.tokens.id} isLight flag mismatch",
+                shouldBeLight,
+                palette.tokens.isLight
+            )
+        }
     }
 
     @Test
