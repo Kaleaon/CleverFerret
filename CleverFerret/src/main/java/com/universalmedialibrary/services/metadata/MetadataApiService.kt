@@ -1,50 +1,26 @@
 package com.universalmedialibrary.services.metadata
 
 import com.universalmedialibrary.data.repository.APIKeyRepository
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class MetadataApiService @Inject constructor(
     private val apiKeyRepository: APIKeyRepository,
-    private val tvMazeService: TVMazeService
+    private val tvMazeService: TVMazeService,
+    private val centralizedApiClient: CentralizedMetadataApiClient,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) {
 
-    private val googleBooksApi: GoogleBooksApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://www.googleapis.com/books/v1/")
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(GoogleBooksApi::class.java)
-    }
-
-    private val openLibraryApi: OpenLibraryApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://openlibrary.org/")
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(OpenLibraryApi::class.java)
-    }
-
-    private val tmdbApi: TMDBApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://api.themoviedb.org/3/")
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(TMDBApi::class.java)
-    }
-
-    private val musicBrainzApi: MusicBrainzApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://musicbrainz.org/ws/2/")
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(MusicBrainzApi::class.java)
-    }
+    private val googleBooksApi: GoogleBooksApi get() = centralizedApiClient.googleBooksApi
+    private val openLibraryApi: OpenLibraryApi get() = centralizedApiClient.openLibraryApi
+    private val tmdbApi: TMDBApi get() = centralizedApiClient.tmdbApi
+    private val musicBrainzApi: MusicBrainzApi get() = centralizedApiClient.musicBrainzApi
 
     suspend fun searchBooks(query: String): List<UnifiedMetadataSearchResult> {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return emptyList()
+        }
         val results = mutableListOf<UnifiedMetadataSearchResult>()
 
         try {
@@ -97,63 +73,59 @@ class MetadataApiService @Inject constructor(
     }
 
     suspend fun searchMovies(query: String): List<UnifiedMetadataSearchResult> {
-        val results = mutableListOf<UnifiedMetadataSearchResult>()
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return emptyList()
+        }
 
-        // Get TMDB API key from repository
         val tmdbApiKey = apiKeyRepository.getAPIKeyValue("tmdb")
-
         if (tmdbApiKey.isNullOrEmpty()) {
-            // Return demo data if no API key
             return createDemoMovieResults(query)
         }
 
-        try {
+        return try {
             val movies = tmdbApi.searchMovies(tmdbApiKey, query)
-            movies.results?.forEach { movie ->
-                results.add(
-                    UnifiedMetadataSearchResult(
-                        id = movie.id.toString(),
-                        title = movie.title ?: movie.name ?: "Unknown Title",
-                        year = movie.release_date?.take(4)?.toIntOrNull()
-                            ?: movie.first_air_date?.take(4)?.toIntOrNull(),
-                        coverUrl = movie.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" },
-                        description = movie.overview,
-                        rating = movie.vote_average,
-                        mediaType = com.universalmedialibrary.data.MediaType.MOVIE,
-                        source = MetadataSource.TMDB.name
-                    )
+            movies.results?.map { movie ->
+                UnifiedMetadataSearchResult(
+                    id = movie.id.toString(),
+                    title = movie.title ?: movie.name ?: "Unknown Title",
+                    year = movie.release_date?.take(4)?.toIntOrNull()
+                        ?: movie.first_air_date?.take(4)?.toIntOrNull(),
+                    coverUrl = movie.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" },
+                    description = movie.overview,
+                    rating = movie.vote_average,
+                    mediaType = com.universalmedialibrary.data.MediaType.MOVIE,
+                    source = MetadataSource.TMDB.name
                 )
-            }
+            } ?: emptyList()
+        } catch (_: OfflineModeBlockedException) {
+            emptyList()
         } catch (e: Exception) {
-            return createDemoMovieResults(query)
+            createDemoMovieResults(query)
         }
-
-        return results
     }
 
     suspend fun searchMusic(query: String): List<UnifiedMetadataSearchResult> {
-        val results = mutableListOf<UnifiedMetadataSearchResult>()
-
-        try {
-            val music = musicBrainzApi.searchReleases(query)
-            music.releases?.forEach { release ->
-                results.add(
-                    UnifiedMetadataSearchResult(
-                        id = release.id,
-                        title = release.title ?: "Unknown Title",
-                        artist = release.artist_credit?.firstOrNull()?.name,
-                        year = release.date?.take(4)?.toIntOrNull(),
-                        mediaType = com.universalmedialibrary.data.MediaType.MUSIC,
-                        source = MetadataSource.MUSICBRAINZ.name
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            // Return demo data on error
-            return createDemoMusicResults(query)
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return emptyList()
         }
 
-        return results
+        return try {
+            val music = musicBrainzApi.searchReleases(query)
+            music.releases?.map { release ->
+                UnifiedMetadataSearchResult(
+                    id = release.id,
+                    title = release.title ?: "Unknown Title",
+                    artist = release.artist_credit?.firstOrNull()?.name,
+                    year = release.date?.take(4)?.toIntOrNull(),
+                    mediaType = com.universalmedialibrary.data.MediaType.MUSIC,
+                    source = MetadataSource.MUSICBRAINZ.name
+                )
+            } ?: emptyList()
+        } catch (_: OfflineModeBlockedException) {
+            emptyList()
+        } catch (e: Exception) {
+            createDemoMusicResults(query)
+        }
     }
 
     /**
@@ -178,6 +150,9 @@ class MetadataApiService @Inject constructor(
      * ```
      */
     suspend fun searchTVShows(query: String): List<UnifiedMetadataSearchResult> {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return emptyList()
+        }
         val results = mutableListOf<UnifiedMetadataSearchResult>()
 
         try {
@@ -233,6 +208,9 @@ class MetadataApiService @Inject constructor(
      * - Network and streaming details
      */
     suspend fun getTVShowDetails(tvMazeId: Int): UnifiedMetadataSearchResult? {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
+            return null
+        }
         return try {
             val details = tvMazeService.getCompleteShowDetails(tvMazeId)
             val show = details.show ?: return null

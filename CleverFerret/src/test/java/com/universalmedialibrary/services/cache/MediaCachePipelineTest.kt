@@ -61,17 +61,25 @@ class MediaCachePipelineTest {
                     val client = serverSocket.accept()
                     client.use { socket ->
                         val reader = socket.getInputStream().bufferedReader()
+                        val requestLine = reader.readLine()
                         while (true) {
                             val line = reader.readLine()
                             if (line.isNullOrEmpty()) break
                         }
                         val out = socket.getOutputStream()
-                        val headers = "HTTP/1.1 200 OK\r\n" +
-                            "Content-Type: audio/mpeg\r\n" +
-                            "Content-Length: ${payload.size}\r\n" +
-                            "Connection: close\r\n\r\n"
-                        out.write(headers.toByteArray(Charsets.US_ASCII))
-                        out.write(payload)
+                        if (requestLine?.contains("/error") == true) {
+                            val errorHeaders = "HTTP/1.1 503 Service Unavailable\r\n" +
+                                "Content-Length: 0\r\n" +
+                                "Connection: close\r\n\r\n"
+                            out.write(errorHeaders.toByteArray(Charsets.US_ASCII))
+                        } else {
+                            val headers = "HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: audio/mpeg\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Connection: close\r\n\r\n"
+                            out.write(headers.toByteArray(Charsets.US_ASCII))
+                            out.write(payload)
+                        }
                         out.flush()
                     }
                 } catch (_: Exception) {
@@ -309,6 +317,163 @@ class MediaCachePipelineTest {
     }
 
     @Test
+    fun offlineBufferingWorker_failsAndDeletesTempFileWhenRenameFails() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        every { params.id } returns UUID.randomUUID()
+
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val managedTarget = File(tempFolder.root, "media/buffer_57.mp3").apply {
+            mkdirs()
+            File(this, "blocker.txt").writeText("prevent delete and rename")
+        }
+        val tempFile = File("${managedTarget.absolutePath}.tmp")
+        val cacheItem = MediaCacheItem(
+            itemId = 57L,
+            remoteUri = "jellyfin://1/item57",
+            downloadUrl = "$serverBaseUrl/media/track.mp3",
+            localPath = managedTarget.absolutePath
+        )
+
+        coEvery { mediaCacheManager.getCachedFile(57L) } returns null
+        coEvery {
+            mediaCacheManager.registerDownloadRequest(57L, "jellyfin://1/item57", "$serverBaseUrl/media/track.mp3", "song.mp3", "mp3")
+        } returns cacheItem
+        coEvery { mediaCacheManager.ensureCapacityForDownload(any()) } returns true
+        coEvery { mediaCacheManager.isStorageSpaceAvailable() } returns true
+
+        val worker = OfflineBufferingWorker(context, params)
+        val mediaItem = MediaItem(
+            itemId = 57L,
+            libraryId = 1L,
+            filePath = "jellyfin://1/item57",
+            fileName = "song.mp3",
+            fileExtension = "mp3",
+            fileSize = 8L,
+            mediaType = "MUSIC"
+        )
+
+        val result = worker.executeBuffering(
+            mediaItem = mediaItem,
+            mediaItemDao = mediaItemDao,
+            mediaCacheManager = mediaCacheManager,
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
+        )
+
+        assertThat(result).isEqualTo(ListenableWorker.Result.failure())
+        assertThat(tempFile.exists()).isFalse()
+        coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(57L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 1) { mediaItemDao.updateDownloadStatus(57L, "FAILED", 0.0f) }
+        coVerify(exactly = 0) { mediaCacheManager.updateDownloadProgress(57L, any(), any(), DownloadState.CACHED) }
+        coVerify(exactly = 0) { mediaItemDao.updateDownloadInfo(57L, any(), "COMPLETED", any()) }
+    }
+
+    @Test
+    fun offlineBufferingWorker_cleansStaleTempFileOnHttpError() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        every { params.id } returns UUID.randomUUID()
+
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val managedTarget = File(tempFolder.root, "media/buffer_58.mp3")
+        managedTarget.parentFile?.mkdirs()
+        val staleTemp = File("${managedTarget.absolutePath}.tmp").apply { writeText("stale") }
+        val errorUrl = "$serverBaseUrl/media/error"
+        val cacheItem = MediaCacheItem(
+            itemId = 58L,
+            remoteUri = "jellyfin://1/item58",
+            downloadUrl = errorUrl,
+            localPath = managedTarget.absolutePath
+        )
+
+        coEvery { mediaCacheManager.getCachedFile(58L) } returns null
+        coEvery {
+            mediaCacheManager.registerDownloadRequest(58L, "jellyfin://1/item58", errorUrl, "song.mp3", "mp3")
+        } returns cacheItem
+        coEvery { mediaCacheManager.ensureCapacityForDownload(any()) } returns true
+
+        val worker = OfflineBufferingWorker(context, params)
+        val mediaItem = MediaItem(
+            itemId = 58L,
+            libraryId = 1L,
+            filePath = "jellyfin://1/item58",
+            fileName = "song.mp3",
+            fileExtension = "mp3",
+            fileSize = 8L,
+            mediaType = "MUSIC"
+        )
+
+        val result = worker.executeBuffering(
+            mediaItem = mediaItem,
+            mediaItemDao = mediaItemDao,
+            mediaCacheManager = mediaCacheManager,
+            streamRequestProvider = { OfflineBufferingWorker.ResolvedStreamRequest(errorUrl) }
+        )
+
+        assertThat(result).isEqualTo(ListenableWorker.Result.failure())
+        assertThat(staleTemp.exists()).isFalse()
+        coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(58L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 1) { mediaItemDao.updateDownloadStatus(58L, "FAILED", 0.0f) }
+        coVerify(exactly = 0) { mediaCacheManager.updateDownloadProgress(58L, any(), any(), DownloadState.CACHED) }
+    }
+
+    @Test
+    fun offlineBufferingWorker_cleansStaleTempFileOnContentLengthCapacityRejection() = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        every { params.id } returns UUID.randomUUID()
+
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val managedTarget = File(tempFolder.root, "media/buffer_59.mp3")
+        managedTarget.parentFile?.mkdirs()
+        val staleTemp = File("${managedTarget.absolutePath}.tmp").apply { writeText("stale") }
+        val trackUrl = "$serverBaseUrl/media/track.mp3"
+        val cacheItem = MediaCacheItem(
+            itemId = 59L,
+            remoteUri = "jellyfin://1/item59",
+            downloadUrl = trackUrl,
+            localPath = managedTarget.absolutePath
+        )
+
+        coEvery { mediaCacheManager.getCachedFile(59L) } returns null
+        coEvery {
+            mediaCacheManager.registerDownloadRequest(59L, "jellyfin://1/item59", trackUrl, "song.mp3", "mp3")
+        } returns cacheItem
+        coEvery { mediaCacheManager.ensureCapacityForDownload(0L) } returns true
+        coEvery { mediaCacheManager.ensureCapacityForDownload(8L) } returns false
+
+        val worker = OfflineBufferingWorker(context, params)
+        val mediaItem = MediaItem(
+            itemId = 59L,
+            libraryId = 1L,
+            filePath = "jellyfin://1/item59",
+            fileName = "song.mp3",
+            fileExtension = "mp3",
+            fileSize = 0L,
+            mediaType = "MUSIC"
+        )
+
+        val result = worker.executeBuffering(
+            mediaItem = mediaItem,
+            mediaItemDao = mediaItemDao,
+            mediaCacheManager = mediaCacheManager,
+            streamRequestProvider = { OfflineBufferingWorker.ResolvedStreamRequest(trackUrl) }
+        )
+
+        assertThat(result).isEqualTo(ListenableWorker.Result.failure())
+        assertThat(staleTemp.exists()).isFalse()
+        assertThat(managedTarget.exists()).isFalse()
+        coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(59L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 1) { mediaItemDao.updateDownloadStatus(59L, "FAILED", 0.0f) }
+        coVerify(exactly = 0) { mediaCacheManager.updateDownloadProgress(59L, any(), any(), DownloadState.CACHED) }
+    }
+
+    @Test
     fun mediaDownloadScheduler_defersDownloadWhenCacheCapacityUnavailable() = runBlocking {
         val context = mockk<Context>(relaxed = true)
         val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
@@ -363,7 +528,9 @@ class MediaCachePipelineTest {
                     mapOf("Id" to "jf3", "Name" to "Episode 3", "Type" to "Episode", "Size" to 10_000_000L)
                 )
             )
-            coEvery { jellyfinApi.getLibraryItems(any(), any()) } returns Response.success(itemsPayload)
+            coEvery {
+                jellyfinApi.getLibraryItems(any(), any(), any(), any(), any(), any())
+            } returns Response.success(itemsPayload)
             coEvery { mediaItemDao.getExistingFilePaths(any()) } returns emptyList()
             coEvery { mediaItemDao.insertMediaItem(any()) } returnsMany listOf(1L, 2L, 3L)
             coEvery { downloadScheduler.scheduleDownload(any<MediaDownloadRequest>()) } returnsMany listOf(true, false)

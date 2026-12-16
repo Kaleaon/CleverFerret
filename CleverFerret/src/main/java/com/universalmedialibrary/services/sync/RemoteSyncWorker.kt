@@ -14,17 +14,21 @@ import androidx.work.WorkerParameters
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.data.local.entity.buildServerUrl
 import com.universalmedialibrary.jobs.JobContractType
 import com.universalmedialibrary.jobs.JobExecutionState
 import com.universalmedialibrary.jobs.JobStatusBus
 import com.universalmedialibrary.jobs.JobStatusEvent
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
+import com.universalmedialibrary.services.integration.emby.EmbySyncService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
+import com.universalmedialibrary.services.integration.jellyfin.JellyfinSyncService
 import com.universalmedialibrary.services.plex.PlexApi
 import com.universalmedialibrary.services.plex.PlexSyncService
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -47,7 +51,9 @@ class RemoteSyncWorker @AssistedInject constructor(
     private val jellyfinIntegrationService: JellyfinIntegrationService,
     private val embyIntegrationService: EmbyIntegrationService,
     private val calibreIntegrationService: CalibreIntegrationService,
-    private val plexSyncService: PlexSyncService
+    private val plexSyncService: PlexSyncService,
+    private val jellyfinSyncService: JellyfinSyncService,
+    private val embySyncService: EmbySyncService
 ) : CoroutineWorker(appContext, params) {
 
     private data class MutationDrainSummary(
@@ -138,13 +144,47 @@ class RemoteSyncWorker @AssistedInject constructor(
             )
 
             // Phase 2: Inbound synchronization from active remote servers
-            val inboundResult = plexSyncService.syncAllServers()
+            val inboundResult = syncAllRemoteProviders(jobId)
             resolveSyncOutcome(jobId, drainSummary, inboundResult)
         } catch (e: Exception) {
             val sanitizedError = sanitizeForLogs(e.message)
             Log.e(TAG, "RemoteSyncWorker encountered an error: $sanitizedError", e)
             publishStatus(jobId, JobExecutionState.FAILED, "Remote server sync failed: $sanitizedError")
             if (runAttemptCount >= MAX_RETRIES) Result.failure() else Result.retry()
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun syncAllRemoteProviders(jobId: String): kotlin.Result<Unit> {
+        val providers: List<Pair<String, suspend () -> kotlin.Result<Unit>>> = listOf(
+            "Plex" to { plexSyncService.syncAllServers() },
+            "Jellyfin" to { jellyfinSyncService.syncAllServers() },
+            "Emby" to { embySyncService.syncAllServers() }
+        )
+        val failures = mutableListOf<String>()
+        var succeededProviders = 0
+
+        for ((providerName, syncAction) in providers) {
+            val result = try {
+                syncAction()
+            } catch (e: Exception) {
+                kotlin.Result.failure(e)
+            }
+            if (result.isSuccess) {
+                succeededProviders++
+            } else {
+                val sanitizedError = sanitizeForLogs(result.exceptionOrNull()?.message)
+                val warning = "Warning: $providerName sync failed: $sanitizedError"
+                Log.w(TAG, warning)
+                publishStatus(jobId, JobExecutionState.PROGRESS, warning)
+                failures.add("$providerName: $sanitizedError")
+            }
+        }
+
+        return if (failures.isNotEmpty() && succeededProviders == 0) {
+            kotlin.Result.failure(Exception("All remote providers failed: ${failures.joinToString("; ")}"))
+        } else {
+            kotlin.Result.success(Unit)
         }
     }
 
@@ -250,7 +290,7 @@ class RemoteSyncWorker @AssistedInject constructor(
                 return processCalibreMutation(mutation)
             }
 
-            val credentials = credentialManager.getCredentials(mutation.serverType, mutation.serverId)
+            val credentials = resolveCredentials(mutation.serverType, mutation.serverId)
                 ?: run {
                     Log.w(TAG, "No credentials found for ${mutation.serverType} server ${mutation.serverId}")
                     return false
@@ -278,17 +318,61 @@ class RemoteSyncWorker @AssistedInject constructor(
         }
     }
 
+    private suspend fun resolveCredentials(
+        serverType: String,
+        serverId: Long
+    ): ServerCredentialManager.ServerCredentials? {
+        credentialManager.getCredentials(serverType, serverId)?.let { return it }
+        return when (serverType.uppercase()) {
+            "JELLYFIN" -> database.jellyfinServerDao().getById(serverId)?.let { server ->
+                ServerCredentialManager.ServerCredentials(
+                    serverType = "JELLYFIN",
+                    serverId = server.id,
+                    host = server.host,
+                    port = server.port,
+                    token = server.apiKey,
+                    scheme = server.scheme,
+                    basePath = server.basePath
+                )
+            }
+            "EMBY" -> database.embyServerDao().getById(serverId)?.let { server ->
+                ServerCredentialManager.ServerCredentials(
+                    serverType = "EMBY",
+                    serverId = server.id,
+                    host = server.host,
+                    port = server.port,
+                    token = server.apiKey,
+                    scheme = server.scheme,
+                    basePath = server.basePath
+                )
+            }
+            "PLEX" -> database.plexServerDao().getServerById(serverId)?.let { server ->
+                ServerCredentialManager.ServerCredentials(
+                    serverType = "PLEX",
+                    serverId = server.serverId,
+                    host = server.host,
+                    port = server.port,
+                    token = server.token,
+                    scheme = server.scheme,
+                    basePath = server.basePath
+                )
+            }
+            else -> null
+        }
+    }
+
     private suspend fun processPlexMutation(
         mutation: RemoteSyncMutation,
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val baseUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+        val rawBaseUrl = buildServerUrl(
             scheme = credentials.scheme,
             host = credentials.host,
             port = credentials.port,
             basePath = credentials.basePath
         )
+        val baseUrl = if (rawBaseUrl.endsWith("/")) rawBaseUrl else "$rawBaseUrl/"
         val okHttpClient = OkHttpClient.Builder()
             .addInterceptor(interceptor)
             .connectTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -334,7 +418,7 @@ class RemoteSyncWorker @AssistedInject constructor(
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val serverUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+        val serverUrl = buildServerUrl(
             scheme = credentials.scheme,
             host = credentials.host,
             port = credentials.port,
@@ -374,7 +458,7 @@ class RemoteSyncWorker @AssistedInject constructor(
         credentials: ServerCredentialManager.ServerCredentials,
         interceptor: RemoteTokenRefreshInterceptor
     ): Boolean {
-        val serverUrl = com.universalmedialibrary.data.local.entity.buildServerUrl(
+        val serverUrl = buildServerUrl(
             scheme = credentials.scheme,
             host = credentials.host,
             port = credentials.port,
@@ -452,8 +536,89 @@ class RemoteSyncWorker @AssistedInject constructor(
         return database.embyServerDao().getById(serverId)?.userId ?: ""
     }
 
-    private fun refreshServerToken(creds: ServerCredentialManager.ServerCredentials): String? {
-        return creds.token
+    @Suppress("TooGenericExceptionCaught")
+    internal fun refreshServerToken(creds: ServerCredentialManager.ServerCredentials): String? {
+        val username = creds.username?.takeIf { it.isNotBlank() }
+        val password = creds.password
+        if (username == null || password == null) {
+            Log.w(TAG, "Cannot refresh token for ${creds.serverType} server ${creds.serverId}: missing username or password")
+            return null
+        }
+
+        val serverUrl = buildServerUrl(
+            scheme = creds.scheme,
+            host = creds.host,
+            port = creds.port,
+            basePath = creds.basePath
+        )
+        val authPayload = mapOf("Username" to username, "Pw" to password)
+
+        return try {
+            runBlocking {
+                when (creds.serverType.uppercase()) {
+                    "JELLYFIN" -> refreshJellyfinToken(creds, serverUrl, authPayload)
+                    "EMBY" -> refreshEmbyToken(creds, serverUrl, authPayload)
+                    else -> null
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "Failed to refresh token for ${creds.serverType} server ${creds.serverId}: ${sanitizeForLogs(e.message)}",
+                e
+            )
+            null
+        }
+    }
+
+    private suspend fun refreshJellyfinToken(
+        creds: ServerCredentialManager.ServerCredentials,
+        serverUrl: String,
+        authPayload: Map<String, String>
+    ): String? {
+        val response = jellyfinIntegrationService.createApi(serverUrl).authenticate(authPayload)
+        if (!response.isSuccessful) {
+            Log.w(TAG, "Jellyfin token refresh failed for server ${creds.serverId} with HTTP ${response.code()}")
+            return null
+        }
+        val body = response.body()
+        val newToken = body?.get("AccessToken") as? String
+        if (newToken.isNullOrBlank()) {
+            return null
+        }
+        val userId = (body["User"] as? Map<*, *>)?.get("Id") as? String
+        credentialManager.updateToken(creds.serverType, creds.serverId, newToken)
+        database.jellyfinServerDao().getById(creds.serverId)?.let { existing ->
+            database.jellyfinServerDao().update(
+                existing.copy(apiKey = newToken, userId = userId ?: existing.userId)
+            )
+        }
+        return newToken
+    }
+
+    private suspend fun refreshEmbyToken(
+        creds: ServerCredentialManager.ServerCredentials,
+        serverUrl: String,
+        authPayload: Map<String, String>
+    ): String? {
+        val response = embyIntegrationService.createApi(serverUrl).authenticate(authPayload)
+        if (!response.isSuccessful) {
+            Log.w(TAG, "Emby token refresh failed for server ${creds.serverId} with HTTP ${response.code()}")
+            return null
+        }
+        val body = response.body()
+        val newToken = body?.get("AccessToken") as? String
+        if (newToken.isNullOrBlank()) {
+            return null
+        }
+        val userId = (body["User"] as? Map<*, *>)?.get("Id") as? String
+        credentialManager.updateToken(creds.serverType, creds.serverId, newToken)
+        database.embyServerDao().getById(creds.serverId)?.let { existing ->
+            database.embyServerDao().update(
+                existing.copy(apiKey = newToken, userId = userId ?: existing.userId)
+            )
+        }
+        return newToken
     }
 
     private fun parseJsonLong(json: String, key: String): Long {

@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import javax.inject.Inject
 
-private const val TAG_PARAM_DELIMITER = "|"
+private const val TAG_PARAM_DELIMITER = ","
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel

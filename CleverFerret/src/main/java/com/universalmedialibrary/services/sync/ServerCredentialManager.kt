@@ -2,6 +2,7 @@ package com.universalmedialibrary.services.sync
 
 import android.content.Context
 import android.util.Log
+import com.universalmedialibrary.data.local.entity.buildServerUrl
 import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -49,7 +50,10 @@ class ServerCredentialManager @Inject constructor(
         val token: String? = null,
         val scheme: String = DEFAULT_SCHEME,
         val basePath: String = ""
-    )
+    ) {
+        val url: String
+            get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
+    }
 
     @Suppress("LongParameterList")
     fun saveCredentials(
@@ -64,14 +68,16 @@ class ServerCredentialManager @Inject constructor(
         basePath: String = ""
     ) {
         val prefix = "${serverType}_${serverId}_"
+        val normalizedScheme = scheme.trim().lowercase().ifBlank { DEFAULT_SCHEME }
+        val normalizedBasePath = basePath.trim()
         credentialVault.putServerCredentialStrings(
             values = mapOf(
                 "${prefix}host" to host,
                 "${prefix}username" to username,
                 "${prefix}password" to password,
                 "${prefix}token" to token,
-                "${prefix}scheme" to scheme,
-                "${prefix}basePath" to basePath
+                "${prefix}scheme" to normalizedScheme,
+                "${prefix}basePath" to normalizedBasePath
             ),
             intValues = mapOf("${prefix}port" to port)
         )
@@ -84,7 +90,11 @@ class ServerCredentialManager @Inject constructor(
         val username = credentialVault.getServerCredentialString("${prefix}username")
         val password = credentialVault.getServerCredentialString("${prefix}password")
         val token = credentialVault.getServerCredentialString("${prefix}token")
-        val scheme = credentialVault.getServerCredentialString("${prefix}scheme") ?: DEFAULT_SCHEME
+        val scheme = credentialVault.getServerCredentialString("${prefix}scheme")
+            ?.trim()
+            ?.lowercase()
+            ?.ifBlank { DEFAULT_SCHEME }
+            ?: DEFAULT_SCHEME
         val basePath = credentialVault.getServerCredentialString("${prefix}basePath") ?: ""
 
         return ServerCredentials(
