@@ -19,6 +19,9 @@ import com.universalmedialibrary.services.metadata.BookMetadataService
 import com.universalmedialibrary.services.metadata.ComicMetadataService
 import com.universalmedialibrary.services.metadata.EmbeddedTagExtractor
 import com.universalmedialibrary.services.metadata.FanfictionMetadataService
+import com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
+import com.universalmedialibrary.services.metadata.ScrapedBookMetadata
+import com.universalmedialibrary.services.metadata.MetadataSource
 import com.universalmedialibrary.services.metadata.UnifiedMetadataFacade
 import com.universalmedialibrary.services.tagging.MediaFormatTagExtractor
 import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
@@ -30,6 +33,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -89,7 +93,7 @@ class FolderImportViewModelTest {
         metadataStagingRepository = mockk(relaxed = true)
         tagIndexingListener = mockk(relaxed = true)
 
-        coEvery { bookMetadataService.fetchMetadata(any()) } returns null
+        coEvery { bookMetadataService.fetchMetadata(any(), any(), any(), any(), any()) } returns null
         coEvery { libraryRepository.getLibraryByPath(any()) } returns Library(
             libraryId = 7L,
             name = "Imported Books",
@@ -104,7 +108,11 @@ class FolderImportViewModelTest {
     }
 
     private fun createViewModel(
-        listener: TagIndexingIngestionListener = tagIndexingListener
+        listener: TagIndexingIngestionListener = tagIndexingListener,
+        policy: MetadataNetworkPolicy = MetadataNetworkPolicy.fromFlows(
+            offlineOnlyModeFlow = MutableStateFlow(false),
+            autoFetchMetadataFlow = MutableStateFlow(false)
+        )
     ): FolderImportViewModel {
         return FolderImportViewModel(
             unifiedMetadataFacade = unifiedMetadataFacade,
@@ -115,8 +123,112 @@ class FolderImportViewModelTest {
             mediaRepository = mediaRepository,
             libraryRepository = libraryRepository,
             metadataStagingRepository = metadataStagingRepository,
-            tagIndexingListener = listener
+            tagIndexingListener = listener,
+            metadataNetworkPolicy = policy
         )
+    }
+
+    @Test
+    fun `importFiles sends zero external metadata requests under fresh-install defaults`() = runTest {
+        val viewModel = createViewModel()
+        val bookUrl = "https://example.com/library/private_journal.epub"
+        coEvery { mediaRepository.getMediaItemByPath(any()) } returns null
+        coEvery { mediaRepository.createMediaItem(any()) } returns 301L
+
+        viewModel.addUrl(bookUrl)
+        withContext(Dispatchers.Default) {
+            withTimeout(UI_STATE_TIMEOUT_MS) {
+                viewModel.uiState.first { it.scannedFiles.size == 1 }
+            }
+        }
+
+        // Toggling autoSort must not trigger remote metadata lookups
+        viewModel.toggleAutoSort()
+        viewModel.toggleAutoSort()
+        viewModel.importFiles(context)
+
+        coVerify(exactly = 0) { bookMetadataService.fetchMetadata(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { audioMetadataService.autoTag(any(), any()) }
+        coVerify(exactly = 0) { comicMetadataService.autoTag(any(), any(), any()) }
+        coVerify(exactly = 0) { comicMetadataService.searchComicVine(any(), any()) }
+    }
+
+    @Test
+    fun `offline-only mode blocks both importFiles and manual fetchMetadataForFile`() = runTest {
+        val policy = MetadataNetworkPolicy.fromFlows(
+            offlineOnlyModeFlow = MutableStateFlow(true),
+            autoFetchMetadataFlow = MutableStateFlow(true)
+        )
+        val viewModel = createViewModel(policy = policy)
+        val bookUrl = "https://example.com/library/secret_manuscript.epub"
+        coEvery { mediaRepository.getMediaItemByPath(any()) } returns null
+        coEvery { mediaRepository.createMediaItem(any()) } returns 302L
+
+        viewModel.addUrl(bookUrl)
+        withContext(Dispatchers.Default) {
+            withTimeout(UI_STATE_TIMEOUT_MS) {
+                viewModel.uiState.first { it.scannedFiles.size == 1 }
+            }
+        }
+
+        val scannedBook = viewModel.uiState.value.scannedFiles.first()
+        viewModel.fetchMetadataForFile(scannedBook)
+        viewModel.importFiles(context)
+
+        coVerify(exactly = 0) { bookMetadataService.fetchMetadata(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { audioMetadataService.autoTag(any(), any()) }
+    }
+
+    @Test
+    fun `importFiles fetches remote metadata when offline-only is off and auto-fetch is on`() = runTest {
+        val policy = MetadataNetworkPolicy.fromFlows(
+            offlineOnlyModeFlow = MutableStateFlow(false),
+            autoFetchMetadataFlow = MutableStateFlow(true)
+        )
+        val viewModel = createViewModel(policy = policy)
+        val bookUrl = "https://example.com/library/dune.epub"
+        coEvery { mediaRepository.getMediaItemByPath(any()) } returns null
+        coEvery { mediaRepository.createMediaItem(any()) } returns 303L
+        coEvery {
+            bookMetadataService.fetchMetadata(
+                isbn = null,
+                title = null,
+                authors = null,
+                filename = "dune.epub",
+                isUserInitiated = false
+            )
+        } returns ScrapedBookMetadata(
+            title = "Dune",
+            authors = listOf("Frank Herbert"),
+            isbn = "9780441172719",
+            publisher = "Ace",
+            publishDate = "1965",
+            description = "Desert planet epic",
+            coverUrl = null,
+            subjects = listOf("Sci-Fi"),
+            language = "en",
+            pageCount = 412,
+            source = MetadataSource.OPEN_LIBRARY
+        )
+
+        viewModel.addUrl(bookUrl)
+        withContext(Dispatchers.Default) {
+            withTimeout(UI_STATE_TIMEOUT_MS) {
+                viewModel.uiState.first { it.scannedFiles.size == 1 }
+            }
+        }
+
+        viewModel.importFiles(context)
+
+        coVerify(exactly = 1) {
+            bookMetadataService.fetchMetadata(
+                isbn = null,
+                title = null,
+                authors = null,
+                filename = "dune.epub",
+                isUserInitiated = false
+            )
+        }
     }
 
     @Test
