@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,6 +59,8 @@ fun UnifiedMusicPlayerScreen(
     val voiceBoostGainMb by viewModel.voiceBoostGainMb.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+    val hasSavedBookSpeed by viewModel.hasSavedBookSpeed.collectAsStateWithLifecycle()
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val audioPlaybackPreferences by viewModel.audioPlaybackPreferences.collectAsStateWithLifecycle()
     val lyricsUiState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
@@ -71,13 +74,25 @@ fun UnifiedMusicPlayerScreen(
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showBookmarksDialog by remember { mutableStateOf(false) }
+    var showChaptersSheet by remember { mutableStateOf(false) }
+    var showSkipIntervalsSheet by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showTrackDetailsDialog by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
 
+    val activeChapterIndex = remember(chapters, currentPosition, currentTrack?.id) {
+        viewModel.getActiveChapterIndex(currentPosition)
+    }
+    val activeChapter = chapters.getOrNull(activeChapterIndex)
+
+    LaunchedEffect(isAudiobookMode) {
+        viewModel.setAudiobookMode(isAudiobookMode)
+    }
+
     LaunchedEffect(currentTrack?.id) {
         if (currentTrack != null) {
+            currentPosition = viewModel.getCurrentPosition()
             viewModel.loadEnhancedMetadata()
         }
     }
@@ -128,11 +143,13 @@ fun UnifiedMusicPlayerScreen(
                         }
                     }
                     
-                    com.universalmedialibrary.ui.visualizer.VisualizerButton(
-                        onClick = onNavigateToVisualizer
-                    )
-
                     if (isAudiobookMode) {
+                        IconButton(onClick = { showChaptersSheet = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Chapters"
+                            )
+                        }
                         IconButton(onClick = { showBookmarksDialog = true }) {
                             BadgedBox(
                                 badge = {
@@ -149,6 +166,10 @@ fun UnifiedMusicPlayerScreen(
                                 Icon(Icons.Default.Bookmark, contentDescription = "Bookmarks")
                             }
                         }
+                    } else {
+                        com.universalmedialibrary.ui.visualizer.VisualizerButton(
+                            onClick = onNavigateToVisualizer
+                        )
                     }
 
                     if (sleepTimerState.isActive) {
@@ -193,6 +214,24 @@ fun UnifiedMusicPlayerScreen(
                                 },
                                 leadingIcon = { Icon(Icons.Default.Add, null) }
                             )
+                            if (isAudiobookMode) {
+                                DropdownMenuItem(
+                                    text = { Text("Chapters") },
+                                    onClick = {
+                                        showChaptersSheet = true
+                                        showMoreMenu = false
+                                    },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Skip Intervals") },
+                                    onClick = {
+                                        showSkipIntervalsSheet = true
+                                        showMoreMenu = false
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Tune, null) }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Bookmarks") },
                                 onClick = {
@@ -270,12 +309,22 @@ fun UnifiedMusicPlayerScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 currentTrack?.let { track ->
-                    EnhancedTrackInfoSection(
-                        track = track,
-                        metadata = currentTrackMetadata,
-                        onShowDetails = { showTrackDetailsDialog = true },
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                    )
+                    if (isAudiobookMode) {
+                        AudiobookTrackInfoSection(
+                            track = track,
+                            activeChapter = activeChapter,
+                            activeChapterIndex = activeChapterIndex,
+                            onOpenChapters = { showChaptersSheet = true },
+                            modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                        )
+                    } else {
+                        EnhancedTrackInfoSection(
+                            track = track,
+                            metadata = currentTrackMetadata,
+                            onShowDetails = { showTrackDetailsDialog = true },
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -314,88 +363,128 @@ fun UnifiedMusicPlayerScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                EnhancedControlButtonsSection(
-                    isPlaying = playbackState.isPlaying,
-                    playlistMode = playlistMode,
-                    canSkipPrevious = true,
-                    canSkipNext = queue.size > 1,
-                    onPlayPause = viewModel::togglePlayPause,
-                    onSkipPrevious = viewModel::skipToPrevious,
-                    onSkipNext = viewModel::skipToNext,
-                    onSeekBackward = { viewModel.seekBackward() },
-                    onSeekForward = { viewModel.seekForward() },
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onToggleRepeat = viewModel::toggleRepeat,
-                    isFavorite = isFavorite,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+                if (isAudiobookMode) {
+                    AudiobookTransportControls(
+                        isPlaying = playbackState.isPlaying,
+                        skipBackwardSec = audioPlaybackPreferences.skipBackwardIntervalSec,
+                        skipForwardSec = audioPlaybackPreferences.skipForwardIntervalSec,
+                        canSkipPreviousChapter = true,
+                        canSkipNextChapter = activeChapterIndex < chapters.lastIndex || queue.size > 1,
+                        onPreviousChapter = {
+                            viewModel.previousChapter(currentPosition)?.let { currentPosition = it }
+                        },
+                        onSkipBackward = {
+                            viewModel.seekBackward()
+                            currentPosition = viewModel.getCurrentPosition()
+                        },
+                        onPlayPause = viewModel::togglePlayPause,
+                        onSkipForward = {
+                            viewModel.seekForward()
+                            currentPosition = viewModel.getCurrentPosition()
+                        },
+                        onNextChapter = {
+                            viewModel.nextChapter(currentPosition)?.let { currentPosition = it }
+                        },
+                        modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(MediaSpacing.MD))
 
-                CompactSecondaryControls(
-                    volume = volume,
-                    speed = playbackSpeed,
-                    onVolumeClick = { showVolumeDialog = true },
-                    onSpeedClick = { showSpeedDialog = true },
-                    onEqualizerClick = { showEqualizerDialog = true },
-                    onShareClick = viewModel::shareTrack,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+                    AudiobookSecondaryControls(
+                        playbackSpeed = playbackSpeed,
+                        hasSavedBookSpeed = hasSavedBookSpeed,
+                        skipSilenceEnabled = audioPlaybackPreferences.skipSilence,
+                        sleepTimerActive = sleepTimerState.isActive,
+                        onSpeedClick = { showSpeedDialog = true },
+                        onToggleSkipSilence = viewModel::toggleSkipSilence,
+                        onIntervalsClick = { showSkipIntervalsSheet = true },
+                        onSleepTimerClick = { showSleepTimerDialog = true },
+                        modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                    )
+                } else {
+                    EnhancedControlButtonsSection(
+                        isPlaying = playbackState.isPlaying,
+                        playlistMode = playlistMode,
+                        canSkipPrevious = true,
+                        canSkipNext = queue.size > 1,
+                        onPlayPause = viewModel::togglePlayPause,
+                        onSkipPrevious = viewModel::skipToPrevious,
+                        onSkipNext = viewModel::skipToNext,
+                        onSeekBackward = { viewModel.seekBackward() },
+                        onSeekForward = { viewModel.seekForward() },
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onToggleRepeat = viewModel::toggleRepeat,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { showLyrics = !showLyrics }) {
-                        Icon(
-                            imageVector = if (showLyrics) Icons.Default.MusicNote else Icons.Default.Lyrics,
-                            contentDescription = "Lyrics"
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (showLyrics) "Hide Lyrics" else "Show Lyrics")
-                    }
+                    CompactSecondaryControls(
+                        volume = volume,
+                        speed = playbackSpeed,
+                        onVolumeClick = { showVolumeDialog = true },
+                        onSpeedClick = { showSpeedDialog = true },
+                        onEqualizerClick = { showEqualizerDialog = true },
+                        onShareClick = viewModel::shareTrack,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
 
-                    if (showLyrics) {
-                        if (lyricsUiState.isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showLyrics = !showLyrics }) {
+                            Icon(
+                                imageVector = if (showLyrics) Icons.Default.MusicNote else Icons.Default.Lyrics,
+                                contentDescription = "Lyrics"
                             )
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    if (currentTrack != null) {
-                                        lyricsViewModel.refreshLyrics()
-                                    }
-                                },
-                                enabled = currentTrack != null
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Refresh Lyrics")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (showLyrics) "Hide Lyrics" else "Show Lyrics")
+                        }
+
+                        if (showLyrics) {
+                            if (lyricsUiState.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        if (currentTrack != null) {
+                                            lyricsViewModel.refreshLyrics()
+                                        }
+                                    },
+                                    enabled = currentTrack != null
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Lyrics")
+                                }
                             }
                         }
                     }
-                }
 
-                if (showLyrics) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ElevatedCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 260.dp)
-                            .padding(horizontal = 24.dp)
-                    ) {
-                        SyncedLyricsDisplay(
-                            track = currentTrack,
-                            currentPositionMs = currentPosition,
-                            modifier = Modifier.fillMaxSize(),
-                            viewModel = lyricsViewModel
-                        )
+                    if (showLyrics) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ElevatedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 260.dp)
+                                .padding(horizontal = 24.dp)
+                        ) {
+                            SyncedLyricsDisplay(
+                                track = currentTrack,
+                                currentPositionMs = currentPosition,
+                                modifier = Modifier.fillMaxSize(),
+                                viewModel = lyricsViewModel
+                            )
+                        }
                     }
                 }
 
@@ -484,6 +573,29 @@ fun UnifiedMusicPlayerScreen(
                 onEnabledChange = viewModel::setShakeToExtendEnabled,
                 onExtendMinutesChange = viewModel::setShakeExtendMinutes
             )
+        )
+    }
+
+    if (showChaptersSheet) {
+        AudiobookChapterListSheet(
+            chapters = chapters,
+            activeChapterIndex = activeChapterIndex,
+            onChapterSelected = { index ->
+                viewModel.selectChapter(index)?.let { targetPos ->
+                    currentPosition = targetPos
+                }
+            },
+            onDismiss = { showChaptersSheet = false }
+        )
+    }
+
+    if (showSkipIntervalsSheet) {
+        SkipIntervalsBottomSheet(
+            skipBackwardSec = audioPlaybackPreferences.skipBackwardIntervalSec,
+            skipForwardSec = audioPlaybackPreferences.skipForwardIntervalSec,
+            onSkipBackwardSelected = viewModel::setSkipBackwardIntervalSec,
+            onSkipForwardSelected = viewModel::setSkipForwardIntervalSec,
+            onDismiss = { showSkipIntervalsSheet = false }
         )
     }
 

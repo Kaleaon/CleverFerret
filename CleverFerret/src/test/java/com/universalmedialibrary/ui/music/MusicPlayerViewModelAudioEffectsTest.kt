@@ -1,6 +1,7 @@
 package com.universalmedialibrary.ui.music
 
 import android.content.Context
+import com.universalmedialibrary.data.local.dao.AudiobookDao
 import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.PlaylistDao
 import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
@@ -57,6 +58,7 @@ class MusicPlayerViewModelAudioEffectsTest {
     private lateinit var playlistDao: PlaylistDao
     private lateinit var mediaRepository: MediaRepository
     private lateinit var bookmarkDao: BookmarkDao
+    private lateinit var audiobookDao: AudiobookDao
     private lateinit var preferencesStore: AudioPlaybackPreferencesStore
     private lateinit var shakeToExtendController: ShakeToExtendController
 
@@ -73,6 +75,7 @@ class MusicPlayerViewModelAudioEffectsTest {
         playlistDao = mockk(relaxed = true)
         mediaRepository = mockk(relaxed = true)
         bookmarkDao = mockk(relaxed = true)
+        audiobookDao = mockk(relaxed = true)
         preferencesStore = mockk(relaxed = true)
         shakeToExtendController = mockk(relaxed = true)
 
@@ -104,6 +107,7 @@ class MusicPlayerViewModelAudioEffectsTest {
             playlistDao = playlistDao,
             mediaRepository = mediaRepository,
             bookmarkDao = bookmarkDao,
+            audiobookDao = audiobookDao,
             audioPlaybackPreferencesStore = preferencesStore,
             shakeToExtendController = shakeToExtendController
         )
