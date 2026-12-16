@@ -1,11 +1,14 @@
 package com.universalmedialibrary.ui.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 
@@ -39,6 +42,21 @@ object EInkColorScheme {
     val Text = Color(0xFF000000) // True black
     val Link = Color(0xFF000000) // Black links (no blue)
     val Border = Color(0xFF000000) // Black borders
+    val LinkTextDecoration: TextDecoration = TextDecoration.Underline
+
+    fun linkSpanStyle(): SpanStyle = SpanStyle(
+        color = Link,
+        textDecoration = LinkTextDecoration
+    )
+}
+
+/**
+ * CompositionLocal providing the active link [TextDecoration] for reader content.
+ * Defaults to [TextDecoration.None] and is overridden to [TextDecoration.Underline]
+ * inside [EInkModeProvider] so monochrome links remain distinguishable from body text.
+ */
+val LocalReaderLinkTextDecoration = compositionLocalOf<TextDecoration> {
+    TextDecoration.None
 }
 
 /**
@@ -50,9 +68,10 @@ fun EInkModeProvider(
     content: @Composable () -> Unit
 ) {
     if (settings.enabled) {
-        // Override theme colors for e-ink
+        // Override theme colors and link decoration for e-ink
         CompositionLocalProvider(
-            LocalContentColor provides EInkColorScheme.Text
+            LocalContentColor provides EInkColorScheme.Text,
+            LocalReaderLinkTextDecoration provides EInkColorScheme.LinkTextDecoration
         ) {
             Box(
                 modifier = Modifier
@@ -65,6 +84,28 @@ fun EInkModeProvider(
     } else {
         content()
     }
+}
+
+/**
+ * Renders a reader link element that respects [LocalReaderLinkTextDecoration]
+ * (enforcing an explicit underline in E-Ink mode per WCAG 2.2 SC 1.4.1 / G183).
+ */
+@Suppress("FunctionNaming")
+@Composable
+fun EInkLinkText(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = LocalContentColor.current,
+    textDecoration: TextDecoration = LocalReaderLinkTextDecoration.current
+) {
+    Text(
+        text = text,
+        color = color,
+        textDecoration = textDecoration,
+        style = LocalTextStyle.current,
+        modifier = modifier.clickable(onClick = onClick)
+    )
 }
 
 /**

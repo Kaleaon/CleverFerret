@@ -38,6 +38,7 @@ object KthemeThemeAdapterV1 {
         val onBackground: String? = null,
         val surface: String? = null,
         val onSurface: String? = null,
+        val surfaceVariant: String? = null,
         val outline: String? = null,
         val error: String? = null,
         val onError: String? = null,
@@ -59,6 +60,7 @@ object KthemeThemeAdapterV1 {
         val onBackground: String? = null,
         val surface: String? = null,
         val onSurface: String? = null,
+        val surfaceVariant: String? = null,
         val outline: String? = null,
         val error: String? = null,
         val onError: String? = null,
@@ -120,6 +122,7 @@ object KthemeThemeAdapterV1 {
         val onBackground: String? = null,
         val surface: String? = null,
         val onSurface: String? = null,
+        val surfaceVariant: String? = null,
         val outline: String? = null,
         val error: String? = null,
         val onError: String? = null,
@@ -204,6 +207,7 @@ object KthemeThemeAdapterV1 {
                 onBackground = dto.colorScheme?.onBackground ?: dto.onBackground,
                 surface = dto.colorScheme?.surface ?: dto.surface,
                 onSurface = dto.colorScheme?.onSurface ?: dto.onSurface,
+                surfaceVariant = dto.colorScheme?.surfaceVariant ?: dto.surfaceVariant,
                 outline = dto.colorScheme?.outline ?: dto.outline,
                 error = dto.colorScheme?.error ?: dto.error,
                 onError = dto.colorScheme?.onError ?: dto.onError,
@@ -229,7 +233,15 @@ object KthemeThemeAdapterV1 {
         val onBackground = snapshot.onBackground?.takeIf { it.isNotBlank() } ?: base.onBackground!!
         val surface = snapshot.surface?.takeIf { it.isNotBlank() } ?: base.surface!!
         val onSurface = snapshot.onSurface?.takeIf { it.isNotBlank() } ?: base.onSurface!!
-        val outline = snapshot.outline?.takeIf { it.isNotBlank() } ?: base.outline!!
+        val surfaceVariant = snapshot.surfaceVariant?.takeIf { it.isNotBlank() }
+            ?: snapshot.passthroughRoles[DesignTokensV1.ColorRoles.SURFACE_VARIANT]?.takeIf { it.isNotBlank() }
+            ?: base.passthroughRoles[DesignTokensV1.ColorRoles.SURFACE_VARIANT]
+        val rawOutline = snapshot.outline?.takeIf { it.isNotBlank() } ?: base.outline!!
+        val outline = WcagContrastCorrector.ensureOutlineHexContrast(
+            outlineHex = rawOutline,
+            surfaceHex = surface,
+            surfaceVariantHex = surfaceVariant,
+        )
         val error = snapshot.error?.takeIf { it.isNotBlank() } ?: base.error!!
         val onError = snapshot.onError?.takeIf { it.isNotBlank() } ?: base.onError!!
 

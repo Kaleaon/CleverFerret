@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.cleverferret.core.designsystem.theme.CFLayout
 import com.cleverferret.core.designsystem.theme.CFSpatialTokens
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.cleverferret.core.designsystem.tokens.DesignTokensV1
 import com.universalmedialibrary.services.manga.source.MangaState
 import com.universalmedialibrary.services.webfiction.DownloadStatus
@@ -311,7 +312,7 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
         if (id == "paper-ink") CFThemes.PaperInk.scheme else lightColorScheme()
     }
 
-    val scheme = if (isDark) {
+    val rawScheme = if (isDark) {
         darkColorScheme(
             primary = hexToColor(colorScheme.primary, baseScheme.primary),
             onPrimary = hexToColor(colorScheme.onPrimary, baseScheme.onPrimary),
@@ -374,6 +375,7 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
             inversePrimary = hexToColor(colorScheme.inversePrimary, baseScheme.inversePrimary)
         )
     }
+    val scheme = WcagContrastCorrector.ensureOutlineContrast(rawScheme)
 
     val grad = effects?.metallic?.gradient
     val primaryColor = scheme.primary
@@ -537,12 +539,20 @@ object DynamicCFThemeRegistry {
         return parseAndRegisterJsonString(jsonStr)
     }
 
+    private val generatedCorrectedAll: List<CFPalette> by lazy {
+        GeneratedKthemePalettes.all.map { it.withAccessibleOutlineContrast() }
+    }
+
+    private val generatedCorrectedById: Map<String, CFPalette> by lazy {
+        generatedCorrectedAll.associateBy { it.tokens.id }
+    }
+
     val allPalettes: List<CFPalette>
         get() {
             if (dynamicPalettes.isEmpty()) {
-                return GeneratedKthemePalettes.all
+                return generatedCorrectedAll
             }
-            val result = LinkedHashMap<String, CFPalette>(GeneratedKthemePalettes.allById)
+            val result = LinkedHashMap<String, CFPalette>(generatedCorrectedById)
             dynamicPalettes.forEach { (id, palette) -> result[id] = palette }
             return result.values.toList()
         }
@@ -551,7 +561,7 @@ object DynamicCFThemeRegistry {
         if (id.isBlank()) return CFThemes.NavyGold
 
         dynamicPalettes[id]?.let { return it }
-        GeneratedKthemePalettes.byIdOrNull(id)?.let { return it }
+        GeneratedKthemePalettes.byIdOrNull(id)?.let { return it.withAccessibleOutlineContrast() }
 
         dynamicPalettes.entries.firstOrNull { it.key.equals(id, ignoreCase = true) }?.value?.let { return it }
 
@@ -559,17 +569,22 @@ object DynamicCFThemeRegistry {
     }
 }
 
+private fun CFPalette.withAccessibleOutlineContrast(): CFPalette {
+    val corrected = WcagContrastCorrector.ensureOutlineContrast(scheme)
+    return if (corrected === scheme) this else copy(scheme = corrected)
+}
+
 object CFThemes {
-    val NavyGold: CFPalette       get() = GeneratedKthemePalettes.NavyGold
-    val RoseGold: CFPalette       get() = GeneratedKthemePalettes.RoseGold
-    val EmeraldSilver: CFPalette  get() = GeneratedKthemePalettes.EmeraldSilver
-    val MidnightAmber: CFPalette  get() = GeneratedKthemePalettes.MidnightAmber
-    val PaperInk: CFPalette       get() = GeneratedKthemePalettes.PaperInk
-    val NeoNoirNeon: CFPalette    get() = GeneratedKthemePalettes.NeoNoirNeon
-    val Lcars: CFPalette          get() = GeneratedKthemePalettes.Lcars
-    val Metro: CFPalette          get() = GeneratedKthemePalettes.Metro
-    val EInk: CFPalette           get() = GeneratedKthemePalettes.EInk
-    val HighContrast: CFPalette   get() = GeneratedKthemePalettes.HighContrast
+    val NavyGold: CFPalette       get() = GeneratedKthemePalettes.NavyGold.withAccessibleOutlineContrast()
+    val RoseGold: CFPalette       get() = GeneratedKthemePalettes.RoseGold.withAccessibleOutlineContrast()
+    val EmeraldSilver: CFPalette  get() = GeneratedKthemePalettes.EmeraldSilver.withAccessibleOutlineContrast()
+    val MidnightAmber: CFPalette  get() = GeneratedKthemePalettes.MidnightAmber.withAccessibleOutlineContrast()
+    val PaperInk: CFPalette       get() = GeneratedKthemePalettes.PaperInk.withAccessibleOutlineContrast()
+    val NeoNoirNeon: CFPalette    get() = GeneratedKthemePalettes.NeoNoirNeon.withAccessibleOutlineContrast()
+    val Lcars: CFPalette          get() = GeneratedKthemePalettes.Lcars.withAccessibleOutlineContrast()
+    val Metro: CFPalette          get() = GeneratedKthemePalettes.Metro.withAccessibleOutlineContrast()
+    val EInk: CFPalette           get() = GeneratedKthemePalettes.EInk.withAccessibleOutlineContrast()
+    val HighContrast: CFPalette   get() = GeneratedKthemePalettes.HighContrast.withAccessibleOutlineContrast()
 
     val All: List<CFPalette> get() = DynamicCFThemeRegistry.allPalettes
 
