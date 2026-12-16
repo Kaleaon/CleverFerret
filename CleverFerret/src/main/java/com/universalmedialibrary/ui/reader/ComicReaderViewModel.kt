@@ -13,7 +13,10 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.ComicPanelData
 import com.universalmedialibrary.data.local.entity.ComicReadingSession
 import com.universalmedialibrary.data.local.entity.ComicTranslation
+import com.universalmedialibrary.data.preferences.ComicBorderCropMode
+import com.universalmedialibrary.data.preferences.ComicDoubleTapZoomPreset
 import com.universalmedialibrary.data.preferences.ComicPreferences
+import com.universalmedialibrary.data.preferences.ComicSpreadMode
 import com.universalmedialibrary.data.preferences.ReadiumPreferencesStore
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.ai.GeminiTTSService
@@ -48,7 +51,7 @@ import javax.inject.Inject
  * All powered by a single Gemini API - no ML Kit, no OpenCV!
  */
 @HiltViewModel
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LargeClass")
 class ComicReaderViewModel @Inject constructor(
     private val geminiComicService: GeminiComicService,
     private val comicDataService: ComicDataService,
@@ -72,6 +75,7 @@ class ComicReaderViewModel @Inject constructor(
     private var currentComicId = 0L
     private var currentItemId: Long? = null
     private val tempDirectories = mutableSetOf<File>()
+    private val seriesStreamController = ComicSeriesStreamController(mediaItemDao)
     
     /**
      * Load comic file (CBZ, CBR, or directory of images)
@@ -487,11 +491,45 @@ class ComicReaderViewModel @Inject constructor(
                 currentPagePath = pagePaths.getOrNull(restoredPage),
                 readingDirection = loadedDirection,
                 readingMode = loadedMode,
+                borderCropMode = defaultPrefs.borderCropMode,
+                spreadMode = defaultPrefs.spreadMode,
+                doubleTapZoomPreset = defaultPrefs.doubleTapZoomPreset,
+                maxZoomScale = defaultPrefs.maxZoomScale,
+                preExtractNextIssue = defaultPrefs.preExtractNextIssue,
+                currentZoomScale = 1.0f,
+                nextIssueReady = false,
+                nextIssuePageCount = null,
                 readingSession = session,
                 isSessionRestored = true,
                 error = null
             )
+
+            refreshSeriesQueue(
+                comicId = comicId,
+                comicPath = comicPath,
+                comicTitle = comicTitle
+            )
         }
+    }
+
+    private suspend fun refreshSeriesQueue(
+        comicId: Long,
+        comicPath: String,
+        comicTitle: String
+    ) {
+        val seriesQueue = runCatching {
+            seriesStreamController.loadSeriesQueue(
+                currentComicId = comicId,
+                currentUri = comicPath,
+                currentTitle = comicTitle
+            )
+        }.getOrDefault(emptyList())
+        val currentIssueIdx = seriesQueue.indexOfFirst { it.issueId == comicId }
+            .takeIf { it >= 0 } ?: 0
+        _uiState.value = _uiState.value.copy(
+            seriesQueue = seriesQueue,
+            currentIssueIndex = currentIssueIdx
+        )
     }
 
     /**
@@ -544,11 +582,127 @@ class ComicReaderViewModel @Inject constructor(
      */
     fun saveComicPreferencesAsDefault(mode: ReadingMode, direction: ReadingDirection) {
         viewModelScope.launch {
+            val state = _uiState.value
             val currentDefaults = defaultComicPreferences.value
             preferencesStore.saveComicPreferences(
                 currentDefaults.copy(
                     readingMode = mode,
-                    readingDirection = direction
+                    readingDirection = direction,
+                    borderCropMode = state.borderCropMode,
+                    spreadMode = state.spreadMode,
+                    doubleTapZoomPreset = state.doubleTapZoomPreset,
+                    maxZoomScale = state.maxZoomScale,
+                    preExtractNextIssue = state.preExtractNextIssue
+                )
+            )
+        }
+    }
+
+    fun setBorderCropMode(mode: ComicBorderCropMode) {
+        _uiState.value = _uiState.value.copy(borderCropMode = mode)
+        persistCurrentComicPreferences()
+    }
+
+    fun toggleBorderCrop() {
+        val next = if (_uiState.value.borderCropMode == ComicBorderCropMode.OFF) {
+            ComicBorderCropMode.AUTO
+        } else {
+            ComicBorderCropMode.OFF
+        }
+        setBorderCropMode(next)
+    }
+
+    fun setSpreadMode(mode: ComicSpreadMode) {
+        _uiState.value = _uiState.value.copy(spreadMode = mode)
+        persistCurrentComicPreferences()
+    }
+
+    fun cycleSpreadMode() {
+        val entries = ComicSpreadMode.entries
+        val nextIndex = (entries.indexOf(_uiState.value.spreadMode) + 1) % entries.size
+        setSpreadMode(entries[nextIndex])
+    }
+
+    fun setDoubleTapZoomPreset(preset: ComicDoubleTapZoomPreset) {
+        _uiState.value = _uiState.value.copy(doubleTapZoomPreset = preset)
+        persistCurrentComicPreferences()
+    }
+
+    fun setCurrentZoomScale(scale: Float) {
+        val clamped = scale.coerceIn(1.0f, _uiState.value.maxZoomScale)
+        if (_uiState.value.currentZoomScale != clamped) {
+            _uiState.value = _uiState.value.copy(currentZoomScale = clamped)
+        }
+    }
+
+    fun setPreExtractNextIssue(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(preExtractNextIssue = enabled)
+        persistCurrentComicPreferences()
+    }
+
+    fun updateNextIssuePreExtractStatus(isReady: Boolean, pageCount: Int?) {
+        val nextIdx = _uiState.value.currentIssueIndex + 1
+        val updatedQueue = _uiState.value.seriesQueue.mapIndexed { idx, issue ->
+            if (idx == nextIdx) {
+                issue.copy(isPreExtracted = isReady, pageCount = pageCount ?: issue.pageCount)
+            } else {
+                issue
+            }
+        }
+        _uiState.value = _uiState.value.copy(
+            seriesQueue = updatedQueue,
+            nextIssueReady = isReady,
+            nextIssuePageCount = pageCount
+        )
+    }
+
+    /**
+     * Record 100% completion on the current issue before advancing across a ChapterTransitionPage.
+     */
+    fun markCurrentIssueCompleted() {
+        val total = _uiState.value.totalPages
+        if (total <= 0) return
+        val lastPageIndex = total - 1
+        val comicIdSnapshot = currentComicId
+        val itemIdSnapshot = currentItemId
+        val updatedSession = _uiState.value.readingSession?.copy(
+            currentPage = lastPageIndex,
+            currentPanel = 0
+        )
+        _uiState.value = _uiState.value.copy(
+            currentPage = lastPageIndex,
+            currentPanel = 0,
+            readingSession = updatedSession
+        )
+        viewModelScope.launch {
+            if (comicIdSnapshot != 0L) {
+                comicPanelDao.updateReadingProgress(comicIdSnapshot, lastPageIndex, 0)
+            }
+            if (itemIdSnapshot != null) {
+                readingProgressRepository.updateProgress(
+                    itemId = itemIdSnapshot,
+                    currentPage = total,
+                    percentage = FULL_COMPLETION_PERCENT,
+                    currentChapter = total,
+                    currentPosition = 0L
+                )
+            }
+        }
+    }
+
+    private fun persistCurrentComicPreferences() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val currentDefaults = defaultComicPreferences.value
+            preferencesStore.saveComicPreferences(
+                currentDefaults.copy(
+                    readingMode = state.readingMode,
+                    readingDirection = state.readingDirection,
+                    borderCropMode = state.borderCropMode,
+                    spreadMode = state.spreadMode,
+                    doubleTapZoomPreset = state.doubleTapZoomPreset,
+                    maxZoomScale = state.maxZoomScale,
+                    preExtractNextIssue = state.preExtractNextIssue
                 )
             )
         }
@@ -754,6 +908,7 @@ class ComicReaderViewModel @Inject constructor(
 
     companion object {
         private const val PREFS_SUBSCRIPTION_TIMEOUT_MS = 5000L
+        private const val FULL_COMPLETION_PERCENT = 100f
     }
 }
 
@@ -771,6 +926,18 @@ data class ComicReaderUiState(
     // Direction & Mode settings
     val readingDirection: ReadingDirection = ReadingDirection.LEFT_TO_RIGHT,
     val readingMode: ReadingMode = ReadingMode.PAGE_BY_PAGE,
+    val borderCropMode: ComicBorderCropMode = ComicBorderCropMode.OFF,
+    val spreadMode: ComicSpreadMode = ComicSpreadMode.SINGLE_PAGE,
+    val doubleTapZoomPreset: ComicDoubleTapZoomPreset = ComicDoubleTapZoomPreset.DETAIL_2_5X,
+    val maxZoomScale: Float = 8.0f,
+    val currentZoomScale: Float = 1.0f,
+    val preExtractNextIssue: Boolean = true,
+
+    // Series Queue
+    val seriesQueue: List<ComicSeriesIssue> = emptyList(),
+    val currentIssueIndex: Int = 0,
+    val nextIssueReady: Boolean = false,
+    val nextIssuePageCount: Int? = null,
     
     // Panel data
     val panels: List<ComicPanelData> = emptyList(),

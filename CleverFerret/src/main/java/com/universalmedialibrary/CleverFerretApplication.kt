@@ -84,8 +84,20 @@ class CleverFerretApplication : Application() {
         applicationScope.launch {
             handleAppUpgrade()
             initializePeriodicRemoteSync()
+            initializeSmartCollectionRefresh()
             runCatching { billingService.refreshEntitlements() }
                 .onFailure { Log.w(TAG, "Deferred billing entitlement refresh failed", it) }
+        }
+    }
+
+    private fun initializeSmartCollectionRefresh() {
+        try {
+            WorkScheduler.scheduleSmartCollectionRefresh(
+                context = this,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize periodic smart collection refresh", e)
         }
     }
 

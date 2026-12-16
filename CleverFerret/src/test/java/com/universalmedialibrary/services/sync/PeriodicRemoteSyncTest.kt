@@ -29,8 +29,10 @@ import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
+import com.universalmedialibrary.services.integration.emby.EmbySyncService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinApi
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
+import com.universalmedialibrary.services.integration.jellyfin.JellyfinSyncService
 import com.universalmedialibrary.services.plex.PlexAuthService
 import com.universalmedialibrary.services.plex.PlexSyncAdapter
 import com.universalmedialibrary.services.plex.PlexSyncService
@@ -306,12 +308,19 @@ class PeriodicRemoteSyncTest {
         assertTrue(sanitized.contains("[REDACTED]"))
     }
 
+    @Suppress("LongParameterList")
     private fun buildWorker(
         database: AppDatabase = mockk(relaxed = true),
         mutationDao: RemoteSyncMutationDao = mockk(relaxed = true),
         credentialManager: ServerCredentialManager = mockk(relaxed = true),
         jellyfinIntegration: JellyfinIntegrationService = mockk(relaxed = true),
-        plexSyncService: PlexSyncService = mockk(relaxed = true)
+        plexSyncService: PlexSyncService = mockk(relaxed = true),
+        jellyfinSyncService: JellyfinSyncService = mockk(relaxed = true) {
+            coEvery { syncAllServers() } returns Result.success(Unit)
+        },
+        embySyncService: EmbySyncService = mockk(relaxed = true) {
+            coEvery { syncAllServers() } returns Result.success(Unit)
+        }
     ): RemoteSyncWorker {
         val workerParams = mockk<WorkerParameters>(relaxed = true)
         every { workerParams.id } returns UUID.randomUUID()
@@ -325,7 +334,9 @@ class PeriodicRemoteSyncTest {
             jellyfinIntegrationService = jellyfinIntegration,
             embyIntegrationService = mockk<EmbyIntegrationService>(relaxed = true),
             calibreIntegrationService = mockk<CalibreIntegrationService>(relaxed = true),
-            plexSyncService = plexSyncService
+            plexSyncService = plexSyncService,
+            jellyfinSyncService = jellyfinSyncService,
+            embySyncService = embySyncService
         )
     }
 

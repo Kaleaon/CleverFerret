@@ -899,6 +899,13 @@ class AdvancedMusicPlayerService @Inject constructor(
         audioEffectsController.setBassBoost(strength)
     }
 
+    /**
+     * Enable/disable voice boost and configure target gain in millibels (0-1500)
+     */
+    fun setVoiceBoost(enabled: Boolean, gainMb: Int) {
+        audioEffectsController.setVoiceBoost(enabled, gainMb)
+    }
+
     fun setReplayGainEnabled(enabled: Boolean) {
         audioEffectsController.setReplayGainEnabled(enabled, currentTrack.value, ::applyReplayGain)
     }

@@ -175,4 +175,166 @@ class MediaDownloadWorkerTest {
         coVerify(exactly = 1) { mediaCacheManager.ensureCapacityForDownload(12L) }
         coVerify(exactly = 1) { mediaCacheManager.updateDownloadState(11L, DownloadState.FAILED, any()) }
     }
+
+    @Test
+    fun `doWork cleans stale temp file on HTTP error and non-media Content-Type and capacity rejections`() = runBlocking {
+        val targetHttp = File(tempFolder.root, "media_http_err.mp4")
+        val staleHttpTemp = File("${targetHttp.absolutePath}.tmp").apply { writeText("stale") }
+        val httpResult = runDownloadWithResponse(
+            itemId = 12L,
+            targetFile = targetHttp,
+            response = buildResponse("http://localhost/media/12", 500, "text/plain", "server error".toByteArray())
+        )
+        assertTrue(httpResult.result is ListenableWorker.Result.Failure)
+        assertFalse(staleHttpTemp.exists())
+        coVerify(exactly = 1) { httpResult.cacheManager.updateDownloadState(12L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 0) { httpResult.cacheManager.updateDownloadProgress(12L, any(), any(), DownloadState.CACHED) }
+
+        val targetHtml = File(tempFolder.root, "media_html_err.mp4")
+        val staleHtmlTemp = File("${targetHtml.absolutePath}.tmp").apply { writeText("stale") }
+        val htmlResult = runDownloadWithResponse(
+            itemId = 13L,
+            targetFile = targetHtml,
+            response = buildResponse("http://localhost/media/13", 200, "text/html", "<html>err</html>".toByteArray())
+        )
+        assertTrue(htmlResult.result is ListenableWorker.Result.Failure)
+        assertFalse(staleHtmlTemp.exists())
+        coVerify(exactly = 1) { htmlResult.cacheManager.updateDownloadState(13L, DownloadState.FAILED, any()) }
+
+        val targetCap = File(tempFolder.root, "media_cap_err.mp4")
+        val staleCapTemp = File("${targetCap.absolutePath}.tmp").apply { writeText("stale") }
+        val capResult = runDownloadWithResponse(
+            itemId = 14L,
+            targetFile = targetCap,
+            response = buildResponse("http://localhost/media/14", 200, "video/mp4", validMp4Payload()),
+            config = DownloadStubConfig(allowContentLengthCapacity = false)
+        )
+        assertTrue(capResult.result is ListenableWorker.Result.Failure)
+        assertFalse(staleCapTemp.exists())
+        coVerify(exactly = 1) { capResult.cacheManager.updateDownloadState(14L, DownloadState.FAILED, any()) }
+    }
+
+    @Test
+    fun `doWork fails and deletes temp file when rename to target fails`() = runBlocking {
+        val targetDir = File(tempFolder.root, "media_blocked.mp4").apply {
+            mkdirs()
+            File(this, "blocker.txt").writeText("prevent delete and rename")
+        }
+        val tempFile = File("${targetDir.absolutePath}.tmp")
+
+        val outcome = runDownloadWithResponse(
+            itemId = 15L,
+            targetFile = targetDir,
+            response = buildResponse("http://localhost/media/15", 200, "video/mp4", validMp4Payload())
+        )
+
+        assertTrue(outcome.result is ListenableWorker.Result.Failure)
+        assertFalse(tempFile.exists())
+        coVerify(exactly = 1) { outcome.cacheManager.updateDownloadState(15L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 0) { outcome.cacheManager.updateDownloadProgress(15L, any(), any(), DownloadState.CACHED) }
+        coVerify(exactly = 0) { outcome.mediaItemDao.updateAvailableStatus(15L, true) }
+    }
+
+    @Test
+    fun `doWork fails and skips cached state when temp file is missing before finalization`() = runBlocking {
+        val targetFile = File(tempFolder.root, "media_missing_tmp.mp4")
+        val tempFile = File("${targetFile.absolutePath}.tmp")
+
+        val outcome = runDownloadWithResponse(
+            itemId = 16L,
+            targetFile = targetFile,
+            response = buildResponse("http://localhost/media/16", 200, "video/mp4", validMp4Payload()),
+            config = DownloadStubConfig(onDownloadingProgress = { tempFile.delete() })
+        )
+
+        assertTrue(outcome.result is ListenableWorker.Result.Failure)
+        assertFalse(targetFile.exists())
+        coVerify(exactly = 1) { outcome.cacheManager.updateDownloadState(16L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 0) { outcome.cacheManager.updateDownloadProgress(16L, any(), any(), DownloadState.CACHED) }
+        coVerify(exactly = 0) { outcome.mediaItemDao.updateAvailableStatus(16L, true) }
+    }
+
+    @Test
+    fun `doWork deletes temp file after closing stream on mid-stream capacity abort`() = runBlocking {
+        val targetFile = File(tempFolder.root, "media_midstream_abort.mp4")
+        val tempFile = File("${targetFile.absolutePath}.tmp")
+
+        val outcome = runDownloadWithResponse(
+            itemId = 17L,
+            targetFile = targetFile,
+            response = buildResponse("http://localhost/media/17", 200, "video/mp4", validMp4Payload()),
+            config = DownloadStubConfig(storageAvailableDuringStream = false, allowMidStreamEviction = false)
+        )
+
+        assertTrue(outcome.result is ListenableWorker.Result.Failure)
+        assertFalse(tempFile.exists())
+        assertFalse(targetFile.exists())
+        coVerify(exactly = 1) { outcome.cacheManager.updateDownloadState(17L, DownloadState.FAILED, any()) }
+        coVerify(exactly = 0) { outcome.cacheManager.updateDownloadProgress(17L, any(), any(), DownloadState.CACHED) }
+        coVerify(exactly = 0) { outcome.mediaItemDao.updateAvailableStatus(17L, true) }
+    }
+
+    private data class DownloadOutcome(
+        val result: ListenableWorker.Result,
+        val cacheManager: MediaCacheManager,
+        val mediaItemDao: MediaItemDao
+    )
+
+    private data class DownloadStubConfig(
+        val allowContentLengthCapacity: Boolean = true,
+        val storageAvailableDuringStream: Boolean = true,
+        val allowMidStreamEviction: Boolean = true,
+        val onDownloadingProgress: (() -> Unit)? = null
+    )
+
+    private fun validMp4Payload(): ByteArray =
+        byteArrayOf(0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6D, 0x70, 0x34, 0x32)
+
+    private fun buildResponse(url: String, code: Int, contentType: String, payload: ByteArray): Response =
+        Response.Builder()
+            .request(Request.Builder().url(url).build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code in 200..299) "OK" else "Error")
+            .header("Content-Type", contentType)
+            .body(payload.toResponseBody(contentType.toMediaType()))
+            .build()
+
+    private suspend fun runDownloadWithResponse(
+        itemId: Long,
+        targetFile: File,
+        response: Response,
+        config: DownloadStubConfig = DownloadStubConfig()
+    ): DownloadOutcome {
+        val context = mockk<Context>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
+        val mediaItemDao = mockk<MediaItemDao>(relaxed = true)
+        val okHttpClient = mockk<OkHttpClient>(relaxed = true)
+        val call = mockk<Call>(relaxed = true)
+
+        every { params.inputData } returns workDataOf(
+            MediaDownloadWorker.KEY_ITEM_ID to itemId,
+            MediaDownloadWorker.KEY_REMOTE_URI to "jellyfin://1/$itemId",
+            MediaDownloadWorker.KEY_DOWNLOAD_URL to response.request.url.toString(),
+            MediaDownloadWorker.KEY_LOCAL_PATH to targetFile.absolutePath
+        )
+        coEvery { mediaCacheManager.ensureCapacityForDownload(any()) } returnsMany listOf(
+            true,
+            config.allowContentLengthCapacity,
+            config.allowMidStreamEviction
+        )
+        coEvery { mediaCacheManager.isStorageSpaceAvailable() } returns config.storageAvailableDuringStream
+        val progressHook = config.onDownloadingProgress
+        if (progressHook != null) {
+            coEvery {
+                mediaCacheManager.updateDownloadProgress(itemId, any(), any(), DownloadState.DOWNLOADING)
+            } coAnswers { progressHook() }
+        }
+        every { okHttpClient.newCall(any()) } returns call
+        every { call.execute() } returns response
+
+        val worker = MediaDownloadWorker(context, params, mediaCacheManager, mediaItemDao, okHttpClient)
+        return DownloadOutcome(worker.doWork(), mediaCacheManager, mediaItemDao)
+    }
 }

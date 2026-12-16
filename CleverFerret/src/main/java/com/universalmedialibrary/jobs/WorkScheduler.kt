@@ -19,6 +19,7 @@ import com.universalmedialibrary.workers.OfflineBufferingWorker
 import com.universalmedialibrary.workers.PlexSyncWorker
 import com.universalmedialibrary.workers.PodcastAutoDownloadWorker
 import com.universalmedialibrary.workers.ScheduledBackupWorker
+import com.universalmedialibrary.workers.SmartCollectionRefreshWorker
 import java.util.concurrent.TimeUnit
 
 object WorkScheduler {
@@ -29,6 +30,7 @@ object WorkScheduler {
     const val CALIBRE_SYNC_WORK_NAME = CalibreSyncWorker.UNIQUE_WORK_NAME
     const val SCHEDULED_BACKUP_WORK_NAME = ScheduledBackupWorker.UNIQUE_WORK_NAME
     const val PLEX_SYNC_WORK_NAME = PlexSyncWorker.UNIQUE_WORK_NAME
+    const val SMART_COLLECTION_REFRESH_WORK_NAME = SmartCollectionRefreshWorker.UNIQUE_WORK_NAME
     private const val REMOTE_SYNC_ONE_OFF_WORK_NAME = "remote_sync_worker"
     private const val REMOTE_SYNC_PERIODIC_WORK_NAME = "remote_server_periodic_sync"
     private const val MIN_PERIODIC_INTERVAL_MINUTES = 15L
@@ -553,5 +555,29 @@ object WorkScheduler {
                 message = "One-off Plex library sync scheduled"
             )
         )
+    }
+
+    fun scheduleSmartCollectionRefresh(
+        context: Context,
+        intervalMinutes: Long = SmartCollectionRefreshWorker.DEFAULT_INTERVAL_MINUTES,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.KEEP
+    ) {
+        val effectiveIntervalMinutes = intervalMinutes.coerceAtLeast(SmartCollectionRefreshWorker.MIN_INTERVAL_MINUTES)
+        val request = PeriodicWorkRequestBuilder<SmartCollectionRefreshWorker>(
+            effectiveIntervalMinutes,
+            TimeUnit.MINUTES
+        )
+            .addTag(SmartCollectionRefreshWorker.TAG_SMART_COLLECTION_REFRESH)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            SMART_COLLECTION_REFRESH_WORK_NAME,
+            policy,
+            request
+        )
+    }
+
+    fun cancelSmartCollectionRefresh(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(SMART_COLLECTION_REFRESH_WORK_NAME)
     }
 }

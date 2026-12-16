@@ -6,6 +6,7 @@ import com.universalmedialibrary.api.plugin.MediaType as PluginMediaType
 import com.universalmedialibrary.api.plugin.MetadataQuery
 import com.universalmedialibrary.api.plugin.MetadataSearchResult
 import com.universalmedialibrary.api.plugin.PluginRegistry
+import com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
@@ -23,8 +24,14 @@ import javax.inject.Singleton
  */
 @Singleton
 class RemoteEnrichmentProcessor @Inject constructor(
-    private val pluginRegistry: PluginRegistry
+    private val pluginRegistry: PluginRegistry,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) : MetadataPipelineProcessor {
+
+    constructor(pluginRegistry: PluginRegistry) : this(
+        pluginRegistry = pluginRegistry,
+        metadataNetworkPolicy = MetadataNetworkPolicy.permissive()
+    )
 
     override val stage: PipelineStage = PipelineStage.REMOTE_ENRICHMENT
     override val name: String = "RemoteEnrichmentProcessor"
@@ -37,12 +44,26 @@ class RemoteEnrichmentProcessor @Inject constructor(
     }
 
     override suspend fun process(context: CatalogingPipelineContext): CatalogingPipelineContext {
-        val common = context.normalizedCommon ?: return context
+        val common = context.normalizedCommon
+        if (common == null || !metadataNetworkPolicy.canAutoFetchRemoteMetadata()) {
+            return context
+        }
+
         val targetMediaType = mapToPluginMediaType(context.mediaType)
-
         val providers = getMatchingProviders(targetMediaType)
-        if (providers.isEmpty()) return context
+        return if (providers.isEmpty()) {
+            context
+        } else {
+            enrichFromProviders(context, common, targetMediaType, providers)
+        }
+    }
 
+    private suspend fun enrichFromProviders(
+        context: CatalogingPipelineContext,
+        common: com.universalmedialibrary.data.local.entity.MetadataCommon,
+        targetMediaType: PluginMediaType,
+        providers: List<com.universalmedialibrary.api.plugin.MetadataProviderPlugin>
+    ): CatalogingPipelineContext {
         val primaryCreator = context.rawMetadata?.creators?.firstOrNull()
             ?: context.musicTrackMetadata?.artist
 
