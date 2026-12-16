@@ -705,13 +705,16 @@ fun CleverFerretUnifiedTheme(
     CompositionLocalProvider(
         LocalMetallicGradient provides metallicGradient,
         LocalReduceMotion provides reduceMotion,
-        LocalIndication provides focusIndication
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = CleverFerretTypography,
-            content = content
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalIndication provides focusIndication,
+                content = content
+            )
+        }
     }
 }
 

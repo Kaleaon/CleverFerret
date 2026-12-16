@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.cleverferret.core.designsystem.accessibility.rememberLiveRegionManager
+import com.cleverferret.core.designsystem.accessibility.resolveContrastSafeFocusColor
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionManager
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionPolicy
@@ -62,7 +63,14 @@ fun CFTheme(
         KthemeThemeAdapterV1.adapt(kthemeSnapshot)
     }
 
-    val focusIndication = rememberFocusHighlightIndication(focusColor = palette.scheme.primary)
+    val focusRingColor = remember(palette.scheme.primary, palette.scheme.surface, palette.scheme.onSurface) {
+        resolveContrastSafeFocusColor(
+            preferredColor = palette.scheme.primary,
+            surfaceColor = palette.scheme.surface,
+            fallbackColor = palette.scheme.onSurface,
+        )
+    }
+    val focusIndication = rememberFocusHighlightIndication(focusColor = focusRingColor)
     val liveRegionManager = rememberLiveRegionManager()
     val snapshotProxy = rememberSnapshotThemeProxy(
         colorScheme = palette.scheme,
@@ -82,13 +90,16 @@ fun CFTheme(
         LocalSemanticTheme provides semanticTheme,
         LocalLiveRegionPolicy provides semanticTheme.liveRegion,
         LocalLiveRegionManager provides liveRegionManager,
-        LocalIndication provides focusIndication
     ) {
         MaterialTheme(
             colorScheme = palette.scheme,
             shapes = shapes,
             typography = typography,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalIndication provides focusIndication,
+                content = content,
+            )
+        }
     }
 }

@@ -1,6 +1,8 @@
 package com.universalmedialibrary.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -8,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 import com.universalmedialibrary.ui.media.navigation.MediaNavDestination
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,11 +56,20 @@ fun NavigationOverflowSheet(
             ) {
                 items(items, key = { it.preferenceId }) { item ->
                     val selected = currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val itemShape = RoundedCornerShape(12.dp)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .accessibleFocusRing(
+                                interactionSource = interactionSource,
+                                shape = itemShape
+                            )
+                            .clip(itemShape)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = LocalIndication.current
+                            ) {
                                 onItemClick(item)
                                 onDismissRequest()
                             }
@@ -125,11 +138,20 @@ fun MediaNavigationOverflowSheet(
             ) {
                 items(items, key = { it.id }) { item ->
                     val selected = currentRoute == item.route || currentRoute.startsWith("${item.route}/")
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val itemShape = RoundedCornerShape(12.dp)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .accessibleFocusRing(
+                                interactionSource = interactionSource,
+                                shape = itemShape
+                            )
+                            .clip(itemShape)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = LocalIndication.current
+                            ) {
                                 onItemClick(item)
                                 onDismissRequest()
                             }
