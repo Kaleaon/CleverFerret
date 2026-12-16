@@ -3,15 +3,16 @@ package com.universalmedialibrary.ui.media.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.dao.RadioStationDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.MediaItem as DbMediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.RadioStation
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
 import com.universalmedialibrary.data.repository.AudiobookRepository
@@ -20,6 +21,7 @@ import com.universalmedialibrary.data.repository.ComicRepository
 import com.universalmedialibrary.data.repository.MediaRepository
 import com.universalmedialibrary.data.repository.MusicRepository
 import com.universalmedialibrary.data.repository.UnifiedCollectionRepository
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.VideoRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
@@ -60,7 +62,9 @@ class MediaLibraryViewModelTest {
     private lateinit var podcastRepository: PodcastRepository
     private lateinit var podcastEpisodeDao: PodcastEpisodeDao
     private lateinit var radioStationDao: RadioStationDao
-    private lateinit var readingProgressDao: ReadingProgressDao
+    private lateinit var mediaProgressDao: MediaProgressDao
+    private lateinit var progressSyncJournalDao: ProgressSyncJournalDao
+    private lateinit var unifiedProgressRepository: UnifiedProgressRepository
     private lateinit var metadataDao: MetadataDao
     private lateinit var mediaItemDao: MediaItemDao
     private lateinit var unifiedCollectionRepository: UnifiedCollectionRepository
@@ -78,7 +82,12 @@ class MediaLibraryViewModelTest {
         podcastRepository = mockk(relaxed = true)
         podcastEpisodeDao = mockk(relaxed = true)
         radioStationDao = mockk(relaxed = true)
-        readingProgressDao = mockk(relaxed = true)
+        mediaProgressDao = mockk(relaxed = true)
+        progressSyncJournalDao = mockk(relaxed = true)
+        unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = progressSyncJournalDao
+        )
         metadataDao = mockk(relaxed = true)
         mediaItemDao = mockk(relaxed = true)
         unifiedCollectionRepository = mockk(relaxed = true)
@@ -95,7 +104,7 @@ class MediaLibraryViewModelTest {
         every { podcastRepository.getAllPodcasts() } returns flowOf(emptyList())
         every { podcastEpisodeDao.getAllRecentEpisodes(any()) } returns flowOf(emptyList())
         every { radioStationDao.getAllStations() } returns flowOf(emptyList())
-        every { readingProgressDao.getAllProgress() } returns flowOf(emptyList())
+        every { mediaProgressDao.getAllProgress() } returns flowOf(emptyList())
         every { unifiedCollectionRepository.getAllCollections() } returns flowOf(
             listOf(
                 UnifiedCollection(
@@ -107,7 +116,9 @@ class MediaLibraryViewModelTest {
         )
         coEvery { metadataDao.getMetadataCommonBatch(any()) } returns emptyList()
         coEvery { metadataDao.getCreatorsBatch(any()) } returns emptyList()
-        coEvery { readingProgressDao.getProgressByItemIdSnapshot(any()) } returns null
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(any()) } returns null
+        coEvery { mediaProgressDao.getProgressSnapshot(any(), any()) } returns null
+        coEvery { progressSyncJournalDao.getLatestSequenceNumber(any()) } returns null
     }
 
     @After
@@ -127,7 +138,7 @@ class MediaLibraryViewModelTest {
         podcastRepository = podcastRepository,
         podcastEpisodeDao = podcastEpisodeDao,
         radioStationDao = radioStationDao,
-        readingProgressDao = readingProgressDao,
+        unifiedProgressRepository = unifiedProgressRepository,
         metadataDao = metadataDao,
         mediaItemDao = mediaItemDao,
         unifiedCollectionRepository = unifiedCollectionRepository
@@ -276,10 +287,10 @@ class MediaLibraryViewModelTest {
         )
 
         every { bookRepository.getAllBooks() } returns flowOf(listOf(unreadBook, inProgressBook, completedBook))
-        every { readingProgressDao.getAllProgress() } returns flowOf(
+        every { mediaProgressDao.getAllProgress() } returns flowOf(
             listOf(
-                ReadingProgress(itemId = 2L, percentage = 45f, lastUpdate = now - 1_000L),
-                ReadingProgress(itemId = 3L, percentage = 100f, isCompleted = true, lastUpdate = now)
+                MediaProgress(mediaItemId = "2", mediaType = "BOOK", percentage = 0.45f, lastUpdated = now - 1_000L),
+                MediaProgress(mediaItemId = "3", mediaType = "BOOK", percentage = 1.0f, isCompleted = true, lastUpdated = now)
             )
         )
         coEvery { metadataDao.getMetadataCommonBatch(any()) } returns listOf(
@@ -377,7 +388,8 @@ class MediaLibraryViewModelTest {
         viewModel.enterSelectionMode("101")
         viewModel.bulkMarkCompleted()
         advanceUntilIdle()
-        coVerify { readingProgressDao.upsert(match { it.itemId == 101L && it.isCompleted }) }
+        coVerify { mediaProgressDao.upsertProgress(match { it.mediaItemId == "101" && it.isCompleted }) }
+        coVerify { progressSyncJournalDao.insert(match { it.itemId == "101" && it.actionType == UnifiedProgressRepository.ACTION_STOP }) }
 
         viewModel.enterSelectionMode("101")
         viewModel.bulkAddToCollection(10L)

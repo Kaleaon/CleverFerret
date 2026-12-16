@@ -3,9 +3,9 @@ package com.universalmedialibrary.services.media
 import android.util.Log
 import android.content.Context
 import android.net.Uri
-import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.services.exoplayer.ExoPlayerCacheFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,7 +44,7 @@ class UniversalMediaPlayerService @Inject constructor(
     private val mediaSessionManager: MediaSessionManager,
     private val mediaContentResolver: MediaContentResolver,
     private val exoPlayerCacheFactory: ExoPlayerCacheFactory,
-    private val mediaProgressDao: MediaProgressDao
+    private val unifiedProgressRepository: UnifiedProgressRepository
 ) {
 
     private var exoPlayer: ExoPlayer? = null
@@ -386,7 +386,14 @@ class UniversalMediaPlayerService @Inject constructor(
 
         return try {
             withContext(ioDispatcher) {
-                mediaProgressDao.upsertProgress(progress)
+                unifiedProgressRepository.upsertProgress(
+                    progress = progress,
+                    actionType = if (completed) {
+                        UnifiedProgressRepository.ACTION_STOP
+                    } else {
+                        UnifiedProgressRepository.ACTION_PROGRESS
+                    }
+                )
             }
             lastPersistedAtMs = now
             true

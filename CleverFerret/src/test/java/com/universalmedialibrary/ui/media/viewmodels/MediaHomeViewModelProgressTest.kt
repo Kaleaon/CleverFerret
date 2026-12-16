@@ -2,6 +2,7 @@ package com.universalmedialibrary.ui.media.viewmodels
 
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.entity.MediaItem as DbMediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.repository.AudiobookRepository
@@ -10,6 +11,7 @@ import com.universalmedialibrary.data.repository.CollectionRepository
 import com.universalmedialibrary.data.repository.ComicRepository
 import com.universalmedialibrary.data.repository.MusicRepository
 import com.universalmedialibrary.data.repository.SettingsRepository
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.VideoRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
@@ -142,6 +144,10 @@ class MediaHomeViewModelProgressTest {
         val mediaProgressDao = mockk<MediaProgressDao>().apply {
             every { getInProgressItems() } returns flowOf(progressList)
         }
+        val unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = mockk<ProgressSyncJournalDao>(relaxed = true)
+        )
         val stagedMetadataCandidateDao = mockk<com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao>().apply {
             every { observePendingCandidateCount() } returns flowOf(0)
         }
@@ -157,7 +163,7 @@ class MediaHomeViewModelProgressTest {
             webFictionRepository = webFictionRepository,
             serviceAvailabilityManager = serviceAvailabilityManager,
             settingsRepository = settingsRepository,
-            mediaProgressDao = mediaProgressDao,
+            unifiedProgressRepository = unifiedProgressRepository,
             stagedMetadataCandidateDao = stagedMetadataCandidateDao
         )
     }

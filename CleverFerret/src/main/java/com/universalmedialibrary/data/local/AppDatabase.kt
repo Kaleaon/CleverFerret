@@ -225,7 +225,7 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ScanMutationJournal::class
 
     ],
-    version = 56,
+    version = 57,
     exportSchema = false
 )
 @TypeConverters(

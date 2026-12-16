@@ -197,4 +197,59 @@ class SyncViewModelTest {
         assertThat(viewModel.uiState.value.showSyncComplete).isTrue()
         assertThat(viewModel.uiState.value.error).isNull()
     }
+
+    @Test
+    fun testAutoSyncAndWifiOnlyTogglesAreIndependent() = runTest {
+        val viewModel = SyncViewModel(cloudSyncEngine, context)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val initial = viewModel.syncOptions.value
+        assertThat(initial.autoSync).isTrue()
+        assertThat(initial.syncOnlyOnWifi).isTrue()
+
+        viewModel.toggleAutoSync(false)
+        assertThat(viewModel.syncOptions.value.autoSync).isFalse()
+        assertThat(viewModel.syncOptions.value.syncOnlyOnWifi).isTrue()
+
+        viewModel.toggleWifiOnly(false)
+        assertThat(viewModel.syncOptions.value.autoSync).isFalse()
+        assertThat(viewModel.syncOptions.value.syncOnlyOnWifi).isFalse()
+
+        viewModel.toggleAutoSync(true)
+        assertThat(viewModel.syncOptions.value.autoSync).isTrue()
+        assertThat(viewModel.syncOptions.value.syncOnlyOnWifi).isFalse()
+    }
+
+    @Test
+    fun testWebDavConfigureAndConnectionTestUpdatesState() = runTest {
+        val webDavService = io.mockk.mockk<com.universalmedialibrary.services.cloud.WebDavService>(relaxed = true)
+        coEvery { webDavService.isServerConfigured() } returns false
+        coEvery { webDavService.getConfiguredServerUrl() } returns null
+        coEvery { webDavService.getConfiguredUsername() } returns null
+        coEvery {
+            webDavService.connect("https://dav.example.com/remote.php/dav/files/alice", "alice", "secret")
+        } returns true
+        coEvery { webDavService.testConnection() } returns Result.success(Unit)
+
+        val viewModel = SyncViewModel(cloudSyncEngine, webDavService, context)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.configureWebDav(
+            serverUrl = "https://dav.example.com/remote.php/dav/files/alice",
+            username = "alice",
+            password = "secret"
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.webDavConfigured).isTrue()
+        assertThat(state.webDavServerUrl).isEqualTo("https://dav.example.com/remote.php/dav/files/alice")
+        assertThat(state.webDavUsername).isEqualTo("alice")
+        assertThat(state.webDavConnectionState).isEqualTo(WebDavConnectionState.CONNECTED)
+
+        viewModel.testWebDavConnection()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertThat(viewModel.uiState.value.webDavConnectionState).isEqualTo(WebDavConnectionState.CONNECTED)
+        assertThat(viewModel.uiState.value.webDavStatusMessage).isEqualTo("Connection verified")
+    }
 }

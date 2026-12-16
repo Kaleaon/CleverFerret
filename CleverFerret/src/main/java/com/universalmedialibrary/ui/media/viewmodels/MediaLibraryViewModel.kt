@@ -7,12 +7,12 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import com.universalmedialibrary.data.local.dao.RadioStationDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.FanfictionStoryEntity
 import com.universalmedialibrary.data.local.entity.MediaItem as DbMediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.RadioStation
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.AudiobookRepository
 import com.universalmedialibrary.data.repository.BookRepository
 import com.universalmedialibrary.data.repository.ComicRepository
@@ -67,7 +67,7 @@ class MediaLibraryViewModel @Inject constructor(
     private val podcastRepository: PodcastRepository,
     private val podcastEpisodeDao: PodcastEpisodeDao,
     private val radioStationDao: RadioStationDao,
-    private val readingProgressDao: ReadingProgressDao,
+    private val unifiedProgressRepository: UnifiedProgressRepository,
     private val metadataDao: MetadataDao,
     private val mediaItemDao: MediaItemDao,
     private val unifiedCollectionRepository: UnifiedCollectionRepository
@@ -272,34 +272,20 @@ class MediaLibraryViewModel @Inject constructor(
         val selectedIds = _uiState.value.selectedItemIds
         if (selectedIds.isEmpty()) return
         val now = System.currentTimeMillis()
+        val fallbackMediaType = _mediaType.value.name
 
         viewModelScope.launch {
             selectedIds.mapNotNull { it.toLongOrNull() }.forEach { itemId ->
-                val existing = readingProgressDao.getProgressByItemIdSnapshot(itemId)
+                val itemIdKey = itemId.toString()
+                val existing = unifiedProgressRepository.getProgressByItemIdSnapshot(itemIdKey)
                 val targetCompleted = !(existing?.isCompleted ?: false)
-                if (existing != null) {
-                    readingProgressDao.upsert(
-                        existing.copy(
-                            isCompleted = targetCompleted,
-                            percentage = if (targetCompleted) PERCENT_MAX else 0f,
-                            completedDate = if (targetCompleted) now else null,
-                            lastUpdate = now,
-                            lastModified = now
-                        )
-                    )
-                } else {
-                    readingProgressDao.upsert(
-                        ReadingProgress(
-                            itemId = itemId,
-                            percentage = PERCENT_MAX,
-                            isCompleted = true,
-                            completedDate = now,
-                            startedDate = now,
-                            lastUpdate = now,
-                            lastModified = now
-                        )
-                    )
-                }
+                val mediaType = existing?.mediaType ?: fallbackMediaType
+                unifiedProgressRepository.markCompleted(
+                    mediaItemId = itemIdKey,
+                    mediaType = mediaType,
+                    isCompleted = targetCompleted,
+                    lastUpdated = now
+                )
             }
             clearSelection()
             _refreshTrigger.update { it + 1 }
@@ -371,7 +357,7 @@ class MediaLibraryViewModel @Inject constructor(
                 musicRepository.albums,
                 musicRepository.tracks,
                 mediaRepository.getMediaItemsByType("MUSIC_TRACK"),
-                readingProgressDao.getAllProgress()
+                unifiedProgressRepository.getAllProgress()
             ) { albums, tracks, dbTracks, progressList ->
                 val entries = when {
                     albums.isNotEmpty() -> mapMusicAlbumEntries(albums)
@@ -405,7 +391,7 @@ class MediaLibraryViewModel @Inject constructor(
         params: Params
     ): Flow<List<MediaItem>> = combine(
         itemsFlow,
-        readingProgressDao.getAllProgress()
+        unifiedProgressRepository.getAllProgress()
     ) { items, progressList ->
         val entries = mapDbEntries(items, progressList, params.mediaType)
         applyFilterAndSort(entries, params)
@@ -417,13 +403,14 @@ class MediaLibraryViewModel @Inject constructor(
 
     private suspend fun mapDbEntries(
         items: List<DbMediaItem>,
-        progressList: List<ReadingProgress>,
+        progressList: List<MediaProgress>,
         mediaType: MediaType
     ): List<EnrichedLibraryEntry> {
         if (items.isEmpty()) return emptyList()
 
         val itemIds = items.map { it.itemId }
-        val progressByItem = progressList.associateBy { it.itemId }
+        val progressByKey = progressList.associateBy { it.mediaItemId to it.mediaType.uppercase() }
+        val progressByItem = progressList.associateBy { it.mediaItemId }
         val commonByItem = metadataDao.getMetadataCommonBatch(itemIds)
             .filter { it.isVerified }
             .associateBy { it.itemId }
@@ -436,7 +423,8 @@ class MediaLibraryViewModel @Inject constructor(
 
         return items.map { db ->
             val metadata = commonByItem[db.itemId]
-            val progressRow = progressByItem[db.itemId]
+            val itemKey = db.itemId.toString()
+            val progressRow = progressByKey[itemKey to db.mediaType.uppercase()] ?: progressByItem[itemKey]
             val book = booksByItem[db.itemId]
             val movie = moviesByItem[db.itemId]
             val track = tracksByItem[db.itemId]
@@ -458,7 +446,7 @@ class MediaLibraryViewModel @Inject constructor(
                 ?: movie?.runtime?.toLong()?.times(MS_PER_MINUTE)
             val durationText = formatDurationOrPages(durationMs, book?.pageCount ?: book?.printLength)
             val lastReadOrPlayedAt = listOfNotNull(
-                progressRow?.lastUpdate?.takeIf { it > 0L },
+                progressRow?.lastUpdated?.takeIf { it > 0L },
                 book?.lastReadDate?.takeIf { it > 0L },
                 movie?.watchedDate?.takeIf { it > 0L },
                 db.lastPlayed.takeIf { it > 0L }
@@ -749,12 +737,14 @@ class MediaLibraryViewModel @Inject constructor(
     }
 
     private fun resolveProgress(
-        readingProgress: ReadingProgress?,
+        mediaProgress: MediaProgress?,
         bookProgress: Float?,
         movieProgress: Float?
     ): Float {
+        if (mediaProgress != null) {
+            return mediaProgress.normalizedPercentage()
+        }
         val raw = when {
-            readingProgress != null -> readingProgress.percentage
             bookProgress != null && bookProgress > 0f -> bookProgress
             movieProgress != null && movieProgress > 0f -> movieProgress
             else -> 0f

@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -100,29 +101,82 @@ class WebDavClient @Inject constructor(
     }
 
     /**
-     * Download a file from WebDAV server
+     * Download a file from WebDAV server.
+     * Copies the response body into memory before closing the OkHttp response so callers
+     * always receive a readable stream.
      */
-    suspend fun downloadFile(remotePath: String): Result<InputStream> = withContext(Dispatchers.IO) {
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun downloadFile(remotePath: String): Result<InputStream> {
+        return downloadBytes(remotePath).map { ByteArrayInputStream(it) }
+    }
+
+    /**
+     * Download raw bytes from WebDAV server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun downloadBytes(remotePath: String): Result<ByteArray> = withContext(Dispatchers.IO) {
         try {
-            val url = "$baseUrl${remotePath.ensureStartsWithSlash()}"
-            
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", credentials)
-                .build()
-            
-            okHttpClient.newCall(request).execute().use { response ->
+            val url = buildRequestUrl(remotePath)
+
+            val requestBuilder = Request.Builder().url(url)
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
+
+            timedOkHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        Exception("Download failed: ${response.code} ${response.message}")
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Download failed: ${response.code} ${response.message}"
+                        )
                     )
                 }
-                
-                val inputStream = response.body?.byteStream() ?: return@withContext Result.failure(
+
+                val bytes = response.body?.bytes() ?: return@withContext Result.failure(
                     Exception("Empty response body")
                 )
-                
-                Result.success(inputStream)
+
+                Result.success(bytes)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Upload raw bytes (such as JSON sync deltas) directly to WebDAV server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun uploadBytes(
+        data: ByteArray,
+        remotePath: String,
+        contentType: String = "application/json"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val url = buildRequestUrl(remotePath)
+            val requestBody = data.toRequestBody(contentType.toMediaType())
+
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .put(requestBody)
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
+
+            timedOkHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Upload failed: ${response.code} ${response.message}"
+                        )
+                    )
+                }
+
+                Result.success(Unit)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -198,18 +252,23 @@ class WebDavClient @Inject constructor(
      */
     suspend fun createDirectory(path: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val url = "$baseUrl${path.ensureStartsWithSlash()}"
+            val url = buildRequestUrl(path)
             
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .method("MKCOL", null)
-                .header("Authorization", credentials)
-                .build()
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
             
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful && response.code != 405) { // 405 means already exists
+            timedOkHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && response.code != HTTP_METHOD_NOT_ALLOWED) { // 405 means already exists
                     return@withContext Result.failure(
-                        Exception("Create directory failed: ${response.code} ${response.message}")
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Create directory failed: ${response.code} ${response.message}"
+                        )
                     )
                 }
                 
@@ -384,8 +443,17 @@ class WebDavClient @Inject constructor(
 
     companion object {
         private const val WEBDAV_TIMEOUT_SECONDS = 10L
+        private const val HTTP_METHOD_NOT_ALLOWED = 405
     }
 }
+
+/**
+ * Structured HTTP error returned by WebDAV operations.
+ */
+class WebDavHttpException(
+    val statusCode: Int,
+    message: String
+) : Exception(message)
 
 /**
  * Data class representing a WebDAV file or directory
