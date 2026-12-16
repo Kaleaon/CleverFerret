@@ -7,6 +7,7 @@ import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.YaaccServer
+import com.universalmedialibrary.data.local.entity.isPrivateOrLocalHost
 import com.universalmedialibrary.data.local.entity.parseServerUrl
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.jobs.WorkScheduler
@@ -220,17 +221,29 @@ class MediaServerSettingsViewModel @Inject constructor(
         }
     }
 
+    private fun validateRemoteTransport(scheme: String, host: String): String? {
+        return if (scheme == "http" && !isPrivateOrLocalHost(host)) {
+            "Cleartext HTTP is only allowed for private local network servers. Use https:// for remote servers."
+        } else {
+            null
+        }
+    }
+
     private suspend fun addJellyfinServer(
         name: String,
         url: String,
         username: String,
         password: String
     ) {
-        val parsed = parseServerUrl(url, defaultScheme = "http", defaultPort = DEFAULT_JELLYFIN_PORT)
+        val parsed = parseServerUrl(url, defaultScheme = "https", defaultPort = DEFAULT_JELLYFIN_PORT)
             .getOrElse { error ->
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val authResult = mediaServerRepository.authenticateJellyfin(parsed.url, username.trim(), password)
         if (authResult.isFailure) {
@@ -272,11 +285,15 @@ class MediaServerSettingsViewModel @Inject constructor(
         username: String,
         password: String
     ) {
-        val parsed = parseServerUrl(url, defaultScheme = "http", defaultPort = DEFAULT_EMBY_PORT)
+        val parsed = parseServerUrl(url, defaultScheme = "https", defaultPort = DEFAULT_EMBY_PORT)
             .getOrElse { error ->
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val authResult = mediaServerRepository.authenticateEmby(parsed.url, username.trim(), password)
         if (authResult.isFailure) {
@@ -322,6 +339,10 @@ class MediaServerSettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val server = PlexServer(
             name = name.trim(),

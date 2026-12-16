@@ -393,7 +393,7 @@ class JellyfinSyncService @Inject constructor(
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
 
                             // Create metadata
-                            val thumbnailUrl = getJellyfinImageUrl(serverUrl, itemId, server.apiKey ?: "")
+                            val thumbnailUrl = getJellyfinImageUrl(serverUrl, itemId)
                             val metadata = MetadataCommon(
                                 itemId = localItemId,
                                 title = name,
@@ -401,7 +401,7 @@ class JellyfinSyncService @Inject constructor(
                             )
 
                             metadataDao.insertMetadataCommon(metadata)
-                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
+                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download"
                             if (!cacheCapacityExhausted && downloadScheduler != null) {
                                 val scheduled = downloadScheduler.scheduleDownload(
                                     com.universalmedialibrary.services.cache.MediaDownloadRequest(
@@ -474,8 +474,8 @@ class JellyfinSyncService @Inject constructor(
         }
     }
 
-    private fun getJellyfinImageUrl(serverUrl: String, itemId: String, token: String): String {
-        return "$serverUrl/Items/$itemId/Images/Primary?api_key=$token"
+    private fun getJellyfinImageUrl(serverUrl: String, itemId: String): String {
+        return "$serverUrl/Items/$itemId/Images/Primary"
     }
 
     fun disconnectServer() {

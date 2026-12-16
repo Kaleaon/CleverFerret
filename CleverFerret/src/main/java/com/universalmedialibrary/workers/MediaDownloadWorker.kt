@@ -9,6 +9,7 @@ import androidx.work.workDataOf
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.services.cache.MediaCacheManager
+import com.universalmedialibrary.services.cache.RemoteDownloadAuthHeaderResolver
 import com.universalmedialibrary.services.plex.PlexUrlUtils
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -27,7 +28,8 @@ class MediaDownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val mediaCacheManager: MediaCacheManager,
     private val mediaItemDao: MediaItemDao,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val authHeaderResolver: RemoteDownloadAuthHeaderResolver
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -96,12 +98,16 @@ class MediaDownloadWorker @AssistedInject constructor(
         targetFile.parentFile?.mkdirs()
 
         return try {
-            val request = Request.Builder()
-                .url(downloadUrl)
-                .build()
+            val cleanUrl = PlexUrlUtils.stripAuthQueryParams(downloadUrl)
+            val authHeaders = authHeaderResolver.resolveHeadersForRemoteUri(remoteUri)
+            val requestBuilder = Request.Builder().url(cleanUrl)
+            authHeaders.forEach { (name, value) ->
+                requestBuilder.header(name, value)
+            }
+            val request = requestBuilder.build()
 
             val streamFailure = okHttpClient.newCall(request).execute().use { response ->
-                processDownloadResponse(itemId, downloadUrl, response, tempFile)
+                processDownloadResponse(itemId, cleanUrl, response, tempFile)
             }
             if (streamFailure != null) {
                 return streamFailure

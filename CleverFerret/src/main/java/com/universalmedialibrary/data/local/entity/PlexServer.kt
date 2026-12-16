@@ -26,6 +26,7 @@ data class PlexServer(
     val scheme: String = "https",
     val basePath: String = ""
 ) {
+    val useHttps: Boolean get() = scheme.equals("https", ignoreCase = true)
     val url: String get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
     val accessToken: String get() = token
 }

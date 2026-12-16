@@ -10,11 +10,13 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.repository.SettingsRepository
+import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import com.universalmedialibrary.jobs.JobContractType
 import com.universalmedialibrary.jobs.JobExecutionState
 import com.universalmedialibrary.jobs.JobStatusBus
 import com.universalmedialibrary.jobs.JobStatusEvent
 import com.universalmedialibrary.services.cache.MediaCacheManager
+import com.universalmedialibrary.services.plex.PlexUrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,14 +57,20 @@ class OfflineBufferingWorker(
         val mediaItem = mediaItemDao.getMediaItemById(itemId) ?: return@withContext Result.failure()
         val settingsRepository = SettingsRepository(applicationContext)
         val mediaCacheManager = MediaCacheManager(applicationContext, db.mediaCacheDao(), settingsRepository)
+        val credentialVault = EncryptedCredentialVault(applicationContext)
 
         executeBuffering(
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { buildStreamUrl(db, mediaItem.filePath) }
+            streamRequestProvider = { buildStreamRequest(db, credentialVault, mediaItem.filePath) }
         )
     }
+
+    internal data class ResolvedStreamRequest(
+        val url: String,
+        val headers: Map<String, String> = emptyMap()
+    )
 
     private data class BufferingContext(
         val mediaItem: MediaItem,
@@ -74,7 +82,7 @@ class OfflineBufferingWorker(
         mediaItem: MediaItem,
         mediaItemDao: MediaItemDao,
         mediaCacheManager: MediaCacheManager,
-        streamUrlProvider: suspend () -> String?
+        streamRequestProvider: suspend () -> ResolvedStreamRequest?
     ): Result {
         val ctx = BufferingContext(mediaItem, mediaItemDao, mediaCacheManager)
         val existingCachedFile = resolveExistingCachedFile(mediaItem, mediaCacheManager)
@@ -92,13 +100,13 @@ class OfflineBufferingWorker(
         publishJobEvent(JobExecutionState.RUNNING, "Buffering ${mediaItem.fileName}...")
         mediaItemDao.updateDownloadStatus(mediaItem.itemId, "DOWNLOADING", 0.0f)
 
-        val streamUrl = streamUrlProvider()
-        return if (streamUrl == null) {
+        val streamRequest = streamRequestProvider()
+        return if (streamRequest == null) {
             mediaItemDao.updateDownloadStatus(mediaItem.itemId, "FAILED", 0.0f)
             publishJobEvent(JobExecutionState.FAILED, "Failed to resolve stream URL for ${mediaItem.fileName}")
             Result.failure()
         } else {
-            prepareAndDownload(ctx, streamUrl)
+            prepareAndDownload(ctx, streamRequest)
         }
     }
 
@@ -107,12 +115,16 @@ class OfflineBufferingWorker(
         INSUFFICIENT_CAPACITY
     }
 
-    private suspend fun prepareAndDownload(ctx: BufferingContext, streamUrl: String): Result {
+    private suspend fun prepareAndDownload(
+        ctx: BufferingContext,
+        streamRequest: ResolvedStreamRequest
+    ): Result {
         val mediaItem = ctx.mediaItem
+        val cleanUrl = PlexUrlUtils.stripAuthQueryParams(streamRequest.url)
         val cacheItem = ctx.mediaCacheManager.registerDownloadRequest(
             itemId = mediaItem.itemId,
             remoteUri = mediaItem.filePath,
-            downloadUrl = streamUrl,
+            downloadUrl = cleanUrl,
             fileName = mediaItem.fileName.ifBlank { "buffer_${mediaItem.itemId}" },
             fileExtension = mediaItem.fileExtension.ifBlank { "tmp" }
         )
@@ -124,7 +136,12 @@ class OfflineBufferingWorker(
         }
 
         targetFile.parentFile?.mkdirs()
-        return downloadToManagedCache(ctx, streamUrl, targetFile, tempFile)
+        return downloadToManagedCache(
+            ctx = ctx,
+            streamRequest = streamRequest.copy(url = cleanUrl),
+            targetFile = targetFile,
+            tempFile = tempFile
+        )
     }
 
     private suspend fun resolveExistingCachedFile(
@@ -139,7 +156,7 @@ class OfflineBufferingWorker(
 
     private suspend fun downloadToManagedCache(
         ctx: BufferingContext,
-        streamUrl: String,
+        streamRequest: ResolvedStreamRequest,
         targetFile: File,
         tempFile: File
     ): Result {
@@ -147,7 +164,7 @@ class OfflineBufferingWorker(
         ctx.mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.DOWNLOADING)
 
         return try {
-            val connection = openStreamConnection(streamUrl)
+            val connection = openStreamConnection(streamRequest.url, streamRequest.headers)
             try {
                 val preWriteFailure = validateConnectionAndCapacity(ctx, connection, tempFile)
                 if (preWriteFailure != null) {
@@ -169,11 +186,17 @@ class OfflineBufferingWorker(
         }
     }
 
-    private fun openStreamConnection(streamUrl: String): HttpURLConnection {
+    private fun openStreamConnection(
+        streamUrl: String,
+        headers: Map<String, String>
+    ): HttpURLConnection {
         return (URL(streamUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             requestMethod = "GET"
+            headers.forEach { (name, value) ->
+                setRequestProperty(name, value)
+            }
             connect()
         }
     }
@@ -357,35 +380,90 @@ class OfflineBufferingWorker(
         )
     }
 
-    private suspend fun buildStreamUrl(db: AppDatabase, filePath: String): String? {
-        val uri = Uri.parse(filePath)
-        val scheme = uri.scheme ?: return null
-        val host = uri.host ?: return null
-        val pathSegments = uri.pathSegments ?: emptyList()
-
-        return when (scheme) {
-            "jellyfin" -> {
-                val serverId = host.toLongOrNull() ?: return null
-                val itemId = pathSegments.firstOrNull() ?: return null
-                val server = db.jellyfinServerDao().getById(serverId) ?: return null
-                "${server.url}/Items/$itemId/Download?api_key=${server.apiKey}"
-            }
-            "emby" -> {
-                val serverId = host.toLongOrNull() ?: return null
-                val itemId = pathSegments.firstOrNull() ?: return null
-                val server = db.embyServerDao().getById(serverId) ?: return null
-                "${server.url}/Items/$itemId/Download?api_key=${server.apiKey}"
-            }
-            "plex" -> {
-                val machineId = host
-                val ratingKey = pathSegments.firstOrNull() ?: return null
-                val server = db.plexServerDao().getServerByMachineId(machineId)
-                    ?: db.plexServerDao().getFirstActiveServer()
-                    ?: return null
-                "${server.url}/library/parts/$ratingKey/file?X-Plex-Token=${server.token}"
-            }
-            "http", "https" -> filePath
+    internal suspend fun buildStreamRequest(
+        db: AppDatabase,
+        credentialVault: EncryptedCredentialVault,
+        filePath: String
+    ): ResolvedStreamRequest? {
+        val uri = Uri.parse(filePath) ?: return null
+        val scheme = uri.scheme
+        val host = uri.host
+        val firstSegment = uri.pathSegments?.firstOrNull()
+        return when {
+            scheme == null || host == null -> null
+            scheme == "jellyfin" -> buildJellyfinStreamRequest(db, credentialVault, host, firstSegment)
+            scheme == "emby" -> buildEmbyStreamRequest(db, credentialVault, host, firstSegment)
+            scheme == "plex" -> buildPlexStreamRequest(db, credentialVault, host, firstSegment)
+            scheme == "http" || scheme == "https" -> ResolvedStreamRequest(
+                url = PlexUrlUtils.stripAuthQueryParams(filePath)
+            )
             else -> null
+        }
+    }
+
+    private suspend fun buildJellyfinStreamRequest(
+        db: AppDatabase,
+        credentialVault: EncryptedCredentialVault,
+        host: String,
+        itemId: String?
+    ): ResolvedStreamRequest? {
+        val serverId = host.toLongOrNull() ?: return null
+        val server = if (itemId != null) db.jellyfinServerDao().getById(serverId) else null
+        return server?.let {
+            val token = credentialVault.getJellyfinApiKey(serverId)?.takeIf { t -> t.isNotBlank() }
+                ?: it.apiKey.orEmpty()
+            ResolvedStreamRequest(
+                url = "${it.url}/Items/$itemId/Download",
+                headers = embyStyleHeaders(token)
+            )
+        }
+    }
+
+    private suspend fun buildEmbyStreamRequest(
+        db: AppDatabase,
+        credentialVault: EncryptedCredentialVault,
+        host: String,
+        itemId: String?
+    ): ResolvedStreamRequest? {
+        val serverId = host.toLongOrNull() ?: return null
+        val server = if (itemId != null) db.embyServerDao().getById(serverId) else null
+        return server?.let {
+            val token = credentialVault.getEmbyApiKey(serverId)?.takeIf { t -> t.isNotBlank() }
+                ?: it.apiKey.orEmpty()
+            ResolvedStreamRequest(
+                url = "${it.url}/Items/$itemId/Download",
+                headers = embyStyleHeaders(token)
+            )
+        }
+    }
+
+    private suspend fun buildPlexStreamRequest(
+        db: AppDatabase,
+        credentialVault: EncryptedCredentialVault,
+        machineId: String,
+        ratingKey: String?
+    ): ResolvedStreamRequest? {
+        val server = if (ratingKey != null) {
+            db.plexServerDao().getServerByMachineId(machineId) ?: db.plexServerDao().getFirstActiveServer()
+        } else {
+            null
+        }
+        return server?.let {
+            val token = credentialVault.getPlexToken(it.serverId)?.takeIf { t -> t.isNotBlank() }
+                ?: it.token
+            val headers = if (token.isNotBlank()) mapOf("X-Plex-Token" to token) else emptyMap()
+            ResolvedStreamRequest(
+                url = PlexUrlUtils.buildMediaStreamPartUrl(it, ratingKey!!),
+                headers = headers
+            )
+        }
+    }
+
+    private fun embyStyleHeaders(token: String): Map<String, String> {
+        return if (token.isNotBlank()) {
+            mapOf("X-Emby-Token" to token, "X-MediaBrowser-Token" to token)
+        } else {
+            emptyMap()
         }
     }
 }

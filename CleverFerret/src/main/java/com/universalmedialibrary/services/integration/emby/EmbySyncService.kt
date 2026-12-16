@@ -411,7 +411,7 @@ class EmbySyncService @Inject constructor(
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
 
                             // Create metadata
-                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId, server.apiKey ?: "")
+                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId)
                             val metadata = MetadataCommon(
                                 itemId = localItemId,
                                 title = name,
@@ -420,7 +420,7 @@ class EmbySyncService @Inject constructor(
                             )
 
                             metadataDao.insertMetadataCommon(metadata)
-                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
+                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download"
                             if (!cacheCapacityExhausted && downloadScheduler != null) {
                                 val scheduled = downloadScheduler.scheduleDownload(
                                     com.universalmedialibrary.services.cache.MediaDownloadRequest(
@@ -484,8 +484,8 @@ class EmbySyncService @Inject constructor(
         }
     }
 
-    private fun getEmbyImageUrl(serverUrl: String, itemId: String, token: String): String {
-        return "$serverUrl/Items/$itemId/Images/Primary?api_key=$token"
+    private fun getEmbyImageUrl(serverUrl: String, itemId: String): String {
+        return "$serverUrl/Items/$itemId/Images/Primary"
     }
 
     fun disconnectServer() {

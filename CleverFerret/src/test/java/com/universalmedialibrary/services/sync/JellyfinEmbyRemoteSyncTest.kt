@@ -19,6 +19,7 @@ import com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao
 import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyApi
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
@@ -62,7 +63,14 @@ class JellyfinEmbyRemoteSyncTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        credentialManager = ServerCredentialManager(context)
+        val testVault = EncryptedCredentialVault(
+            context = context,
+            preferencesFactory = {
+                context.getSharedPreferences("test_jellyfin_emby_remote_sync_vault", Context.MODE_PRIVATE)
+            },
+            keyStoreResetter = {}
+        )
+        credentialManager = ServerCredentialManager(context, testVault)
     }
 
     @Test
@@ -93,9 +101,9 @@ class JellyfinEmbyRemoteSyncTest {
             token = "tok-2"
         )
         val legacy = credentialManager.getCredentials("EMBY", 43L)
-        assertThat(legacy?.scheme).isEqualTo("http")
+        assertThat(legacy?.scheme).isEqualTo("https")
         assertThat(legacy?.basePath).isEmpty()
-        assertThat(legacy?.url).isEqualTo("http://192.168.1.50:8096")
+        assertThat(legacy?.url).isEqualTo("https://192.168.1.50:8096")
 
         credentialManager.clearCredentials("JELLYFIN", 42L)
         assertThat(credentialManager.getCredentials("JELLYFIN", 42L)).isNull()

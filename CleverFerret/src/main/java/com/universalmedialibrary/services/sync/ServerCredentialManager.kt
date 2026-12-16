@@ -1,46 +1,42 @@
 package com.universalmedialibrary.services.sync
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.universalmedialibrary.data.local.entity.buildServerUrl
+import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Securely manages credentials for remote media servers (Plex, Jellyfin, Emby).
- * Stores plaintext credentials using EncryptedSharedPreferences with fallback for tests.
+ * Delegates all secret storage to [EncryptedCredentialVault] without any plaintext fallback
+ * and removes any legacy plaintext `secure_server_credentials` SharedPreferences file.
  */
 @Singleton
 class ServerCredentialManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val credentialVault: EncryptedCredentialVault
 ) {
+    internal constructor(context: Context) : this(context, EncryptedCredentialVault(context))
+
     companion object {
         private const val TAG = "ServerCredentialManager"
-        private const val PREFS_NAME = "secure_server_credentials"
-        private const val DEFAULT_SCHEME = "http"
+        internal const val LEGACY_PREFS_NAME = "secure_server_credentials"
         private const val DEFAULT_PORT = 8096
+        private const val DEFAULT_SCHEME = "https"
     }
 
-    private val prefs: SharedPreferences by lazy {
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
+    init {
+        deleteLegacyPlaintextPreferences()
+    }
 
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+    @Suppress("TooGenericExceptionCaught")
+    private fun deleteLegacyPlaintextPreferences() {
+        try {
+            context.deleteSharedPreferences(LEGACY_PREFS_NAME)
         } catch (e: Exception) {
-            Log.w(TAG, "EncryptedSharedPreferences failed, falling back to standard shared preferences", e)
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            Log.w(TAG, "Unable to delete legacy server credential preferences", e)
         }
     }
 
@@ -74,30 +70,32 @@ class ServerCredentialManager @Inject constructor(
         val prefix = "${serverType}_${serverId}_"
         val normalizedScheme = scheme.trim().lowercase().ifBlank { DEFAULT_SCHEME }
         val normalizedBasePath = basePath.trim()
-        prefs.edit()
-            .putString("${prefix}host", host)
-            .putInt("${prefix}port", port)
-            .putString("${prefix}username", username)
-            .putString("${prefix}password", password)
-            .putString("${prefix}token", token)
-            .putString("${prefix}scheme", normalizedScheme)
-            .putString("${prefix}basePath", normalizedBasePath)
-            .apply()
+        credentialVault.putServerCredentialStrings(
+            values = mapOf(
+                "${prefix}host" to host,
+                "${prefix}username" to username,
+                "${prefix}password" to password,
+                "${prefix}token" to token,
+                "${prefix}scheme" to normalizedScheme,
+                "${prefix}basePath" to normalizedBasePath
+            ),
+            intValues = mapOf("${prefix}port" to port)
+        )
     }
 
     fun getCredentials(serverType: String, serverId: Long): ServerCredentials? {
         val prefix = "${serverType}_${serverId}_"
-        val host = prefs.getString("${prefix}host", null) ?: return null
-        val port = prefs.getInt("${prefix}port", DEFAULT_PORT)
-        val username = prefs.getString("${prefix}username", null)
-        val password = prefs.getString("${prefix}password", null)
-        val token = prefs.getString("${prefix}token", null)
-        val scheme = prefs.getString("${prefix}scheme", null)
+        val host = credentialVault.getServerCredentialString("${prefix}host") ?: return null
+        val port = credentialVault.getServerCredentialInt("${prefix}port", DEFAULT_PORT)
+        val username = credentialVault.getServerCredentialString("${prefix}username")
+        val password = credentialVault.getServerCredentialString("${prefix}password")
+        val token = credentialVault.getServerCredentialString("${prefix}token")
+        val scheme = credentialVault.getServerCredentialString("${prefix}scheme")
             ?.trim()
             ?.lowercase()
             ?.ifBlank { DEFAULT_SCHEME }
             ?: DEFAULT_SCHEME
-        val basePath = prefs.getString("${prefix}basePath", null) ?: ""
+        val basePath = credentialVault.getServerCredentialString("${prefix}basePath") ?: ""
 
         return ServerCredentials(
             serverType = serverType,
@@ -114,19 +112,21 @@ class ServerCredentialManager @Inject constructor(
 
     fun updateToken(serverType: String, serverId: Long, newToken: String) {
         val prefix = "${serverType}_${serverId}_"
-        prefs.edit().putString("${prefix}token", newToken).apply()
+        credentialVault.putServerCredentialStrings(values = mapOf("${prefix}token" to newToken))
     }
 
     fun clearCredentials(serverType: String, serverId: Long) {
         val prefix = "${serverType}_${serverId}_"
-        prefs.edit()
-            .remove("${prefix}host")
-            .remove("${prefix}port")
-            .remove("${prefix}username")
-            .remove("${prefix}password")
-            .remove("${prefix}token")
-            .remove("${prefix}scheme")
-            .remove("${prefix}basePath")
-            .apply()
+        credentialVault.removeServerCredentialKeys(
+            listOf(
+                "${prefix}host",
+                "${prefix}port",
+                "${prefix}username",
+                "${prefix}password",
+                "${prefix}token",
+                "${prefix}scheme",
+                "${prefix}basePath"
+            )
+        )
     }
 }
