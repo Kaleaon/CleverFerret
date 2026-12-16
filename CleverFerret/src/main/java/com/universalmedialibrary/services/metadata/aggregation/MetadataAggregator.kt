@@ -25,9 +25,11 @@ class MetadataAggregator(
     private val clockMs: () -> Long = System::currentTimeMillis
 ) {
     @Inject
-    constructor() : this(
+    constructor(
+        overrideRepository: UserMetadataOverrideRepository
+    ) : this(
         scoringProfile = DefaultMetadataScoringProfile(),
-        overrideRepository = NoOpUserMetadataOverrideRepository,
+        overrideRepository = overrideRepository,
         telemetry = NoOpMetadataAggregationTelemetry,
         clockMs = System::currentTimeMillis
     )

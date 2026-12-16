@@ -41,13 +41,19 @@ class MediaServerRepositoryTest {
         yaaccServerDao = mockk(relaxed = true)
         jellyfinClient = mockk()
         apiManager = mockk()
+        val credentialVault = mockk<com.universalmedialibrary.data.security.EncryptedCredentialVault>(relaxed = true).apply {
+            every { getJellyfinApiKey(any()) } returns null
+            every { getEmbyApiKey(any()) } returns null
+            every { getPlexToken(any()) } returns null
+        }
         repository = MediaServerRepository(
             jellyfinServerDao = jellyfinServerDao,
             plexServerDao = plexServerDao,
             embyServerDao = embyServerDao,
             yaaccServerDao = yaaccServerDao,
             jellyfinClient = jellyfinClient,
-            apiManager = apiManager
+            apiManager = apiManager,
+            credentialVault = credentialVault
         )
     }
 
@@ -121,5 +127,54 @@ class MediaServerRepositoryTest {
         val result = repository.testYaaccConnection(server)
 
         assertThat(result.isFailure).isTrue()
+    }
+
+    @Test
+    fun `insert and delete servers store secrets in EncryptedCredentialVault and clear Room plaintext`() = runTest {
+        val vault = mockk<com.universalmedialibrary.data.security.EncryptedCredentialVault>(relaxed = true)
+        val vaultedRepo = MediaServerRepository(
+            jellyfinServerDao = jellyfinServerDao,
+            plexServerDao = plexServerDao,
+            embyServerDao = embyServerDao,
+            yaaccServerDao = yaaccServerDao,
+            jellyfinClient = jellyfinClient,
+            apiManager = apiManager,
+            credentialVault = vault
+        )
+        val jfSlot = io.mockk.slot<JellyfinServer>()
+        val embySlot = io.mockk.slot<EmbyServer>()
+        val plexSlot = io.mockk.slot<com.universalmedialibrary.data.local.entity.PlexServer>()
+        coEvery { jellyfinServerDao.insert(capture(jfSlot)) } returns 11L
+        coEvery { embyServerDao.insert(capture(embySlot)) } returns 22L
+        coEvery { plexServerDao.insertServer(capture(plexSlot)) } returns 33L
+
+        vaultedRepo.insertJellyfinServer(
+            JellyfinServer(name = "JF", host = "jf.example.com", apiKey = "jf-secret")
+        )
+        vaultedRepo.insertEmbyServer(
+            EmbyServer(name = "Emby", host = "emby.example.com", apiKey = "emby-secret")
+        )
+        vaultedRepo.insertPlexServer(
+            com.universalmedialibrary.data.local.entity.PlexServer(
+                name = "Plex",
+                host = "plex.example.com",
+                token = "plex-secret"
+            )
+        )
+
+        assertThat(jfSlot.captured.apiKey).isNull()
+        assertThat(embySlot.captured.apiKey).isNull()
+        assertThat(plexSlot.captured.token).isEmpty()
+        io.mockk.verify(exactly = 1) { vault.saveJellyfinApiKey(11L, "jf-secret") }
+        io.mockk.verify(exactly = 1) { vault.saveEmbyApiKey(22L, "emby-secret") }
+        io.mockk.verify(exactly = 1) { vault.savePlexToken(33L, "plex-secret") }
+
+        vaultedRepo.deleteJellyfinServerById(11L)
+        vaultedRepo.deleteEmbyServerById(22L)
+        vaultedRepo.deletePlexServerById(33L)
+
+        io.mockk.verify(exactly = 1) { vault.clearJellyfinApiKey(11L) }
+        io.mockk.verify(exactly = 1) { vault.clearEmbyApiKey(22L) }
+        io.mockk.verify(exactly = 1) { vault.clearPlexToken(33L) }
     }
 }

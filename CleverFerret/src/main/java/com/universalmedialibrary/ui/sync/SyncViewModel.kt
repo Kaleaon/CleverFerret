@@ -67,6 +67,7 @@ class SyncViewModel private constructor(
             val username = service.getConfiguredUsername().orEmpty()
             _uiState.update { current ->
                 current.copy(
+                    isRemoteSyncConfigured = configured,
                     webDavConfigured = configured,
                     webDavServerUrl = url,
                     webDavUsername = username,
@@ -152,6 +153,7 @@ class SyncViewModel private constructor(
             if (connected) {
                 _uiState.update {
                     it.copy(
+                        isRemoteSyncConfigured = true,
                         webDavConfigured = true,
                         webDavServerUrl = trimmedUrl,
                         webDavUsername = trimmedUser,
@@ -175,6 +177,7 @@ class SyncViewModel private constructor(
         service.disconnect()
         _uiState.update {
             it.copy(
+                isRemoteSyncConfigured = false,
                 webDavConfigured = false,
                 webDavServerUrl = null,
                 webDavUsername = "",
@@ -197,6 +200,7 @@ class SyncViewModel private constructor(
             if (result.isSuccess) {
                 _uiState.update {
                     it.copy(
+                        isRemoteSyncConfigured = true,
                         webDavConfigured = true,
                         webDavConnectionState = WebDavConnectionState.CONNECTED,
                         webDavStatusMessage = "Connection verified"
@@ -240,12 +244,14 @@ class SyncViewModel private constructor(
 
     fun toggleAutoSync(enabled: Boolean) {
         _syncOptions.value = _syncOptions.value.copy(autoSync = enabled)
-        scheduleAutoSync(enabled)
+        if (_uiState.value.webDavConfigured) {
+            scheduleAutoSync(enabled)
+        }
     }
 
     fun toggleWifiOnly(enabled: Boolean) {
         _syncOptions.value = _syncOptions.value.copy(syncOnlyOnWifi = enabled)
-        if (_syncOptions.value.autoSync) {
+        if (_syncOptions.value.autoSync && _uiState.value.webDavConfigured) {
             scheduleAutoSync(true)
         }
     }
@@ -300,7 +306,6 @@ class SyncViewModel private constructor(
             )
         }
     }
-
     /**
      * Schedule auto-sync using WorkScheduler
      */
@@ -338,6 +343,8 @@ enum class WebDavConnectionState {
 
 data class SyncUiState(
     val isSyncing: Boolean = false,
+    val isRemoteSyncConfigured: Boolean = false,
+    val unconfiguredMessage: String = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE,
     val lastSyncTime: Long? = null,
     val lastSyncResult: SyncResult? = null,
     val currentConflict: SyncConflict? = null,

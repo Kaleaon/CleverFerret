@@ -30,12 +30,20 @@ interface MediaProgressDao {
     @Query("SELECT * FROM media_progress WHERE mediaItemId = :mediaItemId ORDER BY lastUpdated DESC LIMIT 1")
     suspend fun getProgressByItemIdSnapshot(mediaItemId: String): MediaProgress?
 
+    @Query("SELECT * FROM media_progress WHERE mediaItemId IN (:mediaItemIds) ORDER BY lastUpdated DESC")
+    fun getProgressForItems(mediaItemIds: List<String>): Flow<List<MediaProgress>>
     @Query(
         "SELECT * FROM media_progress " +
             "WHERE isCompleted = 0 AND (percentage > 0 OR positionMs > 0 OR currentPage > 0) " +
             "ORDER BY lastUpdated DESC"
     )
     fun getInProgressItems(): Flow<List<MediaProgress>>
+
+    @Query(
+        "SELECT COUNT(*) FROM media_progress " +
+            "WHERE isCompleted = 0 AND (percentage > 0 OR positionMs > 0 OR currentPage > 0)"
+    )
+    suspend fun getInProgressCount(): Int
 
     @Query(
         "SELECT * FROM media_progress " +

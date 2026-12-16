@@ -2,11 +2,13 @@ package com.universalmedialibrary.data.local
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,7 +19,7 @@ import org.robolectric.annotation.Config
 class Migration56To57Test {
 
     @Test
-    fun `migrating v56 to v57 adds sync columns and backfills reading_progress normalized to 0_1`() {
+    fun `migrating v56 to v57 creates user_metadata_overrides and preserves existing staged candidates`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_56_57_test.db"
         context.deleteDatabase(dbName)
@@ -26,7 +28,38 @@ class Migration56To57Test {
             .name(dbName)
             .callback(
                 object : SupportSQLiteOpenHelper.Callback(56) {
-                    override fun onCreate(db: SupportSQLiteDatabase) = createV56Schema(db)
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `staged_metadata_candidates` (
+                                `candidateId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `itemId` INTEGER NOT NULL,
+                                `title` TEXT,
+                                `sortTitle` TEXT,
+                                `originalTitle` TEXT,
+                                `year` INTEGER,
+                                `releaseDate` INTEGER,
+                                `rating` REAL,
+                                `summary` TEXT,
+                                `plot` TEXT,
+                                `tagline` TEXT,
+                                `coverImagePath` TEXT,
+                                `backdropImagePath` TEXT,
+                                `language` TEXT,
+                                `country` TEXT,
+                                `tags` TEXT,
+                                `mediaType` TEXT,
+                                `mediaPayloadJson` TEXT,
+                                `confidenceScore` REAL NOT NULL,
+                                `source` TEXT NOT NULL,
+                                `status` TEXT NOT NULL,
+                                `createdAt` INTEGER NOT NULL,
+                                `expiresAt` INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 }
             )
@@ -35,133 +68,62 @@ class Migration56To57Test {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val db = helper.writableDatabase
         try {
-            seedV56Rows(db)
+            db.execSQL(
+                """
+                INSERT INTO `staged_metadata_candidates` (
+                    `itemId`, `title`, `mediaType`, `mediaPayloadJson`,
+                    `confidenceScore`, `source`, `status`, `createdAt`, `expiresAt`
+                ) VALUES (
+                    77, 'Dune', 'BOOK', '{"schemaVersion":1,"mediaType":"BOOK"}',
+                    0.91, 'Google Books', 'PENDING', 1000, 2000
+                )
+                """.trimIndent()
+            )
 
             AppDatabaseMigrations.MIGRATION_56_57.migrate(db)
 
+            // Existing staged candidate data is preserved intact
             db.query(
-                "SELECT percentage, sequenceNumber, vectorClock FROM media_progress " +
-                    "WHERE mediaItemId = '99' AND mediaType = 'AUDIOBOOK'"
+                "SELECT itemId, title, mediaPayloadJson FROM staged_metadata_candidates WHERE itemId = 77"
             ).use { cursor ->
                 assertThat(cursor.moveToFirst()).isTrue()
-                assertThat(cursor.getFloat(0)).isWithin(0.001f).of(0.5f)
-                assertThat(cursor.getLong(1)).isEqualTo(0L)
-                assertThat(cursor.getString(2)).isEqualTo("{}")
+                assertThat(cursor.getLong(0)).isEqualTo(77L)
+                assertThat(cursor.getString(1)).isEqualTo("Dune")
+                assertThat(cursor.getString(2)).contains("\"schemaVersion\":1")
             }
 
-            db.query(
-                "SELECT mediaType, currentPage, currentChapter, positionMs, percentage, " +
-                    "isCompleted, lastUpdated, sequenceNumber, vectorClock " +
-                    "FROM media_progress WHERE mediaItemId = '10'"
-            ).use { cursor ->
-                assertThat(cursor.moveToFirst()).isTrue()
-                assertThat(cursor.getString(0)).isEqualTo("BOOK")
-                assertThat(cursor.getInt(1)).isEqualTo(45)
-                assertThat(cursor.getInt(2)).isEqualTo(3)
-                assertThat(cursor.getLong(3)).isEqualTo(1200L)
-                assertThat(cursor.getFloat(4)).isWithin(0.001f).of(0.45f)
-                assertThat(cursor.getInt(5)).isEqualTo(0)
-                assertThat(cursor.getLong(6)).isEqualTo(9100L)
-                assertThat(cursor.getLong(7)).isEqualTo(4L)
-                assertThat(cursor.getString(8)).isEqualTo("""{"dev1":4}""")
-            }
+            // New user_metadata_overrides table accepts rows
+            db.execSQL(
+                """
+                INSERT INTO `user_metadata_overrides` (
+                    `itemId`, `field`, `valueJson`, `policy`, `updatedAtEpochMs`, `confidenceThreshold`
+                ) VALUES ('77', 'TITLE', '"Dune"', 'LOCKED', 1700000000000, 0.85)
+                """.trimIndent()
+            )
 
             db.query(
-                "SELECT mediaType, percentage, isCompleted FROM media_progress WHERE mediaItemId = '20'"
+                "SELECT itemId, field, valueJson, policy FROM user_metadata_overrides WHERE itemId = '77'"
             ).use { cursor ->
                 assertThat(cursor.moveToFirst()).isTrue()
-                assertThat(cursor.getString(0)).isEqualTo("COMIC")
-                assertThat(cursor.getFloat(1)).isWithin(0.001f).of(1.0f)
-                assertThat(cursor.getInt(2)).isEqualTo(1)
+                assertThat(cursor.getString(0)).isEqualTo("77")
+                assertThat(cursor.getString(1)).isEqualTo("TITLE")
+                assertThat(cursor.getString(2)).isEqualTo("\"Dune\"")
+                assertThat(cursor.getString(3)).isEqualTo("LOCKED")
+            }
+
+            // Unique index on (itemId, field) enforces uniqueness
+            assertThrows(SQLiteConstraintException::class.java) {
+                db.execSQL(
+                    """
+                    INSERT INTO `user_metadata_overrides` (
+                        `itemId`, `field`, `valueJson`, `policy`, `updatedAtEpochMs`, `confidenceThreshold`
+                    ) VALUES ('77', 'TITLE', '"Duplicate"', 'LOCKED', 1700000000001, 0.85)
+                    """.trimIndent()
+                )
             }
         } finally {
             helper.close()
             context.deleteDatabase(dbName)
         }
-    }
-
-    private fun createV56Schema(db: SupportSQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS `media_items` (
-                `itemId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                `mediaType` TEXT NOT NULL
-            )
-            """.trimIndent()
-        )
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS `media_progress` (
-                `mediaItemId` TEXT NOT NULL,
-                `mediaType` TEXT NOT NULL,
-                `positionMs` INTEGER NOT NULL,
-                `durationMs` INTEGER NOT NULL,
-                `currentPage` INTEGER NOT NULL,
-                `totalPages` INTEGER NOT NULL,
-                `currentChapter` INTEGER NOT NULL,
-                `percentage` REAL NOT NULL,
-                `isCompleted` INTEGER NOT NULL,
-                `lastUpdated` INTEGER NOT NULL,
-                PRIMARY KEY(`mediaItemId`, `mediaType`)
-            )
-            """.trimIndent()
-        )
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS `reading_progress` (
-                `progressId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                `itemId` INTEGER NOT NULL,
-                `currentPage` INTEGER NOT NULL,
-                `currentChapter` INTEGER NOT NULL,
-                `currentPosition` INTEGER NOT NULL,
-                `percentage` REAL NOT NULL,
-                `lastUpdate` INTEGER NOT NULL,
-                `lastModified` INTEGER NOT NULL,
-                `isCompleted` INTEGER NOT NULL,
-                `startedDate` INTEGER NOT NULL,
-                `completedDate` INTEGER,
-                `totalReadingTimeSeconds` INTEGER NOT NULL,
-                `readingSessionCount` INTEGER NOT NULL,
-                `averageReadingSpeed` REAL NOT NULL,
-                `lastDeviceId` TEXT,
-                `syncStatus` TEXT NOT NULL,
-                `sequenceNumber` INTEGER NOT NULL,
-                `vectorClock` TEXT NOT NULL
-            )
-            """.trimIndent()
-        )
-    }
-
-    private fun seedV56Rows(db: SupportSQLiteDatabase) {
-        db.execSQL("INSERT INTO `media_items` (`itemId`, `mediaType`) VALUES (10, 'BOOK')")
-        db.execSQL("INSERT INTO `media_items` (`itemId`, `mediaType`) VALUES (20, 'COMIC')")
-        db.execSQL(
-            """
-            INSERT INTO `media_progress` (
-                `mediaItemId`, `mediaType`, `positionMs`, `durationMs`, `currentPage`, `totalPages`,
-                `currentChapter`, `percentage`, `isCompleted`, `lastUpdated`
-            ) VALUES ('99', 'AUDIOBOOK', 60000, 120000, 0, 0, 1, 0.5, 0, 5000)
-            """.trimIndent()
-        )
-        db.execSQL(
-            """
-            INSERT INTO `reading_progress` (
-                `itemId`, `currentPage`, `currentChapter`, `currentPosition`, `percentage`,
-                `lastUpdate`, `lastModified`, `isCompleted`, `startedDate`, `completedDate`,
-                `totalReadingTimeSeconds`, `readingSessionCount`, `averageReadingSpeed`,
-                `lastDeviceId`, `syncStatus`, `sequenceNumber`, `vectorClock`
-            ) VALUES (10, 45, 3, 1200, 45.0, 9000, 9100, 0, 8000, NULL, 600, 2, 1.0, 'dev1', 'SYNCED', 4, '{"dev1":4}')
-            """.trimIndent()
-        )
-        db.execSQL(
-            """
-            INSERT INTO `reading_progress` (
-                `itemId`, `currentPage`, `currentChapter`, `currentPosition`, `percentage`,
-                `lastUpdate`, `lastModified`, `isCompleted`, `startedDate`, `completedDate`,
-                `totalReadingTimeSeconds`, `readingSessionCount`, `averageReadingSpeed`,
-                `lastDeviceId`, `syncStatus`, `sequenceNumber`, `vectorClock`
-            ) VALUES (20, 32, 0, 0, 100.0, 9500, 9500, 1, 8100, 9500, 900, 1, 1.0, 'dev1', 'SYNCED', 2, '{}')
-            """.trimIndent()
-        )
     }
 }

@@ -442,6 +442,7 @@ data class ReaderState(
     val isCurrentPageBookmarked: Boolean = false,
     val isTtsActive: Boolean = false,
     val isComic: Boolean = false,
+    val pdfFilePath: String? = null,
     val degradedParseWarning: String? = null,
     val customFonts: List<CustomFontEntity> = emptyList(),
     val canUseBookSpecificSettings: Boolean = false,

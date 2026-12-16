@@ -264,6 +264,8 @@ private const val SYNC_INTERVAL_180_MIN = 180L
 private const val SYNC_INTERVAL_360_MIN = 360L
 private const val SYNC_INTERVAL_720_MIN = 720L
 private const val SYNC_INTERVAL_1440_MIN = 1440L
+private const val DEFAULT_PLEX_DIALOG_PORT = 32400
+private const val DEFAULT_EMBY_JELLYFIN_DIALOG_PORT = 8096
 
 private data class SyncIntervalOption(
     val minutes: Long,
@@ -535,11 +537,37 @@ private fun AddServerDialog(
     var showPassword by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var hasSubmitted by remember { mutableStateOf(false) }
+    var acknowledgedCleartextHttp by remember { mutableStateOf(false) }
+
+    val parsedCandidate = remember(url, serverType) {
+        if (url.isBlank()) {
+            null
+        } else {
+            val defaultScheme = if (serverType == ServerType.YAACC) "http" else "https"
+            com.universalmedialibrary.data.local.entity.parseServerUrl(
+                rawUrl = url,
+                defaultScheme = defaultScheme,
+                defaultPort = if (serverType == ServerType.PLEX) {
+                    DEFAULT_PLEX_DIALOG_PORT
+                } else {
+                    DEFAULT_EMBY_JELLYFIN_DIALOG_PORT
+                }
+            ).getOrNull()
+        }
+    }
+    val isCleartextRemoteServer = serverType != ServerType.YAACC &&
+        parsedCandidate?.scheme == "http" &&
+        !com.universalmedialibrary.data.local.entity.isPrivateOrLocalHost(parsedCandidate.host)
+    val isCleartextLocalServer = serverType != ServerType.YAACC &&
+        parsedCandidate?.scheme == "http" &&
+        com.universalmedialibrary.data.local.entity.isPrivateOrLocalHost(parsedCandidate.host)
 
     val nameError = if (hasSubmitted && name.isBlank()) "Server name cannot be empty" else null
     val urlError = when {
         url.isNotBlank() && !url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true) ->
-            "Server URL must start with http or https"
+            "Server URL must start with https:// or http://"
+        isCleartextRemoteServer ->
+            "Cleartext HTTP is only allowed for private local network servers. Use https:// for remote servers."
         hasSubmitted && url.isBlank() -> "Server URL cannot be empty"
         else -> null
     }
@@ -599,13 +627,33 @@ private fun AddServerDialog(
 
                 AccessibleOutlinedTextField(
                     value = url,
-                    onValueChange = { url = it },
+                    onValueChange = {
+                        url = it
+                        acknowledgedCleartextHttp = false
+                    },
                     label = { Text("Server URL") },
-                    placeholder = { Text("http://192.168.1.100:8096") },
+                    placeholder = { Text("https://media.example.com:8920") },
                     errorMessage = urlError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (isCleartextLocalServer) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = acknowledgedCleartextHttp,
+                            onCheckedChange = { acknowledgedCleartextHttp = it }
+                        )
+                        Text(
+                            text = "Unencrypted HTTP on local network: credentials and media will not use TLS.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
 
                 when (serverType) {
                     ServerType.JELLYFIN, ServerType.EMBY -> {
@@ -662,7 +710,7 @@ private fun AddServerDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !isSubmitting,
+                enabled = !isSubmitting && (!isCleartextLocalServer || acknowledgedCleartextHttp),
                 onClick = {
                     hasSubmitted = true
                     if (name.isNotBlank() && url.isNotBlank() && urlError == null && usernameError == null) {

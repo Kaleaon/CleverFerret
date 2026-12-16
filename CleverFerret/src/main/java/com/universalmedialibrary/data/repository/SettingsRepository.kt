@@ -67,6 +67,7 @@ class SettingsRepository @Inject constructor(
         val REMOTE_SYNC_WIFI_ONLY = booleanPreferencesKey("remote_sync_wifi_only")
 
         // Metadata
+        val OFFLINE_ONLY_MODE = booleanPreferencesKey("offline_only_mode")
         val AUTO_FETCH_METADATA = booleanPreferencesKey("auto_fetch_metadata")
         val PREFER_EMBEDDED_METADATA = booleanPreferencesKey("prefer_embedded_metadata")
 
@@ -250,8 +251,12 @@ class SettingsRepository @Inject constructor(
     }
 
     // ===== Metadata =====
+    val offlineOnlyModeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.OFFLINE_ONLY_MODE] ?: false
+    }
+
     val autoFetchMetadataFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.AUTO_FETCH_METADATA] ?: true
+        preferences[PreferencesKeys.AUTO_FETCH_METADATA] ?: false
     }
 
     val preferEmbeddedMetadataFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -428,6 +433,12 @@ class SettingsRepository @Inject constructor(
     }
 
     // ===== Metadata setters =====
+    suspend fun setOfflineOnlyMode(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.OFFLINE_ONLY_MODE] = enabled
+        }
+    }
+
     suspend fun setAutoFetchMetadata(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.AUTO_FETCH_METADATA] = enabled
@@ -608,19 +619,30 @@ class SettingsRepository @Inject constructor(
     suspend fun exportPreferencesSnapshot(): Map<String, String> {
         val prefs = context.dataStore.data.first()
         val snapshot = linkedMapOf<String, String>()
-        prefs[PreferencesKeys.THEME]?.let { snapshot["theme"] = it }
-        prefs[PreferencesKeys.DARK_MODE]?.let { snapshot["dark_mode"] = it.toString() }
-        prefs[PreferencesKeys.AUTO_DOWNLOAD_PODCASTS]?.let { snapshot["auto_download_podcasts"] = it.toString() }
-        prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS]?.let { snapshot["wifi_only_downloads"] = it.toString() }
-        prefs[PreferencesKeys.NOTIFICATIONS_ENABLED]?.let { snapshot["notifications_enabled"] = it.toString() }
-        prefs[PreferencesKeys.CACHE_LOCATION]?.let { snapshot["cache_location"] = it }
-        prefs[PreferencesKeys.MAX_CACHE_SIZE_MB]?.let { snapshot["max_cache_size_mb"] = it }
-        prefs[PreferencesKeys.REDUCE_MOTION]?.let { snapshot["reduce_motion"] = it.toString() }
-        prefs[PreferencesKeys.AUTO_FETCH_METADATA]?.let { snapshot["auto_fetch_metadata"] = it.toString() }
-        prefs[PreferencesKeys.PREFER_EMBEDDED_METADATA]?.let { snapshot["prefer_embedded_metadata"] = it.toString() }
-        prefs[PreferencesKeys.PRIVACY_SAVE_HISTORY]?.let { snapshot["privacy_save_history"] = it.toString() }
-        prefs[PreferencesKeys.PRIVACY_SEND_ANALYTICS]?.let { snapshot["privacy_send_analytics"] = it.toString() }
-        prefs[PreferencesKeys.CASTING_ENABLED]?.let { snapshot["casting_enabled"] = it.toString() }
+        val stringKeys = listOf(
+            "theme" to PreferencesKeys.THEME,
+            "cache_location" to PreferencesKeys.CACHE_LOCATION,
+            "max_cache_size_mb" to PreferencesKeys.MAX_CACHE_SIZE_MB
+        )
+        for ((name, key) in stringKeys) {
+            prefs[key]?.let { snapshot[name] = it }
+        }
+        val booleanKeys = listOf(
+            "dark_mode" to PreferencesKeys.DARK_MODE,
+            "auto_download_podcasts" to PreferencesKeys.AUTO_DOWNLOAD_PODCASTS,
+            "wifi_only_downloads" to PreferencesKeys.WIFI_ONLY_DOWNLOADS,
+            "notifications_enabled" to PreferencesKeys.NOTIFICATIONS_ENABLED,
+            "reduce_motion" to PreferencesKeys.REDUCE_MOTION,
+            "offline_only_mode" to PreferencesKeys.OFFLINE_ONLY_MODE,
+            "auto_fetch_metadata" to PreferencesKeys.AUTO_FETCH_METADATA,
+            "prefer_embedded_metadata" to PreferencesKeys.PREFER_EMBEDDED_METADATA,
+            "privacy_save_history" to PreferencesKeys.PRIVACY_SAVE_HISTORY,
+            "privacy_send_analytics" to PreferencesKeys.PRIVACY_SEND_ANALYTICS,
+            "casting_enabled" to PreferencesKeys.CASTING_ENABLED
+        )
+        for ((name, key) in booleanKeys) {
+            prefs[key]?.let { snapshot[name] = it.toString() }
+        }
         return snapshot
     }
 
@@ -654,6 +676,7 @@ class SettingsRepository @Inject constructor(
             "wifi_only_downloads" to PreferencesKeys.WIFI_ONLY_DOWNLOADS,
             "notifications_enabled" to PreferencesKeys.NOTIFICATIONS_ENABLED,
             "reduce_motion" to PreferencesKeys.REDUCE_MOTION,
+            "offline_only_mode" to PreferencesKeys.OFFLINE_ONLY_MODE,
             "auto_fetch_metadata" to PreferencesKeys.AUTO_FETCH_METADATA,
             "prefer_embedded_metadata" to PreferencesKeys.PREFER_EMBEDDED_METADATA,
             "privacy_save_history" to PreferencesKeys.PRIVACY_SAVE_HISTORY,

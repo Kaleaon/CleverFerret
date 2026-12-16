@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import com.universalmedialibrary.data.local.dao.RadioStationDao
@@ -25,6 +26,7 @@ import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.ui.media.components.MediaItem
 import com.universalmedialibrary.ui.media.components.MediaType
+import com.universalmedialibrary.ui.media.screens.BulkActionCapability
 import com.universalmedialibrary.ui.media.screens.LibraryCollectionOption
 import com.universalmedialibrary.ui.media.screens.LibraryFilter
 import com.universalmedialibrary.ui.media.screens.LibraryFilterGroup
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -74,14 +77,22 @@ class MediaLibraryViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val mediaTypeArg: String = savedStateHandle.get<String>("mediaType") ?: "book"
+    private val initialMediaType: MediaType = MediaType.fromString(mediaTypeArg)
 
-    private val _mediaType = MutableStateFlow(MediaType.fromString(mediaTypeArg))
+    private val _mediaType = MutableStateFlow(initialMediaType)
     val mediaType: StateFlow<MediaType> = _mediaType.asStateFlow()
+
+    @Volatile
+    private var isBackedByMediaItems: Boolean = isAlwaysMediaItemsBacked(initialMediaType)
 
     private val _uiState = MutableStateFlow(
         LibraryScreenState(
-            libraryTitle = getLibraryTitle(MediaType.fromString(mediaTypeArg)),
-            mediaType = MediaType.fromString(mediaTypeArg)
+            libraryTitle = getLibraryTitle(initialMediaType),
+            mediaType = initialMediaType,
+            bulkActionCapability = computeBulkActionCapability(
+                mediaType = initialMediaType,
+                isMediaItemsBacked = isBackedByMediaItems
+            )
         )
     )
     val uiState: StateFlow<LibraryScreenState> = _uiState.asStateFlow()
@@ -126,33 +137,55 @@ class MediaLibraryViewModel @Inject constructor(
                         viewModelScope.launch { runCatching { musicRepository.scanLibrary() } }
                     }
 
-                    _uiState.update { state ->
-                        state.copy(
-                            isLoading = true,
-                            mediaType = params.mediaType,
-                            libraryTitle = getLibraryTitle(params.mediaType),
-                            currentFilter = params.filter,
-                            sortOption = params.sort,
-                            availableFilters = getFilterGroupsForMediaType(params.mediaType)
-                        )
-                    }
+                    val initialBacked = resolveInitialMediaItemsBacked(params.mediaType)
+                    isBackedByMediaItems = initialBacked
+                    applyLoadingState(params, initialBacked)
 
                     var first = true
-                    itemsFlowFor(params).collect { items ->
-                        _uiState.update { state ->
-                            val validIds = items.map { it.id }.toSet()
-                            val prunedSelection = state.selectedItemIds.intersect(validIds)
-                            state.copy(
-                                items = items,
-                                totalItems = items.size,
-                                isLoading = if (first) false else state.isLoading,
-                                selectedItemIds = prunedSelection,
-                                isSelectionMode = state.isSelectionMode && prunedSelection.isNotEmpty()
-                            )
-                        }
+                    itemsFlowFor(params).collect { loaded ->
+                        applyLoadedItems(params.mediaType, loaded, first)
                         first = false
                     }
                 }
+        }
+    }
+
+    private fun resolveInitialMediaItemsBacked(mediaType: MediaType): Boolean = when (mediaType) {
+        MediaType.MUSIC -> musicRepository.albums.value.isEmpty() && musicRepository.tracks.value.isEmpty()
+        else -> isAlwaysMediaItemsBacked(mediaType)
+    }
+
+    private fun applyLoadingState(params: Params, initialBacked: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                isLoading = true,
+                mediaType = params.mediaType,
+                libraryTitle = getLibraryTitle(params.mediaType),
+                currentFilter = params.filter,
+                sortOption = params.sort,
+                availableFilters = getFilterGroupsForMediaType(params.mediaType),
+                bulkActionCapability = computeBulkActionCapability(
+                    mediaType = params.mediaType,
+                    isMediaItemsBacked = initialBacked
+                )
+            )
+        }
+    }
+
+    private fun applyLoadedItems(mediaType: MediaType, loaded: LoadedLibraryItems, isFirstEmission: Boolean) {
+        isBackedByMediaItems = loaded.isBackedByMediaItems
+        val capability = computeBulkActionCapability(mediaType, loaded.isBackedByMediaItems)
+        _uiState.update { state ->
+            val validIds = loaded.items.map { it.id }.toSet()
+            val prunedSelection = state.selectedItemIds.intersect(validIds)
+            state.copy(
+                items = loaded.items,
+                totalItems = loaded.items.size,
+                isLoading = if (isFirstEmission) false else state.isLoading,
+                selectedItemIds = prunedSelection,
+                isSelectionMode = state.isSelectionMode && prunedSelection.isNotEmpty(),
+                bulkActionCapability = capability
+            )
         }
     }
 
@@ -236,64 +269,81 @@ class MediaLibraryViewModel @Inject constructor(
     }
 
     fun bulkFavorite() {
-        val selectedIds = _uiState.value.selectedItemIds
-        if (selectedIds.isEmpty()) return
+        val state = _uiState.value
+        val selectedIds = state.selectedItemIds
+        if (selectedIds.isEmpty() || !state.bulkActionCapability.canFavorite) return
         val currentType = _mediaType.value
 
         viewModelScope.launch {
-            when (currentType) {
+            val handled = when (currentType) {
                 MediaType.PODCAST -> {
                     selectedIds.mapNotNull { it.toLongOrNull() }.forEach { podcastId ->
                         podcastRepository.toggleFavorite(podcastId, true)
                     }
+                    true
                 }
                 MediaType.RADIO -> {
                     selectedIds.mapNotNull { it.toLongOrNull() }.forEach { stationId ->
                         val existing = radioStationDao.getStationByIdDirect(stationId)
                         radioStationDao.updateFavoriteStatus(stationId, !(existing?.isFavorite ?: false))
                     }
+                    true
+                }
+                MediaType.FANFICTION, MediaType.UNKNOWN -> false
+                MediaType.MUSIC -> if (isBackedByMediaItems) {
+                    toggleMediaItemsFavorite(selectedIds)
+                    true
+                } else {
+                    false
                 }
                 else -> {
-                    val longIds = selectedIds.mapNotNull { it.toLongOrNull() }
-                    val existingItems = if (longIds.isNotEmpty()) mediaItemDao.getMediaItemsByIds(longIds) else emptyList()
-                    val allFavorited = existingItems.isNotEmpty() && existingItems.all { it.isFavorite }
-                    val targetFavorite = !allFavorited
-                    longIds.forEach { itemId ->
-                        mediaRepository.setFavorite(itemId, targetFavorite)
-                    }
+                    toggleMediaItemsFavorite(selectedIds)
+                    true
                 }
             }
-            clearSelection()
-            _refreshTrigger.update { it + 1 }
+            if (handled) {
+                clearSelection()
+                _refreshTrigger.update { it + 1 }
+            }
         }
     }
 
     fun bulkMarkCompleted() {
-        val selectedIds = _uiState.value.selectedItemIds
-        if (selectedIds.isEmpty()) return
+        val state = _uiState.value
+        val selectedIds = state.selectedItemIds
+        if (selectedIds.isEmpty() || !state.bulkActionCapability.canMarkCompleted) return
+        val currentType = _mediaType.value
         val now = System.currentTimeMillis()
-        val fallbackMediaType = _mediaType.value.name
 
         viewModelScope.launch {
-            selectedIds.mapNotNull { it.toLongOrNull() }.forEach { itemId ->
-                val itemIdKey = itemId.toString()
-                val existing = unifiedProgressRepository.getProgressByItemIdSnapshot(itemIdKey)
-                val targetCompleted = !(existing?.isCompleted ?: false)
-                val mediaType = existing?.mediaType ?: fallbackMediaType
-                unifiedProgressRepository.markCompleted(
-                    mediaItemId = itemIdKey,
-                    mediaType = mediaType,
-                    isCompleted = targetCompleted,
-                    lastUpdated = now
-                )
+            val handled = when (currentType) {
+                MediaType.PODCAST -> {
+                    markPodcastsCompleted(selectedIds, now)
+                    true
+                }
+                MediaType.RADIO, MediaType.FANFICTION, MediaType.UNKNOWN -> false
+                MediaType.MUSIC -> if (isBackedByMediaItems) {
+                    markMediaItemsCompleted(selectedIds, now)
+                    true
+                } else {
+                    false
+                }
+                else -> {
+                    markMediaItemsCompleted(selectedIds, now)
+                    true
+                }
             }
-            clearSelection()
-            _refreshTrigger.update { it + 1 }
+            if (handled) {
+                clearSelection()
+                _refreshTrigger.update { it + 1 }
+            }
         }
     }
 
     fun bulkAddToCollection(collectionId: Long) {
-        val longIds = _uiState.value.selectedItemIds.mapNotNull { it.toLongOrNull() }
+        val state = _uiState.value
+        if (!state.bulkActionCapability.canAddToCollection || !isBackedByMediaItems) return
+        val longIds = state.selectedItemIds.mapNotNull { it.toLongOrNull() }
         if (longIds.isEmpty()) return
 
         viewModelScope.launch {
@@ -303,46 +353,142 @@ class MediaLibraryViewModel @Inject constructor(
     }
 
     fun bulkRemove() {
-        val selectedIds = _uiState.value.selectedItemIds
-        if (selectedIds.isEmpty()) return
+        val state = _uiState.value
+        val selectedIds = state.selectedItemIds
+        if (selectedIds.isEmpty() || !state.bulkActionCapability.canRemove) return
         val currentType = _mediaType.value
 
         viewModelScope.launch {
-            when (currentType) {
-                MediaType.PODCAST -> {
-                    selectedIds.mapNotNull { it.toLongOrNull() }.forEach { podcastId ->
-                        podcastRepository.unsubscribe(podcastId)
-                    }
+            if (dispatchBulkRemove(currentType, selectedIds)) {
+                clearSelection()
+                _refreshTrigger.update { it + 1 }
+            }
+        }
+    }
+
+    private suspend fun dispatchBulkRemove(currentType: MediaType, selectedIds: Set<String>): Boolean =
+        when (currentType) {
+            MediaType.PODCAST -> {
+                selectedIds.mapNotNull { it.toLongOrNull() }.forEach { podcastRepository.unsubscribe(it) }
+                true
+            }
+            MediaType.RADIO -> {
+                selectedIds.mapNotNull { it.toLongOrNull() }.forEach { radioStationDao.deleteStationById(it) }
+                true
+            }
+            MediaType.FANFICTION -> {
+                selectedIds.forEach { storyId ->
+                    webFictionRepository.getWebFictionById(storyId)?.let { webFictionRepository.deleteWebFiction(it) }
                 }
-                MediaType.RADIO -> {
-                    selectedIds.mapNotNull { it.toLongOrNull() }.forEach { stationId ->
-                        radioStationDao.deleteStationById(stationId)
-                    }
-                }
-                MediaType.FANFICTION -> {
-                    selectedIds.forEach { storyId ->
-                        webFictionRepository.getWebFictionById(storyId)?.let { story ->
-                            webFictionRepository.deleteWebFiction(story)
-                        }
-                    }
-                }
-                else -> {
-                    val longIds = selectedIds.mapNotNull { it.toLongOrNull() }
-                    if (longIds.isNotEmpty()) {
-                        mediaItemDao.deleteMediaItemsByIds(longIds)
-                    }
+                true
+            }
+            MediaType.UNKNOWN -> false
+            MediaType.MUSIC -> if (isBackedByMediaItems) {
+                deleteMediaItems(selectedIds)
+                true
+            } else {
+                false
+            }
+            else -> {
+                deleteMediaItems(selectedIds)
+                true
+            }
+        }
+
+    private suspend fun toggleMediaItemsFavorite(selectedIds: Set<String>) {
+        val longIds = selectedIds.mapNotNull { it.toLongOrNull() }
+        val existingItems = if (longIds.isNotEmpty()) mediaItemDao.getMediaItemsByIds(longIds) else emptyList()
+        val allFavorited = existingItems.isNotEmpty() && existingItems.all { it.isFavorite }
+        val targetFavorite = !allFavorited
+        longIds.forEach { itemId ->
+            mediaRepository.setFavorite(itemId, targetFavorite)
+        }
+    }
+
+    private suspend fun markMediaItemsCompleted(selectedIds: Set<String>, now: Long) {
+        val defaultMediaType = _mediaType.value.name
+        selectedIds.mapNotNull { it.toLongOrNull() }.forEach { itemId ->
+            val itemIdKey = itemId.toString()
+            val existing = unifiedProgressRepository.getProgressByItemIdSnapshot(itemIdKey)
+            val targetCompleted = !(existing?.isCompleted ?: false)
+            val resolvedType = existing?.mediaType
+                ?: mediaItemDao.getMediaItemById(itemId)?.mediaType
+                ?: defaultMediaType
+            unifiedProgressRepository.markCompleted(
+                mediaItemId = itemIdKey,
+                mediaType = resolvedType,
+                isCompleted = targetCompleted,
+                lastUpdated = now
+            )
+        }
+    }
+
+    private suspend fun markPodcastsCompleted(selectedIds: Set<String>, now: Long) {
+        selectedIds.mapNotNull { it.toLongOrNull() }.forEach { podcastId ->
+            val episodes = podcastEpisodeDao.getEpisodesByPodcast(podcastId).first()
+            if (episodes.isNotEmpty()) {
+                val targetPlayed = !episodes.all { it.played }
+                val timestamp = if (targetPlayed) now else null
+                episodes.forEach { episode ->
+                    podcastEpisodeDao.updatePlayedStatus(episode.id, targetPlayed, timestamp)
                 }
             }
-            clearSelection()
-            _refreshTrigger.update { it + 1 }
         }
+    }
+
+    private suspend fun deleteMediaItems(selectedIds: Set<String>) {
+        val longIds = selectedIds.mapNotNull { it.toLongOrNull() }
+        if (longIds.isNotEmpty()) {
+            mediaItemDao.deleteMediaItemsByIds(longIds)
+        }
+    }
+
+    private fun isAlwaysMediaItemsBacked(mediaType: MediaType): Boolean = when (mediaType) {
+        MediaType.BOOK,
+        MediaType.AUDIOBOOK,
+        MediaType.COMIC,
+        MediaType.MOVIE,
+        MediaType.TV_SHOW,
+        MediaType.DOCUMENT,
+        MediaType.NEWS -> true
+        MediaType.MUSIC,
+        MediaType.PODCAST,
+        MediaType.RADIO,
+        MediaType.FANFICTION,
+        MediaType.UNKNOWN -> false
+    }
+
+    private fun computeBulkActionCapability(
+        mediaType: MediaType,
+        isMediaItemsBacked: Boolean
+    ): BulkActionCapability = when {
+        isMediaItemsBacked -> BulkActionCapability.ALL
+        mediaType == MediaType.PODCAST -> BulkActionCapability(
+            canFavorite = true,
+            canMarkCompleted = true,
+            canAddToCollection = false,
+            canRemove = true
+        )
+        mediaType == MediaType.RADIO -> BulkActionCapability(
+            canFavorite = true,
+            canMarkCompleted = false,
+            canAddToCollection = false,
+            canRemove = true
+        )
+        mediaType == MediaType.FANFICTION -> BulkActionCapability(
+            canFavorite = false,
+            canMarkCompleted = false,
+            canAddToCollection = false,
+            canRemove = true
+        )
+        else -> BulkActionCapability.NONE
     }
 
     // =========================================================================
     // DATA SOURCES
     // =========================================================================
 
-    private fun itemsFlowFor(params: Params): Flow<List<MediaItem>> {
+    private fun itemsFlowFor(params: Params): Flow<LoadedLibraryItems> {
         return when (params.mediaType) {
             MediaType.BOOK -> combineDbWithProgress(bookRepository.getAllBooks(), params)
             MediaType.AUDIOBOOK -> combineDbWithProgress(audiobookRepository.getAllAudiobooks(), params)
@@ -352,29 +498,46 @@ class MediaLibraryViewModel @Inject constructor(
             MediaType.DOCUMENT -> combineDbWithProgress(mediaRepository.getMediaItemsByType("DOCUMENT"), params)
             MediaType.NEWS -> combineDbWithProgress(newsMediaItemsFlow(), params)
             MediaType.FANFICTION -> webFictionRepository.getAllWebFiction()
-                .map { stories -> applyFilterAndSort(mapFanfictionEntries(stories), params) }
+                .map { stories ->
+                    LoadedLibraryItems(
+                        items = applyFilterAndSort(mapFanfictionEntries(stories), params),
+                        isBackedByMediaItems = false
+                    )
+                }
             MediaType.MUSIC -> combine(
                 musicRepository.albums,
                 musicRepository.tracks,
                 mediaRepository.getMediaItemsByType("MUSIC_TRACK"),
                 unifiedProgressRepository.getAllProgress()
             ) { albums, tracks, dbTracks, progressList ->
+                val isDbBacked = albums.isEmpty() && tracks.isEmpty()
                 val entries = when {
                     albums.isNotEmpty() -> mapMusicAlbumEntries(albums)
                     tracks.isNotEmpty() -> mapMusicTrackEntries(tracks)
                     else -> mapDbEntries(dbTracks, progressList, params.mediaType)
                 }
-                applyFilterAndSort(entries, params)
+                LoadedLibraryItems(
+                    items = applyFilterAndSort(entries, params),
+                    isBackedByMediaItems = isDbBacked
+                )
             }
             MediaType.PODCAST -> combine(
                 podcastRepository.getAllPodcasts(),
                 podcastEpisodeDao.getAllRecentEpisodes(PODCAST_EPISODE_LIMIT)
             ) { podcasts, episodes ->
-                applyFilterAndSort(mapPodcastEntries(podcasts, episodes), params)
+                LoadedLibraryItems(
+                    items = applyFilterAndSort(mapPodcastEntries(podcasts, episodes), params),
+                    isBackedByMediaItems = false
+                )
             }
             MediaType.RADIO -> radioStationDao.getAllStations()
-                .map { stations -> applyFilterAndSort(mapRadioEntries(stations), params) }
-            MediaType.UNKNOWN -> flowOf(emptyList())
+                .map { stations ->
+                    LoadedLibraryItems(
+                        items = applyFilterAndSort(mapRadioEntries(stations), params),
+                        isBackedByMediaItems = false
+                    )
+                }
+            MediaType.UNKNOWN -> flowOf(LoadedLibraryItems(emptyList(), isBackedByMediaItems = false))
         }
     }
 
@@ -389,12 +552,15 @@ class MediaLibraryViewModel @Inject constructor(
     private fun combineDbWithProgress(
         itemsFlow: Flow<List<DbMediaItem>>,
         params: Params
-    ): Flow<List<MediaItem>> = combine(
+    ): Flow<LoadedLibraryItems> = combine(
         itemsFlow,
         unifiedProgressRepository.getAllProgress()
     ) { items, progressList ->
         val entries = mapDbEntries(items, progressList, params.mediaType)
-        applyFilterAndSort(entries, params)
+        LoadedLibraryItems(
+            items = applyFilterAndSort(entries, params),
+            isBackedByMediaItems = true
+        )
     }
 
     // =========================================================================
@@ -409,8 +575,23 @@ class MediaLibraryViewModel @Inject constructor(
         if (items.isEmpty()) return emptyList()
 
         val itemIds = items.map { it.itemId }
-        val progressByKey = progressList.associateBy { it.mediaItemId to it.mediaType.uppercase() }
-        val progressByItem = progressList.associateBy { it.mediaItemId }
+        val progressByKey = buildMap<Pair<String, String>, MediaProgress> {
+            for (progress in progressList) {
+                val key = progress.mediaItemId to progress.mediaType.uppercase()
+                val existing = this[key]
+                if (existing == null || progress.lastUpdated > existing.lastUpdated) {
+                    this[key] = progress
+                }
+            }
+        }
+        val progressByItem = buildMap<String, MediaProgress> {
+            for (progress in progressList) {
+                val existing = this[progress.mediaItemId]
+                if (existing == null || progress.lastUpdated > existing.lastUpdated) {
+                    this[progress.mediaItemId] = progress
+                }
+            }
+        }
         val commonByItem = metadataDao.getMetadataCommonBatch(itemIds)
             .filter { it.isVerified }
             .associateBy { it.itemId }
@@ -898,6 +1079,11 @@ class MediaLibraryViewModel @Inject constructor(
             )
         }
     }
+
+    private data class LoadedLibraryItems(
+        val items: List<MediaItem>,
+        val isBackedByMediaItems: Boolean
+    )
 
     private data class Params(
         val mediaType: MediaType,

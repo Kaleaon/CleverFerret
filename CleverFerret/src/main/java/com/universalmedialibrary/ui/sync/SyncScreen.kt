@@ -27,6 +27,8 @@ import androidx.navigation.NavController
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.services.sync.*
+import com.universalmedialibrary.ui.components.AppSizes
+import com.universalmedialibrary.ui.components.AppSpacing
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import java.text.SimpleDateFormat
 import java.util.*
@@ -63,6 +65,10 @@ fun SyncScreen(
         } catch (_: Exception) {
             navController.navigate(MediaRoutes.SETTINGS)
         }
+    }
+
+    val handleOpenImportExport: () -> Unit = {
+        navController.navigate(MediaRoutes.IMPORT_EXPORT)
     }
 
     Scaffold(
@@ -150,6 +156,16 @@ fun SyncScreen(
                     )
                 }
 
+                // Offline SAF Backup Shortcut when WebDAV is not configured
+                if (!uiState.webDavConfigured) {
+                    item {
+                        UnconfiguredCloudSyncCard(
+                            message = uiState.unconfiguredMessage,
+                            onOpenImportExport = handleOpenImportExport
+                        )
+                    }
+                }
+
                 // Last Sync Details
                 if (uiState.lastSyncResult != null) {
                     item {
@@ -199,6 +215,60 @@ fun SyncScreen(
                         showWebDavDialog = false
                     }
                 )
+            }
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun UnconfiguredCloudSyncCard(
+    message: String,
+    onOpenImportExport: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.Medium),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Default.CloudOff,
+                contentDescription = "Cloud sync unavailable",
+                modifier = Modifier.size(AppSizes.IconHuge),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Medium))
+            Text(
+                text = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_STATUS,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Small))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Medium))
+            Button(
+                onClick = onOpenImportExport,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Backup,
+                    contentDescription = null,
+                    modifier = Modifier.size(AppSizes.IconSmall)
+                )
+                Spacer(modifier = Modifier.width(AppSpacing.Small))
+                Text("Open Import & Export")
             }
         }
     }

@@ -8,16 +8,23 @@ import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.MetadataMovie
 import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
 import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedFieldAlternative
+import com.universalmedialibrary.data.local.entity.StagedFieldProvenance
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
 import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
+import com.universalmedialibrary.data.repository.RoomUserMetadataOverrideRepository
+import com.universalmedialibrary.services.metadata.aggregation.MetadataField
+import com.universalmedialibrary.services.metadata.aggregation.OverridePolicy
+import com.universalmedialibrary.services.metadata.aggregation.UserMetadataOverride
 import com.universalmedialibrary.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -448,5 +455,228 @@ class MetadataReviewQueueViewModelTest {
         advanceUntilIdle()
         assertEquals(1, viewModel.uiState.value.candidateDiffs.size)
         assertEquals(22L, viewModel.uiState.value.candidateDiffs.single().candidate.candidateId)
+    }
+
+    @Test
+    fun `uiState exposes per-field provenance, alternatives, and existing Room lock state`() = runTest {
+        val overrideRepo: RoomUserMetadataOverrideRepository = mockk(relaxed = true)
+        coEvery { overrideRepo.getOverridesSuspend("101") } returns mapOf(
+            MetadataField.TITLE to UserMetadataOverride(
+                field = MetadataField.TITLE,
+                value = "Locked Title",
+                policy = OverridePolicy.LOCKED,
+                updatedAtEpochMs = 1_700_000_000_000L
+            )
+        )
+
+        val payload = StagedMediaPayload(
+            mediaType = "BOOK",
+            fieldProvenance = mapOf(
+                MetadataField.TITLE to StagedFieldProvenance(
+                    source = "GOOGLE_BOOKS",
+                    confidence = 0.94,
+                    fetchedAtEpochMs = 1_700_000_000_000L
+                )
+            ),
+            fieldAlternatives = mapOf(
+                MetadataField.TITLE to listOf(
+                    StagedFieldAlternative(
+                        source = "GOOGLE_BOOKS",
+                        value = "Dune: Deluxe",
+                        confidence = 0.94,
+                        fetchedAtEpochMs = 1_700_000_000_000L
+                    ),
+                    StagedFieldAlternative(
+                        source = "OPEN_LIBRARY",
+                        value = "Dune",
+                        confidence = 0.88,
+                        fetchedAtEpochMs = 1_700_000_000_000L
+                    )
+                )
+            )
+        )
+
+        candidatesFlow.value = listOf(
+            StagedMetadataCandidate(
+                candidateId = 50L,
+                itemId = 101L,
+                title = "Dune: Deluxe",
+                mediaType = "BOOK",
+                confidenceScore = 0.94f,
+                source = "GOOGLE_BOOKS",
+                mediaPayloadJson = payload.toJson()
+            )
+        )
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao,
+            userMetadataOverrideRepository = overrideRepo
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val titleDiff = viewModel.uiState.value.candidateDiffs.single().fieldDiffs
+            .first { it.metadataField == MetadataField.TITLE }
+        assertEquals("GOOGLE_BOOKS", titleDiff.provenance?.source)
+        assertEquals(0.94, titleDiff.provenance?.confidence ?: 0.0, 0.001)
+        assertEquals(2, titleDiff.alternatives.size)
+        assertTrue(titleDiff.isLocked)
+    }
+
+    @Test
+    fun `selectAlternative updates proposed value and commits chosen alternative on approve`() = runTest {
+        val payload = StagedMediaPayload(
+            mediaType = "BOOK",
+            fieldProvenance = mapOf(
+                MetadataField.TITLE to StagedFieldProvenance(
+                    source = "GOOGLE_BOOKS",
+                    confidence = 0.94,
+                    fetchedAtEpochMs = 1_700_000_000_000L
+                )
+            ),
+            fieldAlternatives = mapOf(
+                MetadataField.TITLE to listOf(
+                    StagedFieldAlternative(
+                        source = "GOOGLE_BOOKS",
+                        value = "Dune: Deluxe",
+                        confidence = 0.94,
+                        fetchedAtEpochMs = 1_700_000_000_000L
+                    ),
+                    StagedFieldAlternative(
+                        source = "OPEN_LIBRARY",
+                        value = "Dune",
+                        confidence = 0.88,
+                        fetchedAtEpochMs = 1_700_000_000_000L
+                    )
+                )
+            )
+        )
+        candidatesFlow.value = listOf(
+            StagedMetadataCandidate(
+                candidateId = 51L,
+                itemId = 101L,
+                title = "Dune: Deluxe",
+                mediaType = "BOOK",
+                confidenceScore = 0.94f,
+                source = "GOOGLE_BOOKS",
+                mediaPayloadJson = payload.toJson()
+            )
+        )
+        val savedSlot = slot<StagedMetadataCandidate>()
+        coEvery { metadataStagingRepository.editAndApproveCandidate(capture(savedSlot)) } returns true
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val chosenAlt = StagedFieldAlternative(
+            source = "OPEN_LIBRARY",
+            value = "Dune",
+            confidence = 0.88,
+            fetchedAtEpochMs = 1_700_000_000_000L
+        )
+        viewModel.selectAlternative(51L, MetadataField.TITLE, chosenAlt)
+        advanceUntilIdle()
+
+        val updatedTitleDiff = viewModel.uiState.value.candidateDiffs.single().fieldDiffs
+            .first { it.metadataField == MetadataField.TITLE }
+        assertEquals("Dune", updatedTitleDiff.proposedValue)
+        assertEquals("OPEN_LIBRARY", updatedTitleDiff.provenance?.source)
+
+        viewModel.approveCandidate(51L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { metadataStagingRepository.editAndApproveCandidate(any()) }
+        assertEquals("Dune", savedSlot.captured.title)
+    }
+
+    @Test
+    fun `toggleFieldLock persists locked fields via repository on approveCandidate`() = runTest {
+        candidatesFlow.value = listOf(candidateHigh)
+        coEvery {
+            metadataStagingRepository.approveCandidate(
+                candidateId = 1L,
+                lockedFields = setOf(MetadataField.TITLE),
+                unlockedFields = emptySet()
+            )
+        } returns true
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.toggleFieldLock(1L, MetadataField.TITLE)
+        advanceUntilIdle()
+
+        val titleDiff = viewModel.uiState.value.candidateDiffs.single().fieldDiffs
+            .first { it.metadataField == MetadataField.TITLE }
+        assertTrue(titleDiff.isLocked)
+
+        viewModel.approveCandidate(1L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            metadataStagingRepository.approveCandidate(
+                candidateId = 1L,
+                lockedFields = setOf(MetadataField.TITLE),
+                unlockedFields = emptySet()
+            )
+        }
+    }
+
+    @Test
+    fun `saveAndApproveEditedCandidate with lockEditedFields locks populated fields`() = runTest {
+        val edited = StagedMetadataCandidate(
+            candidateId = 60L,
+            itemId = 101L,
+            title = "Edited Title",
+            summary = "Edited Summary",
+            mediaType = "BOOK",
+            confidenceScore = 0.90f,
+            source = "API"
+        )
+        val lockedSlot = slot<Set<MetadataField>>()
+        coEvery {
+            metadataStagingRepository.editAndApproveCandidate(
+                candidate = edited,
+                lockedFields = capture(lockedSlot),
+                unlockedFields = any()
+            )
+        } returns true
+
+        val viewModel = MetadataReviewQueueViewModel(
+            metadataStagingRepository = metadataStagingRepository,
+            metadataDao = metadataDao,
+            mediaItemDao = mediaItemDao
+        )
+
+        viewModel.saveAndApproveEditedCandidate(edited, lockEditedFields = true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            metadataStagingRepository.editAndApproveCandidate(
+                candidate = edited,
+                lockedFields = any(),
+                unlockedFields = any()
+            )
+        }
+        assertTrue(lockedSlot.captured.contains(MetadataField.TITLE))
+        assertTrue(lockedSlot.captured.contains(MetadataField.DESCRIPTION))
     }
 }

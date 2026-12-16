@@ -44,6 +44,8 @@ object AppDatabaseMigrations {
     val MIGRATION_54_55: Migration = MigrationRegistry.MIGRATION_54_55
     val MIGRATION_55_56: Migration = MigrationRegistry.MIGRATION_55_56
     val MIGRATION_56_57: Migration = MigrationRegistry.MIGRATION_56_57
+    val MIGRATION_57_58: Migration = MigrationRegistry.MIGRATION_57_58
+    val MIGRATION_58_59: Migration = MigrationRegistry.MIGRATION_58_59
 
     val ALL_MIGRATIONS: Array<Migration> = MigrationRegistry.ALL_MIGRATIONS
 }

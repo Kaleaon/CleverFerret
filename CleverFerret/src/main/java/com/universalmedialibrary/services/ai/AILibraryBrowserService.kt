@@ -3,8 +3,8 @@ package com.universalmedialibrary.services.ai
 import android.content.Context
 import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,7 +24,7 @@ class AILibraryBrowserService @Inject constructor(
     private val libraryDao: LibraryDao,
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
-    private val readingProgressDao: ReadingProgressDao
+    private val mediaProgressDao: MediaProgressDao
 ) {
     
     /**
@@ -70,14 +70,8 @@ class AILibraryBrowserService @Inject constructor(
             val genres = metadataDao.getGenresForItem(itemId)
             val people = metadataDao.getPeopleForItem(itemId)
             
-            val progress = when (item.mediaType) {
-                "BOOK", "COMIC" -> {
-                    readingProgressDao.getProgressByItemIdSnapshot(itemId)?.let {
-                        it.percentage / 100f  // Convert percentage (0-100) to 0-1 range
-                    }
-                }
-                else -> null
-            }
+            val progress = mediaProgressDao.getProgressByItemIdSnapshot(itemId.toString())
+                ?.normalizedPercentage()
             
             LibraryItemDetails(
                 id = item.itemId,
@@ -107,23 +101,30 @@ class AILibraryBrowserService @Inject constructor(
     suspend fun getReadingProgress(bookId: Long? = null): List<ReadingProgressInfo> = withContext(Dispatchers.IO) {
         try {
             val progressList = if (bookId != null) {
-                listOfNotNull(readingProgressDao.getProgressByItemIdSnapshot(bookId))
+                listOfNotNull(mediaProgressDao.getProgressByItemIdSnapshot(bookId.toString()))
             } else {
-                readingProgressDao.getAllProgressSnapshot()
+                mediaProgressDao.getAllProgressSnapshot()
             }
             
             progressList.mapNotNull { progress ->
-                val item = mediaItemDao.getMediaItemById(progress.itemId)
-                val metadata = metadataDao.getCommonMetadataByItemId(progress.itemId)
+                val itemId = progress.mediaItemId.toLongOrNull() ?: return@mapNotNull null
+                val item = mediaItemDao.getMediaItemById(itemId)
+                val metadata = metadataDao.getCommonMetadataByItemId(itemId)
+                val normalizedPercent = progress.normalizedPercentage()
+                val totalPages = when {
+                    progress.totalPages > 0 -> progress.totalPages
+                    normalizedPercent > MIN_ESTIMATE_PROGRESS -> (progress.currentPage / normalizedPercent).toInt()
+                    else -> 0
+                }
                 
                 if (item != null) {
                     ReadingProgressInfo(
                         bookId = item.itemId,
                         title = metadata?.title ?: item.fileName,
-                        progressPercent = progress.percentage.toInt(),
+                        progressPercent = (normalizedPercent * PERCENT_SCALE).toInt(),
                         currentPage = progress.currentPage,
-                        totalPages = if (progress.percentage > 1.0f) (progress.currentPage / (progress.percentage / 100f)).toInt() else 0,
-                        lastRead = progress.lastUpdate
+                        totalPages = totalPages,
+                        lastRead = progress.lastUpdated
                     )
                 } else null
             }
@@ -143,7 +144,7 @@ class AILibraryBrowserService @Inject constructor(
             val comicCount = mediaItemDao.getCountByType("COMIC")
             
             val recentItems = mediaItemDao.getRecentItems(5, 0)
-            val inProgressBooks = readingProgressDao.getInProgressCount()
+            val inProgressBooks = mediaProgressDao.getInProgressCount()
             
             LibraryStats(
                 totalBooks = bookCount,
@@ -199,8 +200,8 @@ class AILibraryBrowserService @Inject constructor(
                 for (genre in topGenres) {
                     val items = mediaItemDao.getByGenre(genre, 5, 0)
                     items.forEach { item ->
-                        val progress = readingProgressDao.getProgressByItemIdSnapshot(item.itemId)
-                        if (progress == null || progress.percentage == 0f) {
+                        val progress = mediaProgressDao.getProgressByItemIdSnapshot(item.itemId.toString())
+                        if (progress == null || progress.normalizedPercentage() == 0f) {
                             val meta = metadataDao.getCommonMetadataByItemId(item.itemId)
                             val people = metadataDao.getPeopleForItem(item.itemId)
                             recommendations.add(RecommendationItem(
@@ -219,8 +220,8 @@ class AILibraryBrowserService @Inject constructor(
                 for (author in topAuthors) {
                     val items = mediaItemDao.getByAuthor(author, 3, 0)
                     items.forEach { item ->
-                        val progress = readingProgressDao.getProgressByItemIdSnapshot(item.itemId)
-                        if (progress == null || progress.percentage == 0f) {
+                        val progress = mediaProgressDao.getProgressByItemIdSnapshot(item.itemId.toString())
+                        if (progress == null || progress.normalizedPercentage() == 0f) {
                             val meta = metadataDao.getCommonMetadataByItemId(item.itemId)
                             if (recommendations.none { it.title == (meta?.title ?: item.fileName) }) {
                                 recommendations.add(RecommendationItem(
@@ -335,7 +336,7 @@ class AILibraryBrowserService @Inject constructor(
                         mediaType = item.mediaType,
                         author = null,
                         year = meta?.year?.toString(),
-                        hasProgress = readingProgressDao.getProgressByItemIdSnapshot(item.itemId) != null
+                        hasProgress = mediaProgressDao.getProgressByItemIdSnapshot(item.itemId.toString()) != null
                     )
                 }
             )
@@ -348,7 +349,7 @@ class AILibraryBrowserService @Inject constructor(
         return try {
             val metadata = metadataDao.getCommonMetadataByItemId(item.itemId)
             val people = metadataDao.getPeopleForItem(item.itemId)
-            val hasProgress = readingProgressDao.getProgressByItemIdSnapshot(item.itemId) != null
+            val hasProgress = mediaProgressDao.getProgressByItemIdSnapshot(item.itemId.toString()) != null
             
             LibraryBrowseItem(
                 id = item.itemId,
@@ -361,6 +362,11 @@ class AILibraryBrowserService @Inject constructor(
         } catch (e: Exception) {
             null
         }
+    }
+
+    companion object {
+        private const val MIN_ESTIMATE_PROGRESS = 0.01f
+        private const val PERCENT_SCALE = 100f
     }
 }
 

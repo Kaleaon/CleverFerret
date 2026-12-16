@@ -70,6 +70,19 @@ object DatabaseModule {
     }
 
     @Provides
+    fun provideUserMetadataOverrideDao(database: AppDatabase): UserMetadataOverrideDao {
+        return database.userMetadataOverrideDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideUserMetadataOverrideRepository(
+        repository: com.universalmedialibrary.data.repository.RoomUserMetadataOverrideRepository
+    ): com.universalmedialibrary.services.metadata.aggregation.UserMetadataOverrideRepository {
+        return repository
+    }
+
+    @Provides
     fun provideBookmarkDao(database: AppDatabase): BookmarkDao {
         return database.bookmarkDao()
     }
@@ -268,7 +281,7 @@ object DatabaseModule {
         libraryDao: LibraryDao,
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
-        readingProgressDao: ReadingProgressDao,
+        mediaProgressDao: MediaProgressDao,
         bookmarkDao: BookmarkDao,
         collectionDao: UnifiedCollectionDao,
         settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository,
@@ -285,7 +298,7 @@ object DatabaseModule {
             libraryDao = libraryDao,
             mediaItemDao = mediaItemDao,
             metadataDao = metadataDao,
-            readingProgressDao = readingProgressDao,
+            mediaProgressDao = mediaProgressDao,
             bookmarkDao = bookmarkDao,
             collectionDao = collectionDao,
             settingsRepository = settingsRepository,

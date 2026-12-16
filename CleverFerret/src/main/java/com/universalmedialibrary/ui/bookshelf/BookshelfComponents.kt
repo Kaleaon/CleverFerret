@@ -21,14 +21,16 @@ import com.universalmedialibrary.data.local.entity.BookDetails
 import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
 import kotlin.math.absoluteValue
 import com.ktheme.compose.AccessibleRatingGroup
-import com.universalmedialibrary.data.local.entity.ReadingProgress
+import com.universalmedialibrary.data.local.entity.MediaProgress
+
+private const val PERCENT_MULTIPLIER = 100f
 
 @Composable
 fun EnhancedBookCard(
     book: BookDetails,
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    progress: ReadingProgress? = null,
+    progress: MediaProgress? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -112,10 +114,11 @@ fun EnhancedBookCard(
                     )
                 }
 
-                if (progress != null && progress.percentage > 0f) {
+                val normalizedProgress = progress?.normalizedPercentage() ?: 0f
+                if (normalizedProgress > 0f) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(
-                        progress = { (progress.percentage / 100f).coerceIn(0f, 1f) },
+                        progress = { normalizedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(3.dp)
@@ -126,7 +129,7 @@ fun EnhancedBookCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${progress.percentage.toInt()}% complete",
+                        text = "${(normalizedProgress * PERCENT_MULTIPLIER).toInt()}% complete",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -184,7 +187,7 @@ fun ListBookItem(
     book: BookDetails,
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    progress: ReadingProgress? = null,
+    progress: MediaProgress? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -236,13 +239,14 @@ fun ListBookItem(
                     RatingStars(rating = book.metadata.rating)
                 }
 
-                if (progress != null && progress.percentage > 0f) {
+                val normalizedProgress = progress?.normalizedPercentage() ?: 0f
+                if (normalizedProgress > 0f) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LinearProgressIndicator(
-                            progress = { (progress.percentage / 100f).coerceIn(0f, 1f) },
+                            progress = { normalizedProgress },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(3.dp)
@@ -252,7 +256,7 @@ fun ListBookItem(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${progress.percentage.toInt()}%",
+                            text = "${(normalizedProgress * PERCENT_MULTIPLIER).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

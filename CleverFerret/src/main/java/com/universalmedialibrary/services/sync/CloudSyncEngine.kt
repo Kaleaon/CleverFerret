@@ -16,14 +16,13 @@ import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.utils.sha256
+import kotlinx.serialization.encodeToString
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -65,27 +64,41 @@ class CloudSyncEngine @Inject constructor(
     private val mediaItemDao = database.mediaItemDao()
     private val readingProgressDao = database.readingProgressDao()
     private val bookmarkDao = database.bookmarkDao()
+    private val json = cloudSyncJson
+
+    val isRemoteSyncConfigured: Boolean
+        get() = cloudSyncTransport !== UnconfiguredCloudSyncTransport
 
     private val _settings = MutableStateFlow(SyncSettings())
     val settings: StateFlow<SyncSettings> = _settings.asStateFlow()
 
-    private val _syncState = MutableStateFlow(SyncState())
+    private val _syncState = MutableStateFlow(
+        SyncState(
+            status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
+        )
+    )
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
 
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
 
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-    }
-
     private val pendingSyncItems = mutableListOf<SyncItem>()
 
     /**
-     * Initialize engine with settings and schedule periodic sync if enabled.
+     * Initialize engine with settings. When no remote transport is configured,
+     * background cloud sync jobs are not scheduled.
      */
     suspend fun initialize(settings: SyncSettings) = withContext(Dispatchers.IO) {
+        if (!cloudSyncTransport.isConfigured()) {
+            _settings.value = settings.copy(enabled = false, autoSync = false)
+            updateState(
+                isLoading = false,
+                status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+                syncStatus = SyncStatus.IDLE
+            )
+            return@withContext
+        }
         _settings.value = settings
         if (settings.enabled && settings.autoSync) {
             schedulePeriodicSync()
@@ -95,10 +108,26 @@ class CloudSyncEngine @Inject constructor(
     /**
      * Primary sync routine executed on Dispatchers.IO.
      * Transports progress records and CRDT deltas over [cloudSyncTransport] (WebDAV)
-     * and fails clearly on network or authentication errors instead of reporting local-only success.
+     * and fails clearly on unconfigured, network, or authentication errors instead of
+     * reporting local-only success.
      */
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     suspend fun sync(options: SyncOptions = SyncOptions()): SyncResult = withContext(Dispatchers.IO) {
+        if (!cloudSyncTransport.isConfigured()) {
+            updateState(
+                isLoading = false,
+                status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+                syncStatus = SyncStatus.ERROR,
+                error = REMOTE_SYNC_UNCONFIGURED_MESSAGE,
+                errorMessage = REMOTE_SYNC_UNCONFIGURED_MESSAGE
+            )
+            return@withContext SyncResult(
+                success = false,
+                error = REMOTE_SYNC_UNCONFIGURED_MESSAGE,
+                timestamp = System.currentTimeMillis()
+            )
+        }
+
         updateState(
             isLoading = true,
             status = "Starting sync...",
@@ -108,10 +137,6 @@ class CloudSyncEngine @Inject constructor(
         )
 
         return@withContext try {
-            check(cloudSyncTransport.isConfigured()) {
-                "WebDAV credentials not configured. Please configure WebDAV in Sync Settings."
-            }
-
             // Step 0: Migrate any legacy file-based outgoing JSON files into Room DB
             migrateLegacyOutgoingFiles()
 
@@ -241,9 +266,10 @@ class CloudSyncEngine @Inject constructor(
     }
 
     /**
-     * Queue an item for sync.
+     * Queue an item for sync when a remote backend is configured.
      */
     suspend fun queueForSync(item: SyncItem) = withContext(Dispatchers.IO) {
+        if (!isRemoteSyncConfigured) return@withContext
         pendingSyncItems.add(item)
         if (_settings.value.enabled && _settings.value.autoSync &&
             _syncState.value.syncStatus != SyncStatus.SYNCING
@@ -858,10 +884,22 @@ class CloudSyncEngine @Inject constructor(
     }
 
     fun cancelScheduledSync() {
-        WorkScheduler.cancelFeedCatalogSync(context)
+        runCatching { WorkScheduler.cancelFeedCatalogSync(context) }
+        updateState(
+            status = if (isRemoteSyncConfigured) "Auto-sync paused" else REMOTE_SYNC_UNCONFIGURED_STATUS,
+            syncStatus = SyncStatus.IDLE
+        )
     }
 
     fun updateSettings(newSettings: SyncSettings) {
+        if (!isRemoteSyncConfigured) {
+            _settings.value = newSettings.copy(enabled = false, autoSync = false)
+            updateState(
+                status = REMOTE_SYNC_UNCONFIGURED_STATUS,
+                syncStatus = SyncStatus.IDLE
+            )
+            return
+        }
         _settings.value = newSettings
         if (newSettings.enabled && newSettings.autoSync) {
             schedulePeriodicSync()
@@ -1047,6 +1085,10 @@ class CloudSyncEngine @Inject constructor(
         const val TYPE_MEDIA_PROGRESS = "MEDIA_PROGRESS"
         const val TYPE_READING_PROGRESS = "READING_PROGRESS"
         const val TYPE_BOOKMARK = "BOOKMARK"
+        const val REMOTE_SYNC_UNCONFIGURED_STATUS = "Remote cloud sync is not configured"
+        const val REMOTE_SYNC_UNCONFIGURED_MESSAGE =
+            "WebDAV credentials not configured. Please configure WebDAV in Sync Settings " +
+                "or use Import & Export scheduled SAF backups to back up and restore your library offline."
     }
 }
 

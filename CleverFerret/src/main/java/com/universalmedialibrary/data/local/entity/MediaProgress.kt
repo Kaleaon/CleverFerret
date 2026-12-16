@@ -30,6 +30,7 @@ data class MediaProgress(
     val percentage: Float = 0f,
     val isCompleted: Boolean = false,
     val lastUpdated: Long = System.currentTimeMillis(),
+    val locator: String? = null,
     val sequenceNumber: Long = 0L,
     val vectorClock: String = "{}"
 ) {
