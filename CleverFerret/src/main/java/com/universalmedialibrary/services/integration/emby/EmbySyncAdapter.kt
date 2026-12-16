@@ -36,7 +36,7 @@ class EmbySyncAdapter @Inject constructor(
         isPaused: Boolean = false
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.reportPlaybackProgress(
                 token = server.apiKey ?: "",
@@ -77,7 +77,7 @@ class EmbySyncAdapter @Inject constructor(
         positionTicks: Long? = null
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.reportPlaybackStopped(
                 token = server.apiKey ?: "",
