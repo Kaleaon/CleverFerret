@@ -11,6 +11,7 @@ import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.debug.DebugReportingService
 import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ambient.ThemedCollections
+import com.universalmedialibrary.services.billing.BillingService
 import com.universalmedialibrary.utils.CrashReporter
 import com.universalmedialibrary.utils.CrashActivity
 import com.universalmedialibrary.utils.ErrorLogger
@@ -58,6 +59,9 @@ class CleverFerretApplication : Application() {
     @Inject
     lateinit var settingsRepository: SettingsRepository
 
+    @Inject
+    lateinit var billingService: BillingService
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -80,6 +84,8 @@ class CleverFerretApplication : Application() {
         applicationScope.launch {
             handleAppUpgrade()
             initializePeriodicRemoteSync()
+            runCatching { billingService.refreshEntitlements() }
+                .onFailure { Log.w(TAG, "Deferred billing entitlement refresh failed", it) }
         }
     }
 

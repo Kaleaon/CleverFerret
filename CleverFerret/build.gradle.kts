@@ -807,9 +807,13 @@ android {
     }
 
     sourceSets {
-        getByName("main") {
+        getByName("debug") {
             java.srcDir(layout.buildDirectory.dir("generated/ksp/debug/java"))
             java.srcDir(layout.buildDirectory.dir("generated/ksp/debug/kotlin"))
+        }
+        getByName("release") {
+            java.srcDir(layout.buildDirectory.dir("generated/ksp/release/java"))
+            java.srcDir(layout.buildDirectory.dir("generated/ksp/release/kotlin"))
         }
     }
 
@@ -1084,6 +1088,9 @@ dependencies {
     // Google Cast SDK
     implementation(libs.google.cast.framework)
     implementation(libs.androidx.media3.cast)
+
+    // Google Play Billing
+    implementation(libs.google.play.billing.ktx)
 
     // Barcode scanning
     implementation(libs.journeyapps.zxing.android.embedded)
