@@ -452,10 +452,27 @@ class IngestionStagingGatewaysTest {
             isFavorite: Boolean?,
             limit: Int
         ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithoutTypeFilter(
+            query: String,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithTypeFilter(
+            query: String,
+            mediaTypes: List<String>,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
 
         override fun getAllMediaItemsFlow(): Flow<List<MediaItem>> = MutableStateFlow(map.values.toList())
         override suspend fun getMediaItemsWithTags(tagIds: List<Long>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun getMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getRecentMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getFavoriteMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun insertMediaItems(mediaItems: List<MediaItem>) {
             mediaItems.forEach { map[it.itemId] = it }
         }
