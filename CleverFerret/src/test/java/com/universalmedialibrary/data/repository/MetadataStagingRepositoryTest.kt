@@ -1079,6 +1079,18 @@ class MetadataStagingRepositoryTest {
             return tags.values.filter { it.tagId in tagIds }
         }
 
+        override suspend fun getTagIdsForItems(itemIds: List<Long>): List<com.universalmedialibrary.data.local.dao.ItemTagIdPair> {
+            val idSet = itemIds.toSet()
+            return itemTags
+                .filter { it.itemId in idSet }
+                .map { com.universalmedialibrary.data.local.dao.ItemTagIdPair(it.itemId, it.tagId) }
+        }
+
+        override suspend fun getTagsByNames(normalizedNames: List<String>): List<UnifiedTag> {
+            val nameSet = normalizedNames.map { it.lowercase() }.toSet()
+            return tags.values.filter { it.name.lowercase() in nameSet }
+        }
+
         override suspend fun getItemIdsForTag(tagId: Long): List<Long> {
             return itemTags.filter { it.tagId == tagId }.map { it.itemId }
         }
