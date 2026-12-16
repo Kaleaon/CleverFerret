@@ -123,4 +123,30 @@ class PodcastDetailViewModelTest {
         assertThat(viewModel.uiState.value.showSettingsSheet).isFalse()
         assertThat(viewModel.uiState.value.settingsError).isNull()
     }
+
+    @Test
+    fun `playEpisode delegates episode id to PodcastPlaybackController`() = runTest {
+        val playbackController = io.mockk.mockk<com.universalmedialibrary.services.podcast.PodcastPlaybackController>(
+            relaxed = true
+        )
+        val viewModel = PodcastDetailViewModel(
+            repository = repository,
+            downloadManager = downloadManager,
+            playbackController = playbackController,
+            savedStateHandle = SavedStateHandle(mapOf("podcastId" to PODCAST_ID))
+        )
+        advanceUntilIdle()
+
+        val episode = com.universalmedialibrary.services.podcast.PodcastEpisode(
+            id = 99L,
+            podcastId = PODCAST_ID,
+            guid = "ep-99",
+            title = "Episode 99",
+            audioUrl = "https://example.com/ep99.mp3",
+            publishDate = 0L
+        )
+        viewModel.playEpisode(episode)
+
+        io.mockk.verify(exactly = 1) { playbackController.playEpisode(99L) }
+    }
 }

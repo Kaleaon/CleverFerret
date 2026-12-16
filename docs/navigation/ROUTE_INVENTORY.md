@@ -9,8 +9,8 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 
 ## Summary
 
-- Registered routes: 94 current, 45 legacy
-- Resolvable `navigate` calls: 180 (180 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Registered routes: 96 current, 45 legacy
+- Resolvable `navigate` calls: 184 (184 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -143,16 +143,17 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `collection/{collectionId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:60` |
 | `collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:46` |
 | `debug` | `ui/media/navigation/graphs/DebugMenuRoutes.kt:46` |
-| `detail/{mediaType}/{mediaId}` | `ui/media/navigation/graphs/DetailRoutes.kt:46` |
+| `detail/podcast/{podcastId}` | `ui/media/navigation/graphs/DetailRoutes.kt:46` |
+| `detail/{mediaType}/{mediaId}` | `ui/media/navigation/graphs/DetailRoutes.kt:60` |
 | `discover` | `ui/media/navigation/graphs/MainSectionRoutes.kt:143` |
 | `discover/podcasts` | `ui/media/navigation/graphs/MainSectionRoutes.kt:160` |
 | `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:74` |
 | `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:84` |
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:170` |
-| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:168` |
+| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:185` |
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:77` |
 | `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
-| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:191` |
+| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:208` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:316` |
 | `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:79` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:45` |
@@ -163,19 +164,20 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:57` |
 | `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:133` |
 | `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:157` |
-| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:241` |
-| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:234` |
+| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:249` |
+| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:242` |
 | `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:83` |
-| `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:105` |
+| `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:119` |
 | `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:61` |
 | `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:170` |
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:121` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
 | `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:47` |
-| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:202` |
-| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:115` |
-| `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:96` |
-| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:139` |
+| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:219` |
+| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:132` |
+| `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:113` |
+| `player/podcast/{episodeId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:96` |
+| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:156` |
 | `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:47` |
 | `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:209` |
 | `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:195` |

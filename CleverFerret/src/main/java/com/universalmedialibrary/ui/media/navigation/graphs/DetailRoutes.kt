@@ -44,6 +44,20 @@ fun NavGraphBuilder.detailRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(
+        route = MediaRoutes.PODCAST_DETAIL,
+        arguments = listOf(navArgument("podcastId") { type = NavType.StringType })
+    ) {
+        UiErrorBoundary(
+            boundaryName = "PodcastDetailBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.podcast.PodcastDetailScreen(
+                navController = navController
+            )
+        }
+    }
+
+    composable(
         route = MediaRoutes.MEDIA_DETAIL,
         arguments = listOf(
             navArgument("mediaType") { type = NavType.StringType },

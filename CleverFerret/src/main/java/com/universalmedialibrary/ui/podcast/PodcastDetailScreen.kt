@@ -115,12 +115,18 @@ fun PodcastDetailScreen(
                     items(uiState.episodes, key = { it.id }) { episode ->
                         EpisodeCard(
                             episode = episode,
-                            onClick = { navController.navigate(MediaRoutes.audioPlayerRoute("podcast")) },
-                            onDownloadClick = { 
+                            onClick = {
+                                viewModel.playEpisode(episode)
+                                navController.navigate(MediaRoutes.podcastPlayerRoute(episode.id))
+                            },
+                            onDownloadClick = {
                                 // Trigger download for this episode
                                 viewModel.downloadEpisode(episode)
                             },
-                            onPlayClick = { navController.navigate(MediaRoutes.audioPlayerRoute("podcast")) }
+                            onPlayClick = {
+                                viewModel.playEpisode(episode)
+                                navController.navigate(MediaRoutes.podcastPlayerRoute(episode.id))
+                            }
                         )
                     }
                 }

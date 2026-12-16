@@ -32,13 +32,14 @@ object MediaRoutes {
     const val BOOK_DETAIL = "detail/book/{mediaId}"
     const val MUSIC_ALBUM_DETAIL = "detail/album/{mediaId}"
     const val ARTIST_DETAIL = "detail/artist/{mediaId}"
-    const val PODCAST_DETAIL = "detail/podcast/{mediaId}"
+    const val PODCAST_DETAIL = "detail/podcast/{podcastId}"
     const val SERIES_DETAIL = "detail/series/{mediaId}"
     
     // Player routes
     const val READER = "reader/{mediaType}/{mediaId}"
     const val AUDIO_PLAYER = "player/audio/{playerType}"
     const val AUDIO_QUEUE = "player/audio/queue"
+    const val PODCAST_PLAYER = "player/podcast/{episodeId}"
     const val VIDEO_PLAYER = "player/video/{videoId}"
     // File/URI based viewers (arguments are URL-encoded; replace the legacy epub_reader, pdf_reader
     // and comic_reader routes)
@@ -164,8 +165,12 @@ object MediaRoutes {
     fun networkStorageBrowserRoute(storageType: String, storageIndex: Int) =
         "settings/network_storage/browse/${storageType.lowercase()}/$storageIndex"
     fun mediaDetailRoute(mediaType: String, mediaId: String) = "detail/$mediaType/$mediaId"
+    fun podcastDetailRoute(podcastId: String) = "detail/podcast/$podcastId"
+    fun podcastDetailRoute(podcastId: Long) = "detail/podcast/$podcastId"
     fun readerRoute(mediaType: String, mediaId: String) = "reader/$mediaType/$mediaId"
     fun audioPlayerRoute(playerType: String) = "player/audio/$playerType"
+    fun podcastPlayerRoute(episodeId: String) = "player/podcast/$episodeId"
+    fun podcastPlayerRoute(episodeId: Long) = "player/podcast/$episodeId"
     fun videoPlayerRoute(videoId: String) = "player/video/$videoId"
     fun documentReaderRoute(uri: String, fileName: String) =
         "document-reader/${Uri.encode(uri)}/${Uri.encode(fileName)}"

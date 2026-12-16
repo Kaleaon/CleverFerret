@@ -5,13 +5,26 @@ import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
+import com.universalmedialibrary.services.podcast.PodcastPlaybackController
+import com.universalmedialibrary.services.podcast.PodcastPlaybackControllerState
 import com.universalmedialibrary.services.podcast.PodcastService
 import com.universalmedialibrary.services.podcast.Podcast as DomainPodcast
 import com.universalmedialibrary.services.podcast.PodcastEpisode as DomainEpisode
-import com.universalmedialibrary.ui.media.screens.*
+import com.universalmedialibrary.ui.media.screens.PodcastEpisode
+import com.universalmedialibrary.ui.media.screens.PodcastScreenState
+import com.universalmedialibrary.ui.media.screens.PodcastShow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -28,10 +41,17 @@ class PodcastViewModel @Inject constructor(
     private val podcastRepository: PodcastRepository,
     private val episodeDao: PodcastEpisodeDao,
     private val downloadManager: PodcastDownloadManager,
-    private val podcastService: PodcastService
+    private val podcastService: PodcastService,
+    private val playbackController: PodcastPlaybackController
 ) : ViewModel() {
 
-    private val nowPlaying = MutableStateFlow<PodcastEpisode?>(null)
+    private companion object {
+        const val STATE_SUBSCRIPTION_TIMEOUT_MS = 5_000L
+        const val MAX_REMAINING_PROGRESS = 0.999f
+        const val SECONDS_PER_HOUR = 3600L
+        const val SECONDS_PER_MINUTE = 60L
+    }
+
     private val isLoading = MutableStateFlow(true)
 
     val downloadProgress = downloadManager.downloadProgress
@@ -61,9 +81,9 @@ class PodcastViewModel @Inject constructor(
                     downloadedEpisodes = downloadedEpisodes
                 )
             },
-            nowPlaying,
+            playbackController.state,
             isLoading
-        ) { snapshot, nowPlayingEpisode, loading ->
+        ) { snapshot, playbackState, loading ->
             val podcastsById = snapshot.podcasts.associateBy { it.id }
             val newCountByPodcast = snapshot.newEpisodes.groupingBy { it.podcastId }.eachCount()
 
@@ -75,18 +95,20 @@ class PodcastViewModel @Inject constructor(
 
             val latest = snapshot.newEpisodes
                 .sortedByDescending { it.publishDate }
-                .map { it.toUiEpisode(podcastsById) }
+                .map { it.toUiEpisode(podcastsById, playbackState) }
 
             val queued = snapshot.queuedEpisodes
                 .sortedWith(
                     compareBy<DomainEpisode> { it.queuePosition ?: Int.MAX_VALUE }
                         .thenByDescending { it.publishDate }
                 )
-                .map { it.toUiEpisode(podcastsById) }
+                .map { it.toUiEpisode(podcastsById, playbackState) }
 
             val downloaded = snapshot.downloadedEpisodes
                 .sortedByDescending { it.publishDate }
-                .map { it.toUiEpisode(podcastsById) }
+                .map { it.toUiEpisode(podcastsById, playbackState) }
+
+            val nowPlayingEpisode = playbackState.toNowPlayingEpisode(podcastsById)
 
             PodcastScreenState(
                 subscribedShows = shows,
@@ -98,7 +120,7 @@ class PodcastViewModel @Inject constructor(
             )
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.WhileSubscribed(STATE_SUBSCRIPTION_TIMEOUT_MS),
             initialValue = PodcastScreenState(isLoading = true)
         )
 
@@ -108,11 +130,22 @@ class PodcastViewModel @Inject constructor(
             isLoading.value = false
         }
     }
-    
+
     fun playEpisode(episode: PodcastEpisode) {
-        viewModelScope.launch {
-            nowPlaying.value = episode.copy(isPlaying = true)
-        }
+        val episodeId = episode.id.toLongOrNull() ?: return
+        playbackController.playEpisode(episodeId)
+    }
+
+    fun togglePlayPause() {
+        playbackController.togglePlayPause()
+    }
+
+    fun seekForward() {
+        playbackController.skipForward()
+    }
+
+    fun seekBackward() {
+        playbackController.skipBackward()
     }
     
     fun downloadEpisode(episode: PodcastEpisode) {
@@ -146,7 +179,7 @@ class PodcastViewModel @Inject constructor(
             val currentIds = uiState.value.queuedEpisodes
                 .mapNotNull { it.id.toLongOrNull() }
                 .filterNot { it == episodeId }
-            val activeId = nowPlaying.value?.id?.toLongOrNull()
+            val activeId = playbackController.state.value.episode?.id
             val insertIndex = if (activeId != null && currentIds.firstOrNull() == activeId) 1 else 0
             val updatedIds = currentIds.toMutableList().apply {
                 add(insertIndex.coerceIn(0, size), episodeId)
@@ -257,11 +290,29 @@ class PodcastViewModel @Inject constructor(
         )
     }
 
-    private fun DomainEpisode.toUiEpisode(podcastsById: Map<Long, DomainPodcast>): PodcastEpisode {
+    private fun DomainEpisode.toUiEpisode(
+        podcastsById: Map<Long, DomainPodcast>,
+        playbackState: PodcastPlaybackControllerState
+    ): PodcastEpisode {
         val show = podcastsById[podcastId]
-        val durationString = formatDuration(duration)
-        val progress = if (duration > 0) (playPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-        val remaining = (duration - playPosition).coerceAtLeast(0L)
+        val isActiveEpisode = playbackState.episode?.id == id
+        val effectiveDuration = if (isActiveEpisode && playbackState.duration > 0L) {
+            playbackState.duration
+        } else {
+            duration
+        }
+        val effectivePosition = if (isActiveEpisode) {
+            playbackState.currentPosition.coerceAtLeast(0L)
+        } else {
+            playPosition
+        }
+        val durationString = formatDuration(effectiveDuration)
+        val progress = if (effectiveDuration > 0L) {
+            (effectivePosition.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val remaining = (effectiveDuration - effectivePosition).coerceAtLeast(0L)
 
         return PodcastEpisode(
             id = id.toString(),
@@ -274,20 +325,63 @@ class PodcastViewModel @Inject constructor(
             publishedDate = formatDate(publishDate),
             duration = durationString,
             progress = progress,
-            remainingTime = if (progress in 0f..0.999f && remaining > 0) formatDuration(remaining) else null,
+            remainingTime = if (progress in 0f..MAX_REMAINING_PROGRESS && remaining > 0L) {
+                formatDuration(remaining)
+            } else {
+                null
+            },
             isNew = isNew,
             isDownloaded = downloaded,
-            isPlaying = false,
-            fileSize = if (fileSize > 0) formatFileSize(fileSize) else null
+            isPlaying = isActiveEpisode && playbackState.isPlaying,
+            fileSize = if (fileSize > 0) formatFileSize(fileSize) else null,
+            playbackSpeed = if (isActiveEpisode) playbackState.playbackSpeed else null
+        )
+    }
+
+    private fun PodcastPlaybackControllerState.toNowPlayingEpisode(
+        podcastsById: Map<Long, DomainPodcast>
+    ): PodcastEpisode? {
+        val activeEpisode = episode ?: return null
+        val show = podcast ?: podcastsById[activeEpisode.podcastId]
+        val effectiveDuration = duration.takeIf { it > 0L } ?: activeEpisode.duration
+        val effectivePosition = currentPosition.coerceAtLeast(0L)
+        val progress = if (effectiveDuration > 0L) {
+            (effectivePosition.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val remaining = (effectiveDuration - effectivePosition).coerceAtLeast(0L)
+
+        return PodcastEpisode(
+            id = activeEpisode.id.toString(),
+            showId = activeEpisode.podcastId.toString(),
+            showTitle = show?.title ?: "Podcast",
+            showArtworkUrl = show?.imageUrl ?: activeEpisode.imageUrl,
+            title = activeEpisode.title,
+            description = activeEpisode.description,
+            audioUrl = activeEpisode.audioUrl,
+            publishedDate = formatDate(activeEpisode.publishDate),
+            duration = formatDuration(effectiveDuration),
+            progress = progress,
+            remainingTime = if (progress in 0f..MAX_REMAINING_PROGRESS && remaining > 0L) {
+                formatDuration(remaining)
+            } else {
+                null
+            },
+            isNew = activeEpisode.isNew,
+            isDownloaded = activeEpisode.downloaded,
+            isPlaying = isPlaying,
+            fileSize = if (activeEpisode.fileSize > 0) formatFileSize(activeEpisode.fileSize) else null,
+            playbackSpeed = playbackSpeed
         )
     }
 
     private fun formatDuration(durationMs: Long): String {
         if (durationMs <= 0) return "0:00"
         val totalSeconds = durationMs / 1000
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val seconds = totalSeconds % 60
+        val hours = totalSeconds / SECONDS_PER_HOUR
+        val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+        val seconds = totalSeconds % SECONDS_PER_MINUTE
         return if (hours > 0) {
             "%d:%02d:%02d".format(hours, minutes, seconds)
         } else {
