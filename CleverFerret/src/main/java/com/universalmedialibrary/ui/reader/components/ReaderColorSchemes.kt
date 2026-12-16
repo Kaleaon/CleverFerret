@@ -1,6 +1,8 @@
 package com.universalmedialibrary.ui.reader.components
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDecoration
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 
 /**
  * Enhanced color schemes for reading modes
@@ -16,6 +18,24 @@ sealed class ReaderColorScheme(
     val useBackgroundImage: Boolean = false,
     val isAMOLED: Boolean = false // True black for AMOLED displays
 ) {
+    /**
+     * Contrast ratio between [linkColor] and body [textColor] per WCAG 2.2 SC 1.4.1 / G183.
+     */
+    val linkToTextContrastRatio: Float
+        get() = WcagContrastCorrector.contrastRatio(linkColor, textColor)
+
+    /**
+     * True when [linkColor] does not achieve at least 3.0:1 contrast against body [textColor]
+     * and therefore requires a non-color visual indicator (underline) per W3C Technique G183.
+     */
+    val requiresLinkUnderline: Boolean
+        get() = linkToTextContrastRatio < WcagContrastCorrector.MIN_NON_TEXT_CONTRAST
+
+    /**
+     * Resolved [TextDecoration] for inline reader links in this palette.
+     */
+    val linkTextDecoration: TextDecoration
+        get() = if (requiresLinkUnderline) TextDecoration.Underline else TextDecoration.None
     // Day modes
     object ClassicDay : ReaderColorScheme(
         backgroundColor = Color.White,

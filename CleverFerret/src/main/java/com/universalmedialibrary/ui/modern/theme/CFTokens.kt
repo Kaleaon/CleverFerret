@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cleverferret.core.designsystem.theme.CFLayout
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.services.manga.source.MangaState
 import com.universalmedialibrary.services.webfiction.DownloadStatus
 import com.universalmedialibrary.services.webfiction.StoryStatus
@@ -721,7 +722,7 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
         if (id == "paper-ink") PaperInkScheme else lightColorScheme()
     }
 
-    val scheme = if (isDark) {
+    val rawScheme = if (isDark) {
         darkColorScheme(
             primary = hexToColor(colorScheme.primary, baseScheme.primary),
             onPrimary = hexToColor(colorScheme.onPrimary, baseScheme.onPrimary),
@@ -784,6 +785,7 @@ fun KthemeThemeDefinitionDto.toCFPalette(): CFPalette {
             inversePrimary = hexToColor(colorScheme.inversePrimary, baseScheme.inversePrimary)
         )
     }
+    val scheme = WcagContrastCorrector.ensureOutlineContrast(rawScheme)
 
     val grad = effects?.metallic?.gradient
     val primaryColor = scheme.primary
@@ -982,16 +984,16 @@ object DynamicCFThemeRegistry {
 }
 
 object CFThemes {
-    val NavyGold       = CFPalette(NavyGoldScheme,       NavyGoldTokens)
-    val RoseGold       = CFPalette(RoseGoldScheme,       RoseGoldTokens)
-    val EmeraldSilver  = CFPalette(EmeraldSilverScheme,  EmeraldSilverTokens)
-    val MidnightAmber  = CFPalette(MidnightAmberScheme,  MidnightAmberTokens)
-    val PaperInk       = CFPalette(PaperInkScheme,       PaperInkTokens)
-    val NeoNoirNeon    = CFPalette(NeoNoirScheme,        NeoNoirTokens)
-    val Lcars          = CFPalette(LcarsScheme,          LcarsTokens)
-    val Metro          = CFPalette(MetroScheme,          MetroTokens)
-    val EInk           = CFPalette(EInkScheme,           EInkTokens)
-    val HighContrast   = CFPalette(HighContrastScheme,   HighContrastTokens)
+    val NavyGold       = CFPalette(WcagContrastCorrector.ensureOutlineContrast(NavyGoldScheme),       NavyGoldTokens)
+    val RoseGold       = CFPalette(WcagContrastCorrector.ensureOutlineContrast(RoseGoldScheme),       RoseGoldTokens)
+    val EmeraldSilver  = CFPalette(WcagContrastCorrector.ensureOutlineContrast(EmeraldSilverScheme),  EmeraldSilverTokens)
+    val MidnightAmber  = CFPalette(WcagContrastCorrector.ensureOutlineContrast(MidnightAmberScheme),  MidnightAmberTokens)
+    val PaperInk       = CFPalette(WcagContrastCorrector.ensureOutlineContrast(PaperInkScheme),       PaperInkTokens)
+    val NeoNoirNeon    = CFPalette(WcagContrastCorrector.ensureOutlineContrast(NeoNoirScheme),        NeoNoirTokens)
+    val Lcars          = CFPalette(WcagContrastCorrector.ensureOutlineContrast(LcarsScheme),          LcarsTokens)
+    val Metro          = CFPalette(WcagContrastCorrector.ensureOutlineContrast(MetroScheme),          MetroTokens)
+    val EInk           = CFPalette(WcagContrastCorrector.ensureOutlineContrast(EInkScheme),           EInkTokens)
+    val HighContrast   = CFPalette(WcagContrastCorrector.ensureOutlineContrast(HighContrastScheme),   HighContrastTokens)
 
     val All: List<CFPalette> get() = DynamicCFThemeRegistry.allPalettes
 
