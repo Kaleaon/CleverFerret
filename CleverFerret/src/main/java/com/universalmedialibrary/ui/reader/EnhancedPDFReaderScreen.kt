@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.Note
@@ -243,6 +244,7 @@ fun EnhancedPDFReaderScreen(
     var showTextSelectionMode by remember { mutableStateOf(false) }
     var selectedText by remember { mutableStateOf("") }
     var showGoToPageDialog by remember { mutableStateOf(false) }
+    var editingAnnotation by remember { mutableStateOf<Annotation?>(null) }
 
     // Screen dimensions for rendering fallback
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx().toInt() }
@@ -305,7 +307,8 @@ fun EnhancedPDFReaderScreen(
         onNextPage = { viewModel.nextPage() },
         onPreviousPage = { viewModel.previousPage() },
         isModalOrSearchActive = showSettingsSheet || showGoToPageDialog ||
-            showAnnotationMenu || showPageMenu || uiState.showSearch || uiState.showBookmarks,
+            showAnnotationMenu || showPageMenu || uiState.showSearch ||
+            uiState.showBookmarks || uiState.showOutline || editingAnnotation != null,
         topBar = {
             AnimatedVisibility(
                 visible = showControls,
@@ -455,6 +458,20 @@ fun EnhancedPDFReaderScreen(
                                         showPageMenu = false
                                     },
                                     leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) }
+                                )
+
+                                DropdownMenuItem(
+                                    text = { Text("Table of Contents") },
+                                    onClick = {
+                                        viewModel.showOutline()
+                                        showPageMenu = false
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.FormatListBulleted,
+                                            contentDescription = null
+                                        )
+                                    }
                                 )
 
                                 DropdownMenuItem(
@@ -714,7 +731,7 @@ fun EnhancedPDFReaderScreen(
                                     }
                                 )
                             }
-                            .transformable(state = transformableState)
+                            .transformable(state = transformableState, enabled = !annotationMode)
                     ) {
                         // PDF Page rendering
                         Box(
@@ -750,13 +767,18 @@ fun EnhancedPDFReaderScreen(
                                 )
                             }
 
-                            // Annotation overlay
-                            if (annotationMode) {
+                            // Annotation overlay (visible read-only even when annotationMode is off)
+                            val pageAnnotations = remember(annotations, uiState.currentPage) {
+                                annotations.filter { it.pageNumber == uiState.currentPage }
+                            }
+                            if (annotationMode || pageAnnotations.isNotEmpty()) {
                                 PDFAnnotationOverlay(
-                                    annotations = annotations.filter { it.pageNumber == uiState.currentPage },
+                                    annotations = pageAnnotations,
                                     annotationTool = selectedAnnotationTool,
                                     onAnnotationCreated = viewModel::createAnnotation,
-                                    currentPage = uiState.currentPage
+                                    currentPage = uiState.currentPage,
+                                    isInteractive = annotationMode,
+                                    onAnnotationSelected = { editingAnnotation = it }
                                 )
                             }
                         }
@@ -784,7 +806,7 @@ fun EnhancedPDFReaderScreen(
                     if (annotationMode && annotations.isNotEmpty()) {
                         FloatingAnnotationPanel(
                             annotations = annotations.filter { it.pageNumber == uiState.currentPage },
-                            onAnnotationClick = { /* Handle annotation click */ },
+                            onAnnotationClick = { editingAnnotation = it },
                             onAnnotationDelete = viewModel::deleteAnnotation,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -857,6 +879,29 @@ fun EnhancedPDFReaderScreen(
                 viewModel.toggleBookmarkForPage(page)
             },
             onDismiss = { viewModel.hideBookmarks() }
+        )
+    }
+
+    // Table of Contents Bottom Sheet
+    if (uiState.showOutline) {
+        PDFOutlineBottomSheet(
+            outline = uiState.outline,
+            currentPage = uiState.currentPage,
+            onItemClick = { item ->
+                viewModel.goToPage(item.pageNumber)
+                viewModel.hideOutline()
+            },
+            onDismiss = { viewModel.hideOutline() }
+        )
+    }
+
+    // Annotation Edit / Delete Sheet
+    editingAnnotation?.let { selected ->
+        PdfAnnotationEditSheet(
+            annotation = selected,
+            onSave = viewModel::updateAnnotation,
+            onDelete = viewModel::deleteAnnotation,
+            onDismiss = { editingAnnotation = null }
         )
     }
 
@@ -1016,7 +1061,8 @@ data class Annotation(
     val size: Size? = null,
     val path: Path? = null,
     val color: Color = Color.Yellow,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val normalizedPoints: List<Offset> = emptyList()
 )
 
 data class SearchResult(

@@ -10,7 +10,7 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 ## Summary
 
 - Registered routes: 94 current, 45 legacy
-- Resolvable `navigate` calls: 180 (180 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Resolvable `navigate` calls: 181 (181 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
@@ -149,12 +149,12 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:74` |
 | `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:84` |
 | `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:170` |
-| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:172` |
+| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:180` |
 | `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:77` |
-| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:123` |
-| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:195` |
+| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:125` |
+| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:203` |
 | `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:316` |
-| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:79` |
+| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:88` |
 | `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:45` |
 | `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:51` |
 | `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:65` |
@@ -172,10 +172,10 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:121` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
 | `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:47` |
-| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:206` |
-| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:119` |
-| `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:100` |
-| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:143` |
+| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:214` |
+| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:127` |
+| `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:108` |
+| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:151` |
 | `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:47` |
 | `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:209` |
 | `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:195` |
@@ -227,5 +227,5 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 | `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:79` |
 | `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:95` |
 | `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:155` |
-| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:155` |
+| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:157` |
 | `visualizer` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:179` |

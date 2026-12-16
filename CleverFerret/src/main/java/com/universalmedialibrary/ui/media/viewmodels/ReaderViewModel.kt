@@ -292,12 +292,11 @@ class ReaderViewModel @Inject constructor(
                         val pageCount = readerType.metadata.numberOfPages
                         _uiState.update {
                             it.copy(
+                                title = readerType.metadata.title.ifBlank { book.title },
                                 totalPages = pageCount.coerceAtLeast(1),
-                                currentContent = ReaderContent(
-                                    text = "PDF loaded: ${readerType.metadata.title}",
-                                    htmlContent = null
-                                ),
-                                chapters = generateChaptersFromPageCount(pageCount),
+                                pdfFilePath = readerType.filePath,
+                                currentContent = ReaderContent(text = "", htmlContent = null),
+                                chapters = generateChaptersFromPageCount(pageCount.coerceAtLeast(1)),
                                 degradedParseWarning = null
                             )
                         }

@@ -5,6 +5,7 @@ import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.MetadataMovie
 import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
+import com.universalmedialibrary.services.metadata.aggregation.AggregatedMetadata
 import java.io.File
 
 /**
@@ -30,5 +31,6 @@ data class CatalogingPipelineContext(
     val isStaged: Boolean = false,
     val stagedCandidateId: Long? = null,
     val tags: List<String> = emptyList(),
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    val aggregatedMetadata: AggregatedMetadata? = null
 )

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="central_encrypted_credential_vault.xml" />
+        <exclude domain="sharedpref" path="secure_server_credentials.xml" />
+        <exclude domain="sharedpref" path="sqlcipher_key_vault.xml" />
+        <exclude domain="sharedpref" path="opds_encrypted_credentials.xml" />
+        <exclude domain="sharedpref" path="opds_fallback_credentials.xml" />
+        <exclude domain="file" path="datastore/network_storage_settings.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="central_encrypted_credential_vault.xml" />
+        <exclude domain="sharedpref" path="secure_server_credentials.xml" />
+        <exclude domain="sharedpref" path="sqlcipher_key_vault.xml" />
+        <exclude domain="sharedpref" path="opds_encrypted_credentials.xml" />
+        <exclude domain="sharedpref" path="opds_fallback_credentials.xml" />
+        <exclude domain="file" path="datastore/network_storage_settings.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

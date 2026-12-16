@@ -102,6 +102,7 @@ work = "2.11.0"
 hilt-work = "1.2.0"
 nanohttpd = "2.3.1"
 cast = "22.2.0"
+play-billing = "7.1.1"
 
 [libraries]
 # Kotlin
@@ -203,6 +204,7 @@ androidx-hilt-work = { module = "androidx.hilt:hilt-work", version.ref = "hilt-w
 androidx-hilt-compiler = { module = "androidx.hilt:hilt-compiler", version.ref = "hilt-work" }
 nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 google-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "cast" }
+google-play-billing-ktx = { module = "com.android.billingclient:billing-ktx", version.ref = "play-billing" }
  commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
  xz = { module = "org.tukaani:xz", version.ref = "xz" }
  kotlin-csv = { module = "com.github.doyaaaaaken:kotlin-csv-jvm", version.ref = "kotlin-csv" }

@@ -7,9 +7,11 @@ import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.YaaccServer
+import com.universalmedialibrary.data.local.entity.isPrivateOrLocalHost
 import com.universalmedialibrary.data.local.entity.parseServerUrl
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.sync.ServerCredentialManager
 import com.universalmedialibrary.ui.components.PendingDeletion
 import com.universalmedialibrary.ui.components.PendingDeletionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,7 +36,8 @@ private const val STATE_SHARING_TIMEOUT_MS = 5_000L
 class MediaServerSettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mediaServerRepository: MediaServerRepository,
-    private val settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository
+    private val settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository,
+    private val credentialManager: ServerCredentialManager
 ) : ViewModel() {
 
     val selectedTheme: StateFlow<com.universalmedialibrary.ui.theme.CleverFerretTheme> = settingsRepository.themeFlow
@@ -218,17 +221,29 @@ class MediaServerSettingsViewModel @Inject constructor(
         }
     }
 
+    private fun validateRemoteTransport(scheme: String, host: String): String? {
+        return if (scheme == "http" && !isPrivateOrLocalHost(host)) {
+            "Cleartext HTTP is only allowed for private local network servers. Use https:// for remote servers."
+        } else {
+            null
+        }
+    }
+
     private suspend fun addJellyfinServer(
         name: String,
         url: String,
         username: String,
         password: String
     ) {
-        val parsed = parseServerUrl(url, defaultScheme = "http", defaultPort = DEFAULT_JELLYFIN_PORT)
+        val parsed = parseServerUrl(url, defaultScheme = "https", defaultPort = DEFAULT_JELLYFIN_PORT)
             .getOrElse { error ->
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val authResult = mediaServerRepository.authenticateJellyfin(parsed.url, username.trim(), password)
         if (authResult.isFailure) {
@@ -249,6 +264,17 @@ class MediaServerSettingsViewModel @Inject constructor(
             isActive = true
         )
         val id = mediaServerRepository.insertJellyfinServer(server)
+        credentialManager.saveCredentials(
+            serverType = ServerType.JELLYFIN.name,
+            serverId = id,
+            host = parsed.host,
+            port = parsed.port,
+            username = username.trim(),
+            password = password,
+            token = session.accessToken,
+            scheme = parsed.scheme,
+            basePath = parsed.basePath
+        )
         clearServerError(ServerType.JELLYFIN, id)
         _uiState.update { it.copy(isAddingServer = false, addServerError = null, addServerSuccess = true) }
     }
@@ -259,11 +285,15 @@ class MediaServerSettingsViewModel @Inject constructor(
         username: String,
         password: String
     ) {
-        val parsed = parseServerUrl(url, defaultScheme = "http", defaultPort = DEFAULT_EMBY_PORT)
+        val parsed = parseServerUrl(url, defaultScheme = "https", defaultPort = DEFAULT_EMBY_PORT)
             .getOrElse { error ->
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val authResult = mediaServerRepository.authenticateEmby(parsed.url, username.trim(), password)
         if (authResult.isFailure) {
@@ -284,6 +314,17 @@ class MediaServerSettingsViewModel @Inject constructor(
             isActive = true
         )
         val id = mediaServerRepository.insertEmbyServer(server)
+        credentialManager.saveCredentials(
+            serverType = ServerType.EMBY.name,
+            serverId = id,
+            host = parsed.host,
+            port = parsed.port,
+            username = username.trim(),
+            password = password,
+            token = session.accessToken,
+            scheme = parsed.scheme,
+            basePath = parsed.basePath
+        )
         clearServerError(ServerType.EMBY, id)
         _uiState.update { it.copy(isAddingServer = false, addServerError = null, addServerSuccess = true) }
     }
@@ -298,6 +339,10 @@ class MediaServerSettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(isAddingServer = false, addServerError = error.message ?: "Invalid server URL") }
                 return
             }
+        validateRemoteTransport(parsed.scheme, parsed.host)?.let { transportError ->
+            _uiState.update { it.copy(isAddingServer = false, addServerError = transportError) }
+            return
+        }
 
         val server = PlexServer(
             name = name.trim(),
@@ -309,6 +354,15 @@ class MediaServerSettingsViewModel @Inject constructor(
             isActive = false
         )
         val id = mediaServerRepository.insertPlexServer(server)
+        credentialManager.saveCredentials(
+            serverType = ServerType.PLEX.name,
+            serverId = id,
+            host = parsed.host,
+            port = parsed.port,
+            token = apiKey.trim(),
+            scheme = parsed.scheme,
+            basePath = parsed.basePath
+        )
         val result = mediaServerRepository.testPlexConnection(server.copy(serverId = id))
         if (result.isSuccess) {
             mediaServerRepository.updatePlexServer(server.copy(serverId = id, isActive = true))
@@ -464,9 +518,18 @@ class MediaServerSettingsViewModel @Inject constructor(
     private suspend fun deleteServerNow(server: ServerInfo) {
         clearServerError(server.type, server.id)
         when (server.type) {
-            ServerType.JELLYFIN -> mediaServerRepository.deleteJellyfinServerById(server.id)
-            ServerType.PLEX -> mediaServerRepository.deletePlexServerById(server.id)
-            ServerType.EMBY -> mediaServerRepository.deleteEmbyServerById(server.id)
+            ServerType.JELLYFIN -> {
+                mediaServerRepository.deleteJellyfinServerById(server.id)
+                credentialManager.clearCredentials(ServerType.JELLYFIN.name, server.id)
+            }
+            ServerType.PLEX -> {
+                mediaServerRepository.deletePlexServerById(server.id)
+                credentialManager.clearCredentials(ServerType.PLEX.name, server.id)
+            }
+            ServerType.EMBY -> {
+                mediaServerRepository.deleteEmbyServerById(server.id)
+                credentialManager.clearCredentials(ServerType.EMBY.name, server.id)
+            }
             ServerType.YAACC -> mediaServerRepository.deleteYaaccServerById(server.id)
         }
     }

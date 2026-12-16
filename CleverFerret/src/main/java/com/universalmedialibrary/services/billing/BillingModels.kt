@@ -32,6 +32,12 @@ sealed class PurchaseResult {
         val orderId: String? = null
     ) : PurchaseResult()
 
+    data class Pending(
+        val productId: String,
+        val purchaseToken: String,
+        val orderId: String? = null
+    ) : PurchaseResult()
+
     object Cancelled : PurchaseResult()
     data class Error(val message: String, val errorCode: Int? = null) : PurchaseResult()
 }

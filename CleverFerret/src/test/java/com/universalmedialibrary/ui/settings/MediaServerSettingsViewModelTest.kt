@@ -10,6 +10,7 @@ import com.universalmedialibrary.data.repository.EmbyAuthResult
 import com.universalmedialibrary.data.repository.MediaServerRepository
 import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinAuthResult
+import com.universalmedialibrary.services.sync.ServerCredentialManager
 import com.universalmedialibrary.testing.MainDispatcherRule
 import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import io.mockk.coEvery
@@ -17,6 +18,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -40,6 +42,7 @@ class MediaServerSettingsViewModelTest {
     private lateinit var context: Context
     private lateinit var mediaServerRepository: MediaServerRepository
     private lateinit var settingsRepository: SettingsRepository
+    private lateinit var credentialManager: ServerCredentialManager
 
     private val jellyfinFlow = MutableStateFlow<List<JellyfinServer>>(emptyList())
     private val plexFlow = MutableStateFlow<List<PlexServer>>(emptyList())
@@ -51,6 +54,7 @@ class MediaServerSettingsViewModelTest {
         context = mockk(relaxed = true)
         mediaServerRepository = mockk(relaxed = true)
         settingsRepository = mockk(relaxed = true)
+        credentialManager = mockk(relaxed = true)
 
         jellyfinFlow.value = emptyList()
         plexFlow.value = emptyList()
@@ -91,7 +95,7 @@ class MediaServerSettingsViewModelTest {
         val insertedSlot = slot<JellyfinServer>()
         coEvery { mediaServerRepository.insertJellyfinServer(capture(insertedSlot)) } returns 1L
 
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         viewModel.addServer(
             type = ServerType.JELLYFIN,
             name = "Home Jellyfin",
@@ -109,6 +113,19 @@ class MediaServerSettingsViewModelTest {
         assertThat(insertedSlot.captured.apiKey).isEqualTo("jf-tok")
         assertThat(insertedSlot.captured.userId).isEqualTo("uid-1")
         assertThat(insertedSlot.captured.isActive).isTrue()
+        verify(exactly = 1) {
+            credentialManager.saveCredentials(
+                serverType = "JELLYFIN",
+                serverId = 1L,
+                host = "jelly.home.lan",
+                port = 443,
+                username = "alice",
+                password = "pass123",
+                token = "jf-tok",
+                scheme = "https",
+                basePath = "/media"
+            )
+        }
     }
 
     @Test
@@ -117,7 +134,7 @@ class MediaServerSettingsViewModelTest {
             mediaServerRepository.authenticateEmby("https://emby.home.lan:8920", "bob", "wrong")
         } returns Result.failure(Exception("HTTP 401 Unauthorized"))
 
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         viewModel.addServer(
             type = ServerType.EMBY,
             name = "Home Emby",
@@ -141,7 +158,7 @@ class MediaServerSettingsViewModelTest {
         val insertedSlot = slot<EmbyServer>()
         coEvery { mediaServerRepository.insertEmbyServer(capture(insertedSlot)) } returns 2L
 
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         viewModel.addServer(
             type = ServerType.EMBY,
             name = "Home Emby",
@@ -157,6 +174,19 @@ class MediaServerSettingsViewModelTest {
         assertThat(insertedSlot.captured.apiKey).isEqualTo("emby-tok")
         assertThat(insertedSlot.captured.userId).isEqualTo("emby-uid")
         assertThat(insertedSlot.captured.isActive).isTrue()
+        verify(exactly = 1) {
+            credentialManager.saveCredentials(
+                serverType = "EMBY",
+                serverId = 2L,
+                host = "emby.home.lan",
+                port = 8920,
+                username = "bob",
+                password = "secret",
+                token = "emby-tok",
+                scheme = "https",
+                basePath = ""
+            )
+        }
     }
 
     @Test
@@ -168,7 +198,7 @@ class MediaServerSettingsViewModelTest {
             ConnectException("Connection refused")
         )
 
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         advanceUntilIdle()
 
         val card = viewModel.uiState.value.yaaccServers.single()
@@ -184,7 +214,7 @@ class MediaServerSettingsViewModelTest {
     @Test
     fun `stageDeleteServer hides only matching server type and undo preserves credentials`() = runTest {
         seedAllFourServerTypes()
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         advanceUntilIdle()
         val plexServer = viewModel.uiState.value.plexServers.single()
 
@@ -210,7 +240,7 @@ class MediaServerSettingsViewModelTest {
     @Test
     fun `commitPendingServerDeletion deletes server across all four server types`() = runTest {
         seedAllFourServerTypes()
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         advanceUntilIdle()
         val targets = listOf(
             viewModel.uiState.value.jellyfinServers.single(),
@@ -231,12 +261,15 @@ class MediaServerSettingsViewModelTest {
         coVerify(exactly = 1) { mediaServerRepository.deletePlexServerById(1L) }
         coVerify(exactly = 1) { mediaServerRepository.deleteEmbyServerById(1L) }
         coVerify(exactly = 1) { mediaServerRepository.deleteYaaccServerById(1L) }
+        verify(exactly = 1) { credentialManager.clearCredentials("JELLYFIN", 1L) }
+        verify(exactly = 1) { credentialManager.clearCredentials("PLEX", 1L) }
+        verify(exactly = 1) { credentialManager.clearCredentials("EMBY", 1L) }
     }
 
     @Test
     fun `flushPendingServerDeletion commits staged server delete on exit`() = runTest {
         seedAllFourServerTypes()
-        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository)
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
         viewModel.pendingDeletionCoordinator.flushScope = backgroundScope
         advanceUntilIdle()
         val embyServer = viewModel.uiState.value.embyServers.single()
@@ -248,5 +281,49 @@ class MediaServerSettingsViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { mediaServerRepository.deleteEmbyServerById(1L) }
+    }
+
+    @Test
+    fun `addServer blocks cleartext http for non-private remote hosts`() = runTest {
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
+        viewModel.addServer(
+            type = ServerType.JELLYFIN,
+            name = "Public Jellyfin",
+            url = "http://media.example.com:8096",
+            username = "",
+            password = "",
+            apiKey = "secret-key"
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.addServerSuccess).isFalse()
+        assertThat(viewModel.uiState.value.addServerError).contains("https://")
+        coVerify(exactly = 0) { mediaServerRepository.insertJellyfinServer(any()) }
+    }
+
+    @Test
+    fun `addServer defaults scheme-less Jellyfin, Emby, and Plex URLs to https`() = runTest {
+        val authUrlSlot = slot<String>()
+        coEvery {
+            mediaServerRepository.authenticateJellyfin(capture(authUrlSlot), "alice", "secret")
+        } returns Result.success(JellyfinAuthResult(accessToken = "jf-tok", userId = "uid-1"))
+        val insertedSlot = slot<JellyfinServer>()
+        coEvery { mediaServerRepository.insertJellyfinServer(capture(insertedSlot)) } returns 1L
+
+        val viewModel = MediaServerSettingsViewModel(context, mediaServerRepository, settingsRepository, credentialManager)
+        viewModel.addServer(
+            type = ServerType.JELLYFIN,
+            name = "Default HTTPS Jellyfin",
+            url = "jelly.example.com",
+            username = "alice",
+            password = "secret",
+            apiKey = ""
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.addServerSuccess).isTrue()
+        assertThat(authUrlSlot.captured).startsWith("https://jelly.example.com")
+        assertThat(insertedSlot.captured.scheme).isEqualTo("https")
+        assertThat(insertedSlot.captured.useHttps).isTrue()
     }
 }

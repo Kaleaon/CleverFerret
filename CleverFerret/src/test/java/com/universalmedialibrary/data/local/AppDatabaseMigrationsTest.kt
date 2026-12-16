@@ -285,4 +285,23 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `scheme`") }).isTrue()
         assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `basePath`") }).isTrue()
     }
+
+    @Test
+    fun `migration 56_57 creates user_metadata_overrides table and unique index on itemId and field`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_56_57.migrate(database)
+
+        assertThat(executedSql).hasSize(2)
+        assertThat(
+            executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `user_metadata_overrides`") }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE UNIQUE INDEX IF NOT EXISTS `index_user_metadata_overrides_itemId_field`")
+            }
+        ).isTrue()
+    }
 }

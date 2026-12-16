@@ -247,7 +247,9 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { "$serverBaseUrl/media/track.mp3" }
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.failure())
@@ -301,7 +303,9 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { "$serverBaseUrl/media/track.mp3" }
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.success())
@@ -354,7 +358,9 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { "$serverBaseUrl/media/track.mp3" }
+            streamRequestProvider = {
+                OfflineBufferingWorker.ResolvedStreamRequest("$serverBaseUrl/media/track.mp3")
+            }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.failure())
@@ -405,7 +411,7 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { errorUrl }
+            streamRequestProvider = { OfflineBufferingWorker.ResolvedStreamRequest(errorUrl) }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.failure())
@@ -456,7 +462,7 @@ class MediaCachePipelineTest {
             mediaItem = mediaItem,
             mediaItemDao = mediaItemDao,
             mediaCacheManager = mediaCacheManager,
-            streamUrlProvider = { trackUrl }
+            streamRequestProvider = { OfflineBufferingWorker.ResolvedStreamRequest(trackUrl) }
         )
 
         assertThat(result).isEqualTo(ListenableWorker.Result.failure())
@@ -522,7 +528,9 @@ class MediaCachePipelineTest {
                     mapOf("Id" to "jf3", "Name" to "Episode 3", "Type" to "Episode", "Size" to 10_000_000L)
                 )
             )
-            coEvery { jellyfinApi.getLibraryItems(any(), any()) } returns Response.success(itemsPayload)
+            coEvery {
+                jellyfinApi.getLibraryItems(any(), any(), any(), any(), any(), any())
+            } returns Response.success(itemsPayload)
             coEvery { mediaItemDao.getExistingFilePaths(any()) } returns emptyList()
             coEvery { mediaItemDao.insertMediaItem(any()) } returnsMany listOf(1L, 2L, 3L)
             coEvery { downloadScheduler.scheduleDownload(any<MediaDownloadRequest>()) } returnsMany listOf(true, false)

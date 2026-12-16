@@ -111,12 +111,14 @@ fun NavGraphBuilder.collectionsOrgRoutes(
     composable(
         route = MediaRoutes.SMART_COLLECTION_DETAIL,
         arguments = listOf(navArgument("ruleId") { type = NavType.LongType })
-    ) { backStackEntry ->
-        val ruleId = backStackEntry.arguments?.getLong("ruleId") ?: 0L
-        // For now, navigate back
-        LaunchedEffect(Unit) {
-            navController.popBackStack()
-        }
+    ) {
+        com.universalmedialibrary.ui.collections.SmartCollectionDetailScreen(
+            onItemClick = { item ->
+                val routeSegment = MediaRoutes.routeNameForMediaType(item.mediaType)
+                navController.navigate(MediaRoutes.mediaDetailRoute(routeSegment, item.itemId.toString()))
+            },
+            onBackClick = { navController.popBackStack() }
+        )
     }
     
     // Enhanced Search - redirected to Unified Discovery Screen with preserved query arguments

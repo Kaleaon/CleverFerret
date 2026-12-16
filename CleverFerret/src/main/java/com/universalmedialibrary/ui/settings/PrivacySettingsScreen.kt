@@ -1,49 +1,25 @@
 package com.universalmedialibrary.ui.settings
 
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.universalmedialibrary.data.repository.CacheLocation
-import com.universalmedialibrary.data.repository.SettingsRepository
-import com.universalmedialibrary.data.settings.BottomGearPosition
-import com.universalmedialibrary.data.settings.MiniPlayerBackgroundMode
-import com.universalmedialibrary.services.MediaScannerService
-import com.universalmedialibrary.services.debug.DebugBugReportService
-import com.universalmedialibrary.utils.PermissionsHandler
-import com.universalmedialibrary.utils.rememberPermissionsHandler
-import com.universalmedialibrary.jobs.WorkScheduler
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import javax.inject.Inject
-import java.util.Locale
-import java.util.concurrent.TimeUnit
+import com.universalmedialibrary.ui.components.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,40 +46,34 @@ fun PrivacySettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(AppSpacing.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.Medium)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Save history", fontWeight = FontWeight.Medium)
-                    Text(
-                        "Keep reading/listening history on-device",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.saveHistory, onCheckedChange = viewModel::setSaveHistory)
-            }
+            MetadataPrivacyStatusCard(
+                offlineOnlyMode = state.offlineOnlyMode,
+                autoFetchMetadata = state.autoFetchMetadata
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Send analytics", fontWeight = FontWeight.Medium)
-                    Text(
-                        "Share anonymous usage analytics (disabled by default)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.sendAnalytics, onCheckedChange = viewModel::setSendAnalytics)
-            }
+            MetadataToggleRow(
+                title = "Offline-only mode",
+                subtitle = "Block all external metadata APIs and plugins",
+                checked = state.offlineOnlyMode,
+                onCheckedChange = viewModel::setOfflineOnlyMode
+            )
+
+            MetadataToggleRow(
+                title = "Save history",
+                subtitle = "Keep reading/listening history on-device",
+                checked = state.saveHistory,
+                onCheckedChange = viewModel::setSaveHistory
+            )
+
+            MetadataToggleRow(
+                title = "Send analytics",
+                subtitle = "Share anonymous usage analytics (disabled by default)",
+                checked = state.sendAnalytics,
+                onCheckedChange = viewModel::setSendAnalytics
+            )
         }
     }
 }
