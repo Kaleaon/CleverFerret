@@ -1030,8 +1030,33 @@ class MetadataStagingRepositoryTest {
 
         override suspend fun getTagById(tagId: Long): UnifiedTag? = tags[tagId]
 
+        override suspend fun getTagsByIds(tagIds: List<Long>): List<UnifiedTag> =
+            tagIds.mapNotNull { tags[it] }
+
         override suspend fun getTagByName(name: String): UnifiedTag? =
             tags.values.find { it.name.equals(name.trim(), ignoreCase = true) }
+
+        override suspend fun getTagsByNames(lowerNames: List<String>): List<UnifiedTag> {
+            val lookup = lowerNames.map { it.lowercase() }.toSet()
+            return tags.values.filter { it.name.lowercase() in lookup }
+        }
+
+        override suspend fun getTagsForItemsBatch(
+            itemIds: List<Long>
+        ): List<com.universalmedialibrary.data.local.dao.ItemTagWithName> {
+            val idSet = itemIds.toSet()
+            return itemTags
+                .filter { it.itemId in idSet }
+                .mapNotNull { itemTag ->
+                    tags[itemTag.tagId]?.let { tag ->
+                        com.universalmedialibrary.data.local.dao.ItemTagWithName(
+                            itemId = itemTag.itemId,
+                            tagId = tag.tagId,
+                            name = tag.name
+                        )
+                    }
+                }
+        }
 
         override fun getAllTags(): Flow<List<UnifiedTag>> = MutableStateFlow(tags.values.toList())
 

@@ -11,6 +11,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 // Use the existing SearchFilters and SortBy from EnhancedSearchService
 
@@ -37,9 +38,42 @@ class UniversalSearchEngine @Inject constructor(
 ) {
 
     private companion object {
+        const val SOURCE_LOCAL = "LOCAL"
+        const val DEFAULT_MEDIA_TYPE = "OTHER"
+        const val SCORE_EXACT_TITLE = 100f
+        const val SCORE_PREFIX_TITLE = 80f
+        const val SCORE_CONTAINS_TITLE = 50f
         const val SCORE_CREATOR_MATCH = 45f
         const val SCORE_TAG_MATCH = 35f
+        const val SCORE_SERIES_MATCH = 30f
+        const val SCORE_SUMMARY_MATCH = 20f
         const val SCORE_FTS_MATCH = 15f
+        const val SCORE_FILENAME_MATCH = 10f
+        const val SCORE_TAG_FILTER_BONUS = 30f
+        const val SCORE_FAVORITE_BONUS = 5f
+        const val SCORE_RECENT_BONUS = 3f
+        const val SCORE_DEFAULT_EMPTY = 0.5f
+        const val MAX_RELEVANCE_SCORE = 100f
+        const val TAG_FETCH_OVERFETCH_MULTIPLIER = 4
+        const val MIN_TAG_FETCH_LIMIT = 200
+        const val SUGGESTION_SAMPLE_LIMIT = 10
+        const val MIN_COMMON_TAG_OCCURRENCES = 2
+        const val MAX_SUGGESTED_TAGS = 5
+        const val HIGHLIGHT_CONTEXT_CHARS = 30
+        const val ONE_WEEK_MS = 7L * 24L * 60L * 60L * 1000L
+        const val MIN_RATING_BUCKET = 1
+        const val MAX_RATING_BUCKET = 5
+        val EXTERNAL_TAG_DELIMITERS = Regex("[,;|]+")
+        val CANONICAL_MEDIA_TYPES = listOf(
+            "BOOK",
+            "AUDIOBOOK",
+            "MUSIC_TRACK",
+            "MOVIE",
+            "TV_SHOW",
+            "PODCAST_EPISODE",
+            "COMIC",
+            "DOCUMENT"
+        )
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -52,43 +86,33 @@ class UniversalSearchEngine @Inject constructor(
     suspend fun search(query: UniversalSearchQuery): EngineSearchResults = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
 
-        // Build search components
         val textQuery = query.textQuery.trim().lowercase()
         val effectiveTags = expandTagsWithHierarchy(query.tagIds)
 
-        // Search media items
-        val mediaResults = searchMediaItems(
+        val allMatchedResults = searchAllMatchedMediaItems(
+            query = query,
             textQuery = textQuery,
-            mediaTypes = query.mediaTypes,
-            tagIds = effectiveTags,
-            filters = query.filters,
-            sortBy = query.sortBy,
-            sortDescending = query.sortDescending,
-            limit = query.limit,
-            offset = query.offset
+            effectiveTags = effectiveTags
         )
+        val pagedResults = allMatchedResults.drop(query.offset).take(query.limit)
 
-        // Calculate facets
-        val facets = calculateFacets(textQuery, query.mediaTypes, effectiveTags)
+        val facets = calculateFacets(allMatchedResults)
+        val tagSuggestions = getTagSuggestionsForResults(pagedResults)
 
-        // Get tag suggestions based on search results
-        val tagSuggestions = getTagSuggestionsForResults(mediaResults)
-
-        // Save to search history
         if (query.saveToHistory && textQuery.isNotEmpty()) {
-            saveSearchToHistory(query, mediaResults.size)
+            saveSearchToHistory(query, allMatchedResults.size)
         }
 
         val searchTime = System.currentTimeMillis() - startTime
 
         EngineSearchResults(
             query = query.textQuery,
-            results = mediaResults,
-            totalCount = mediaResults.size,
+            results = pagedResults,
+            totalCount = allMatchedResults.size,
             facets = facets,
             suggestedTags = tagSuggestions,
             searchTimeMs = searchTime,
-            hasMore = mediaResults.size >= query.limit
+            hasMore = query.offset + pagedResults.size < allMatchedResults.size
         )
     }
 
@@ -106,104 +130,261 @@ class UniversalSearchEngine @Inject constructor(
         return expandedIds.toList()
     }
 
-    /**
-     * Search media items with filters
-     */
-    private suspend fun searchMediaItems(
+    private suspend fun searchAllMatchedMediaItems(
+        query: UniversalSearchQuery,
         textQuery: String,
-        mediaTypes: List<String>,
-        tagIds: List<Long>,
-        filters: UniversalSearchFilters,
-        sortBy: UniversalSortBy,
-        sortDescending: Boolean,
-        limit: Int,
-        offset: Int
+        effectiveTags: List<Long>
     ): List<EngineSearchResult> {
-        val fetchLimit = limit + offset
-        val hydratedMatches = if (textQuery.isNotEmpty()) {
-            ftsSearchFacade.search(
+        val fetchLimit = query.limit + query.offset
+        val (localCandidates, externalCandidates) = fetchCandidates(
+            query = query,
+            textQuery = textQuery,
+            effectiveTags = effectiveTags,
+            fetchLimit = fetchLimit
+        )
+
+        val tagsByItemId = tagRepository.getTagsForItemsBatch(
+            localCandidates.map { it.mediaItem.itemId }
+        )
+
+        val filteredLocal = filterLocalCandidates(
+            candidates = localCandidates,
+            tagsByItemId = tagsByItemId,
+            effectiveTags = effectiveTags,
+            filters = query.filters
+        )
+        val requiredTagNames = resolveRequiredTagNames(effectiveTags, query.filters.tags)
+        val filteredExternal = filterExternalCandidates(
+            candidates = externalCandidates,
+            requiredTagNames = requiredTagNames,
+            filters = query.filters
+        )
+
+        val hasTagFilter = effectiveTags.isNotEmpty() || query.filters.tags.isNotEmpty()
+        val localResults = filteredLocal.mapNotNull { match ->
+            mapLocalResult(match, tagsByItemId, textQuery, effectiveTags)
+        }
+        val externalResults = filteredExternal.mapNotNull { ext ->
+            mapExternalResult(ext, textQuery, hasTagFilter)
+        }
+
+        return sortResults(localResults + externalResults, query.sortBy, query.sortDescending)
+    }
+
+    private suspend fun fetchCandidates(
+        query: UniversalSearchQuery,
+        textQuery: String,
+        effectiveTags: List<Long>,
+        fetchLimit: Int
+    ): Pair<List<FtsSearchFacade.HydratedFtsMatch>, List<FtsSearchResult>> = when {
+        textQuery.isNotEmpty() -> {
+            val ftsResult = ftsSearchFacade.search(
                 query = textQuery,
-                mediaTypes = mediaTypes,
-                minRating = filters.minRating,
+                mediaTypes = query.mediaTypes,
+                minRating = query.filters.minRating,
                 limit = fetchLimit
-            ).localMatches
-        } else {
+            )
+            ftsResult.localMatches to ftsResult.externalMatches
+        }
+        effectiveTags.isNotEmpty() -> {
+            val tagFetchLimit = maxOf(fetchLimit * TAG_FETCH_OVERFETCH_MULTIPLIER, MIN_TAG_FETCH_LIMIT)
+            val taggedItems = mediaItemDao.getMediaItemsWithTags(effectiveTags, limit = tagFetchLimit)
+            val typeFiltered = if (query.mediaTypes.isNotEmpty()) {
+                taggedItems.filter { it.mediaType in query.mediaTypes }
+            } else {
+                taggedItems
+            }
+            val hydrated = ftsSearchFacade.hydrateItems(typeFiltered)
+            filterByMinRating(hydrated, query.filters.minRating) to emptyList()
+        }
+        query.filters.tags.isNotEmpty() -> emptyList<FtsSearchFacade.HydratedFtsMatch>() to emptyList()
+        else -> {
             val items = mediaItemDao.searchMediaItems(
                 query = "%",
-                mediaTypes = mediaTypes.ifEmpty { null },
-                minRating = filters.minRating,
+                mediaTypes = query.mediaTypes.ifEmpty { null },
+                minRating = query.filters.minRating,
                 maxRating = null,
                 isFavorite = null,
                 limit = fetchLimit
             )
-            ftsSearchFacade.hydrateItems(items)
+            ftsSearchFacade.hydrateItems(items) to emptyList()
         }
+    }
 
-        // Filter by tags if specified
-        val tagFilteredMatches = if (tagIds.isNotEmpty()) {
-            hydratedMatches.filter { match ->
-                val itemTagIds = tagRepository.getTagsForItem(match.mediaItem.itemId)
-                    .first()
-                    .map { it.tagId }
-                tagIds.any { it in itemTagIds }
+    private fun filterByMinRating(
+        matches: List<FtsSearchFacade.HydratedFtsMatch>,
+        minRating: Float?
+    ): List<FtsSearchFacade.HydratedFtsMatch> {
+        if (minRating == null) return matches
+        return matches.filter { match ->
+            val rating = match.effectiveRating
+            rating != null && rating >= minRating
+        }
+    }
+
+    private fun filterLocalCandidates(
+        candidates: List<FtsSearchFacade.HydratedFtsMatch>,
+        tagsByItemId: Map<Long, List<ItemTagWithName>>,
+        effectiveTags: List<Long>,
+        filters: UniversalSearchFilters
+    ): List<FtsSearchFacade.HydratedFtsMatch> {
+        val tagIdSet = effectiveTags.toSet()
+        val filterTagNames = filters.tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val tagFiltered = when {
+            tagIdSet.isNotEmpty() -> candidates.filter { match ->
+                tagsByItemId[match.mediaItem.itemId].orEmpty().any { it.tagId in tagIdSet }
             }
-        } else {
-            hydratedMatches
-        }
-
-        val genreFilteredMatches = if (filters.genres.isNotEmpty()) {
-            val requiredGenres = filters.genres.map { it.lowercase() }.toSet()
-            tagFilteredMatches.filter { match ->
-                match.genres.any { it.lowercase() in requiredGenres }
+            filterTagNames.isNotEmpty() -> candidates.filter { match ->
+                tagsByItemId[match.mediaItem.itemId].orEmpty().any { it.name.lowercase() in filterTagNames }
             }
+            else -> candidates
+        }
+
+        if (filters.genres.isEmpty()) return tagFiltered
+        val requiredGenres = filters.genres.map { it.lowercase() }.toSet()
+        return tagFiltered.filter { match ->
+            match.genres.any { it.lowercase() in requiredGenres }
+        }
+    }
+
+    private suspend fun resolveRequiredTagNames(
+        effectiveTags: List<Long>,
+        filterTags: List<String>
+    ): Set<String> {
+        val names = filterTags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toMutableSet()
+        if (effectiveTags.isNotEmpty()) {
+            tagRepository.getTagsByIds(effectiveTags).forEach { tag ->
+                val normalized = tag.name.trim().lowercase()
+                if (normalized.isNotEmpty()) {
+                    names.add(normalized)
+                }
+            }
+        }
+        return names
+    }
+
+    private fun filterExternalCandidates(
+        candidates: List<FtsSearchResult>,
+        requiredTagNames: Set<String>,
+        filters: UniversalSearchFilters
+    ): List<FtsSearchResult> {
+        if (candidates.isEmpty() || filters.minRating != null) return emptyList()
+        val requiredGenres = filters.genres.map { it.lowercase() }.toSet()
+        return candidates.filter { ext ->
+            val extTags = parseExternalTags(ext.tags).map { it.lowercase() }
+            val matchesTags = requiredTagNames.isEmpty() ||
+                requiredTagNames.any { required -> extTags.any { it.contains(required) } }
+            val matchesGenres = requiredGenres.isEmpty() ||
+                requiredGenres.any { required -> extTags.any { it == required } }
+            matchesTags && matchesGenres
+        }
+    }
+
+    private fun mapLocalResult(
+        match: FtsSearchFacade.HydratedFtsMatch,
+        tagsByItemId: Map<Long, List<ItemTagWithName>>,
+        textQuery: String,
+        tagIds: List<Long>
+    ): EngineSearchResult? {
+        val relevanceScore = calculateRelevance(match, textQuery, tagIds)
+        if (relevanceScore <= 0f) return null
+
+        val item = match.mediaItem
+        val metadata = match.metadata
+        val itemTags = tagsByItemId[item.itemId].orEmpty().map { it.name }
+
+        return EngineSearchResult(
+            itemId = item.itemId,
+            title = match.displayTitle,
+            subtitle = match.creator.orEmpty(),
+            mediaType = item.mediaType,
+            thumbnailUrl = metadata?.coverImagePath ?: item.thumbnailPath,
+            relevanceScore = relevanceScore,
+            matchHighlights = findMatchHighlights(match, textQuery),
+            metadata = EngineSearchResultMetadata(
+                creator = match.creator,
+                year = metadata?.year,
+                rating = match.effectiveRating,
+                genres = match.genres,
+                duration = match.durationMs,
+                pageCount = match.pageCount,
+                fileSize = item.fileSize,
+                lastAccessed = if (item.lastPlayed > 0) item.lastPlayed else null,
+                isFavorite = item.isFavorite,
+                playCount = item.playCount,
+                summary = metadata?.summary,
+                series = match.series,
+                tags = itemTags
+            ),
+            itemSource = SOURCE_LOCAL
+        )
+    }
+
+    private fun mapExternalResult(
+        ext: FtsSearchResult,
+        textQuery: String,
+        hasTagFilter: Boolean
+    ): EngineSearchResult? {
+        val title = ext.title?.takeIf { it.isNotBlank() } ?: "External Item #${ext.itemId}"
+        val relevanceScore = calculateExternalRelevance(ext, title, textQuery, hasTagFilter)
+        if (relevanceScore <= 0f) return null
+
+        return EngineSearchResult(
+            itemId = ext.itemId,
+            title = title,
+            subtitle = ext.creator.orEmpty(),
+            mediaType = ext.mediaType?.takeIf { it.isNotBlank() } ?: DEFAULT_MEDIA_TYPE,
+            thumbnailUrl = null,
+            relevanceScore = relevanceScore,
+            matchHighlights = findExternalMatchHighlights(ext, title, textQuery),
+            metadata = EngineSearchResultMetadata(
+                creator = ext.creator,
+                year = null,
+                rating = null,
+                genres = emptyList(),
+                duration = null,
+                pageCount = null,
+                fileSize = 0L,
+                lastAccessed = null,
+                isFavorite = false,
+                playCount = 0,
+                summary = ext.summary,
+                series = ext.series,
+                tags = parseExternalTags(ext.tags)
+            ),
+            itemSource = ext.itemSource
+        )
+    }
+
+    private fun sortResults(
+        results: List<EngineSearchResult>,
+        sortBy: UniversalSortBy,
+        sortDescending: Boolean
+    ): List<EngineSearchResult> = when (sortBy) {
+        UniversalSortBy.RELEVANCE -> results.sortedByDescending { it.relevanceScore }
+        UniversalSortBy.TITLE -> if (sortDescending) {
+            results.sortedByDescending { it.title.lowercase() }
         } else {
-            tagFilteredMatches
+            results.sortedBy { it.title.lowercase() }
         }
-
-        // Convert to search results with relevance scoring
-        val results = genreFilteredMatches.mapNotNull { match ->
-            val item = match.mediaItem
-            val metadata = match.metadata
-            val relevanceScore = calculateRelevance(match, textQuery, tagIds)
-
-            if (relevanceScore <= 0f) return@mapNotNull null
-
-            EngineSearchResult(
-                itemId = item.itemId,
-                title = match.displayTitle,
-                subtitle = match.creator.orEmpty(),
-                mediaType = item.mediaType,
-                thumbnailUrl = metadata?.coverImagePath ?: item.thumbnailPath,
-                relevanceScore = relevanceScore,
-                matchHighlights = findMatchHighlights(match, textQuery),
-                metadata = EngineSearchResultMetadata(
-                    creator = match.creator,
-                    year = metadata?.year,
-                    rating = match.effectiveRating,
-                    genres = match.genres,
-                    duration = match.durationMs,
-                    pageCount = match.pageCount,
-                    fileSize = item.fileSize,
-                    lastAccessed = if (item.lastPlayed > 0) item.lastPlayed else null,
-                    isFavorite = item.isFavorite,
-                    playCount = item.playCount
-                )
-            )
+        UniversalSortBy.DATE_ADDED -> if (sortDescending) {
+            results.sortedByDescending { it.metadata.lastAccessed }
+        } else {
+            results.sortedBy { it.metadata.lastAccessed }
         }
-
-        // Sort results
-        val sortedResults = when (sortBy) {
-            UniversalSortBy.RELEVANCE -> results.sortedByDescending { it.relevanceScore }
-            UniversalSortBy.TITLE -> if (sortDescending) results.sortedByDescending { it.title.lowercase() }
-            else results.sortedBy { it.title.lowercase() }
-            UniversalSortBy.DATE_ADDED -> if (sortDescending) results.sortedByDescending { it.metadata.lastAccessed }
-            else results.sortedBy { it.metadata.lastAccessed }
-            UniversalSortBy.RATING -> if (sortDescending) results.sortedByDescending { it.metadata.rating ?: 0f }
-            else results.sortedBy { it.metadata.rating ?: 0f }
+        UniversalSortBy.RATING -> if (sortDescending) {
+            results.sortedByDescending { it.metadata.rating ?: 0f }
+        } else {
+            results.sortedBy { it.metadata.rating ?: 0f }
         }
+    }
 
-        // Apply offset and limit
-        return sortedResults.drop(offset).take(limit)
+    private fun parseExternalTags(rawTags: String?): List<String> {
+        if (rawTags.isNullOrBlank()) return emptyList()
+        return rawTags.split(EXTERNAL_TAG_DELIMITERS)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
     }
 
     /**
@@ -214,65 +395,87 @@ class UniversalSearchEngine @Inject constructor(
         textQuery: String,
         tagIds: List<Long>
     ): Float {
-        if (textQuery.isEmpty() && tagIds.isEmpty()) return 0.5f
+        if (textQuery.isEmpty() && tagIds.isEmpty()) return SCORE_DEFAULT_EMPTY
 
         val item = match.mediaItem
-        val metadata = match.metadata
-        var score = 0f
-        val query = textQuery.lowercase()
+        var score = scoreTextFields(
+            query = textQuery.lowercase(),
+            title = match.displayTitle,
+            creator = match.creator,
+            tags = match.tags,
+            series = match.series,
+            summary = match.metadata?.summary
+        )
 
-        if (query.isNotEmpty()) {
-            val title = match.displayTitle.lowercase()
-            when {
-                title == query -> score += 100f
-                title.startsWith(query) -> score += 80f
-                title.contains(query) -> score += 50f
-            }
-
-            match.creator?.lowercase()?.let { creator ->
-                if (creator.contains(query)) score += SCORE_CREATOR_MATCH
-            }
-
-            match.tags?.lowercase()?.let { tags ->
-                if (tags.contains(query)) score += SCORE_TAG_MATCH
-            }
-
-            match.series?.lowercase()?.let { series ->
-                if (series.contains(query)) score += 30f
-            }
-
-            metadata?.summary?.lowercase()?.let { summary ->
-                if (summary.contains(query)) score += 20f
-            }
-
-            if (item.fileName.lowercase().contains(query)) {
-                score += 10f
-            }
-
-            // Ensure valid FTS matches (e.g. multi-token or stemmed matches) are never dropped
-            if (score == 0f && match.ftsResult != null) {
-                score += SCORE_FTS_MATCH
-            }
+        if (textQuery.isNotEmpty() && item.fileName.lowercase().contains(textQuery.lowercase())) {
+            score += SCORE_FILENAME_MATCH
         }
 
-        // Tag match bonus
+        if (textQuery.isNotEmpty() && score == 0f && match.ftsResult != null) {
+            score += SCORE_FTS_MATCH
+        }
+
         if (tagIds.isNotEmpty()) {
-            score += 30f
+            score += SCORE_TAG_FILTER_BONUS
         }
-
-        // Boost for favorites
         if (item.isFavorite) {
-            score += 5f
+            score += SCORE_FAVORITE_BONUS
+        }
+        if (item.lastPlayed > System.currentTimeMillis() - ONE_WEEK_MS) {
+            score += SCORE_RECENT_BONUS
         }
 
-        // Boost for recently accessed
-        val oneWeekAgo = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L)
-        if (item.lastPlayed > oneWeekAgo) {
-            score += 3f
-        }
+        return minOf(score, MAX_RELEVANCE_SCORE)
+    }
 
-        // Normalize to 0-100 range
-        return minOf(score, 100f)
+    private fun calculateExternalRelevance(
+        ext: FtsSearchResult,
+        title: String,
+        textQuery: String,
+        hasTagFilter: Boolean
+    ): Float {
+        val query = textQuery.lowercase()
+        var score = scoreTextFields(
+            query = query,
+            title = title,
+            creator = ext.creator,
+            tags = ext.tags,
+            series = ext.series,
+            summary = ext.summary
+        )
+
+        if (query.isNotEmpty() && score == 0f) {
+            score += SCORE_FTS_MATCH
+        }
+        if (hasTagFilter) {
+            score += SCORE_TAG_FILTER_BONUS
+        }
+        return minOf(score, MAX_RELEVANCE_SCORE)
+    }
+
+    @Suppress("LongParameterList")
+    private fun scoreTextFields(
+        query: String,
+        title: String,
+        creator: String?,
+        tags: String?,
+        series: String?,
+        summary: String?
+    ): Float {
+        if (query.isEmpty()) return 0f
+        var score = 0f
+        val lowerTitle = title.lowercase()
+        score += when {
+            lowerTitle == query -> SCORE_EXACT_TITLE
+            lowerTitle.startsWith(query) -> SCORE_PREFIX_TITLE
+            lowerTitle.contains(query) -> SCORE_CONTAINS_TITLE
+            else -> 0f
+        }
+        if (creator?.lowercase()?.contains(query) == true) score += SCORE_CREATOR_MATCH
+        if (tags?.lowercase()?.contains(query) == true) score += SCORE_TAG_MATCH
+        if (series?.lowercase()?.contains(query) == true) score += SCORE_SERIES_MATCH
+        if (summary?.lowercase()?.contains(query) == true) score += SCORE_SUMMARY_MATCH
+        return score
     }
 
     /**
@@ -281,19 +484,38 @@ class UniversalSearchEngine @Inject constructor(
     private fun findMatchHighlights(
         match: FtsSearchFacade.HydratedFtsMatch,
         textQuery: String
+    ): List<MatchHighlight> = findMatchHighlightsForFields(
+        title = match.displayTitle,
+        creator = match.creator,
+        summary = match.metadata?.summary,
+        textQuery = textQuery
+    )
+
+    private fun findExternalMatchHighlights(
+        ext: FtsSearchResult,
+        title: String,
+        textQuery: String
+    ): List<MatchHighlight> = findMatchHighlightsForFields(
+        title = title,
+        creator = ext.creator,
+        summary = ext.summary,
+        textQuery = textQuery
+    )
+
+    private fun findMatchHighlightsForFields(
+        title: String,
+        creator: String?,
+        summary: String?,
+        textQuery: String
     ): List<MatchHighlight> {
         if (textQuery.isEmpty()) return emptyList()
 
         val highlights = mutableListOf<MatchHighlight>()
         val query = textQuery.lowercase()
 
-        findHighlightsInText(match.displayTitle, query, "title")?.let { highlights.add(it) }
-        match.creator?.let { creator ->
-            findHighlightsInText(creator, query, "creator")?.let { highlights.add(it) }
-        }
-        match.metadata?.summary?.let { summary ->
-            findHighlightsInText(summary, query, "summary")?.let { highlights.add(it) }
-        }
+        findHighlightsInText(title, query, "title")?.let { highlights.add(it) }
+        creator?.let { findHighlightsInText(it, query, "creator")?.let { h -> highlights.add(h) } }
+        summary?.let { findHighlightsInText(it, query, "summary")?.let { h -> highlights.add(h) } }
 
         return highlights
     }
@@ -306,9 +528,8 @@ class UniversalSearchEngine @Inject constructor(
         val startIndex = lowerText.indexOf(query)
         if (startIndex < 0) return null
 
-        // Get context around match
-        val contextStart = maxOf(0, startIndex - 30)
-        val contextEnd = minOf(text.length, startIndex + query.length + 30)
+        val contextStart = maxOf(0, startIndex - HIGHLIGHT_CONTEXT_CHARS)
+        val contextEnd = minOf(text.length, startIndex + query.length + HIGHLIGHT_CONTEXT_CHARS)
         val context = text.substring(contextStart, contextEnd)
 
         return MatchHighlight(
@@ -320,64 +541,79 @@ class UniversalSearchEngine @Inject constructor(
     }
 
     /**
-     * Calculate facets for search results
+     * Calculate facets from the matched search results
      */
-    private suspend fun calculateFacets(
-        textQuery: String,
-        mediaTypes: List<String>,
-        tagIds: List<Long>
-    ): UniversalSearchFacets {
-        // In a real implementation, these would be calculated from search results
+    private fun calculateFacets(results: List<EngineSearchResult>): UniversalSearchFacets {
+        val mediaTypeCounts = CANONICAL_MEDIA_TYPES.associateWith { 0 }.toMutableMap()
+        val yearCounts = mutableMapOf<String, Int>()
+        val creatorCounts = mutableMapOf<String, Int>()
+        val genreCounts = mutableMapOf<String, Int>()
+        val tagCounts = mutableMapOf<String, Int>()
+        val ratingCounts = (MAX_RATING_BUCKET downTo MIN_RATING_BUCKET)
+            .associate { it.toString() to 0 }
+            .toMutableMap()
+
+        for (result in results) {
+            incrementFacetCount(mediaTypeCounts, result.mediaType.uppercase())
+            result.metadata.year?.let { incrementFacetCount(yearCounts, it.toString()) }
+            incrementAllFacetCounts(creatorCounts, result.metadata.creator?.split(",").orEmpty())
+            incrementAllFacetCounts(genreCounts, result.metadata.genres)
+            incrementAllFacetCounts(tagCounts, result.metadata.tags)
+            result.metadata.rating?.takeIf { it > 0f }?.let { rating ->
+                val bucket = rating.roundToInt().coerceIn(MIN_RATING_BUCKET, MAX_RATING_BUCKET).toString()
+                incrementFacetCount(ratingCounts, bucket)
+            }
+        }
+
         return UniversalSearchFacets(
-            mediaTypes = mapOf(
-                "BOOK" to 0,
-                "AUDIOBOOK" to 0,
-                "MUSIC_TRACK" to 0,
-                "MOVIE" to 0,
-                "TV_SHOW" to 0,
-                "PODCAST_EPISODE" to 0,
-                "COMIC" to 0,
-                "DOCUMENT" to 0
-            ),
-            years = emptyMap(),
-            creators = emptyMap(),
-            genres = emptyMap(),
-            tags = emptyMap(),
-            ratings = mapOf(
-                "5" to 0,
-                "4" to 0,
-                "3" to 0,
-                "2" to 0,
-                "1" to 0
-            )
+            mediaTypes = mediaTypeCounts,
+            years = yearCounts,
+            creators = creatorCounts,
+            genres = genreCounts,
+            tags = tagCounts,
+            ratings = ratingCounts
         )
+    }
+
+    private fun incrementFacetCount(counts: MutableMap<String, Int>, rawKey: String) {
+        val key = rawKey.trim()
+        if (key.isNotEmpty()) {
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+    }
+
+    private fun incrementAllFacetCounts(counts: MutableMap<String, Int>, keys: Iterable<String>) {
+        for (key in keys) {
+            incrementFacetCount(counts, key)
+        }
     }
 
     /**
      * Get tag suggestions based on search results
      */
     private suspend fun getTagSuggestionsForResults(results: List<EngineSearchResult>): List<UnifiedTag> {
-        if (results.isEmpty()) return emptyList()
+        val localItemIds = results
+            .filter { it.itemSource == SOURCE_LOCAL }
+            .take(SUGGESTION_SAMPLE_LIMIT)
+            .map { it.itemId }
+        if (localItemIds.isEmpty()) return emptyList()
 
-        // Get tags from first few results and find common ones
-        val itemIds = results.take(10).map { it.itemId }
         val tagCounts = mutableMapOf<Long, Int>()
-
-        for (itemId in itemIds) {
-            val tags = tagRepository.getTagsForItem(itemId).first()
-            for (tag in tags) {
+        tagRepository.getTagsForItemsBatch(localItemIds).values.forEach { itemTags ->
+            for (tag in itemTags) {
                 tagCounts[tag.tagId] = (tagCounts[tag.tagId] ?: 0) + 1
             }
         }
 
-        // Return tags that appear in multiple results
         val commonTagIds = tagCounts.entries
-            .filter { it.value >= 2 }
+            .filter { it.value >= MIN_COMMON_TAG_OCCURRENCES }
             .sortedByDescending { it.value }
-            .take(5)
+            .take(MAX_SUGGESTED_TAGS)
             .map { it.key }
+        if (commonTagIds.isEmpty()) return emptyList()
 
-        return commonTagIds.mapNotNull { tagRepository.getTagById(it) }
+        val tagsById = tagRepository.getTagsByIds(commonTagIds).associateBy { it.tagId }
+        return commonTagIds.mapNotNull { tagsById[it] }
     }
 
     // ==================== SEARCH SUGGESTIONS ====================
@@ -609,7 +845,8 @@ data class EngineSearchResult(
     val thumbnailUrl: String?,
     val relevanceScore: Float,
     val matchHighlights: List<MatchHighlight>,
-    val metadata: EngineSearchResultMetadata
+    val metadata: EngineSearchResultMetadata,
+    val itemSource: String = "LOCAL"
 )
 
 /**
@@ -625,7 +862,10 @@ data class EngineSearchResultMetadata(
     val fileSize: Long,
     val lastAccessed: Long?,
     val isFavorite: Boolean,
-    val playCount: Int
+    val playCount: Int,
+    val summary: String? = null,
+    val series: String? = null,
+    val tags: List<String> = emptyList()
 )
 
 /**

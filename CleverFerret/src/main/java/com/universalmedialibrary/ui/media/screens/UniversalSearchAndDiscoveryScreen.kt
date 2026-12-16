@@ -1,3 +1,5 @@
+@file:Suppress("FunctionNaming")
+
 package com.universalmedialibrary.ui.media.screens
 
 import androidx.compose.animation.*
@@ -29,7 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.R
 import com.universalmedialibrary.data.local.entity.DownloadedStory
 import com.universalmedialibrary.data.local.entity.UnifiedTag
-import com.universalmedialibrary.data.repository.MediaItemWithMetadata
+import com.universalmedialibrary.services.search.EngineSearchResult
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.media.viewmodels.UniversalSearchAndDiscoveryUiState
 import com.universalmedialibrary.ui.media.viewmodels.UniversalSearchViewModel
@@ -49,10 +51,13 @@ fun UniversalSearchAndDiscoveryScreen(
             "ALL" to "All",
             "BOOK" to "Books",
             "AUDIOBOOK" to "Audiobooks",
-            "MUSIC" to "Music",
+            "MUSIC_TRACK" to "Music",
             "WEB_FICTION" to "Web Fiction",
             "COMIC" to "Comics",
-            "MOVIE" to "Videos",
+            "MOVIE" to "Movies",
+            "TV_SHOW" to "TV Shows",
+            "PODCAST_EPISODE" to "Podcasts",
+            "DOCUMENT" to "Documents",
             "TAGS" to "Tags Only"
         )
     }
@@ -198,7 +203,7 @@ fun UniversalSearchAndDiscoveryScreen(
                         }
                         items(uiState.libraryResults) { item ->
                             LibraryResultCard(item = item) {
-                                navController?.navigate(MediaRoutes.mediaDetailRoute(item.mediaItem.mediaType, item.mediaItem.itemId.toString()))
+                                navController?.navigate(MediaRoutes.mediaDetailRoute(item.mediaType, item.itemId.toString()))
                             }
                         }
                     }
@@ -288,7 +293,8 @@ fun UniversalSearchAndDiscoveryScreen(
 }
 
 @Composable
-private fun LibraryResultCard(item: MediaItemWithMetadata, onClick: () -> Unit) {
+private fun LibraryResultCard(item: EngineSearchResult, onClick: () -> Unit) {
+    val secondaryText = item.subtitle.takeIf { it.isNotBlank() } ?: item.metadata.summary
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -309,14 +315,7 @@ private fun LibraryResultCard(item: MediaItemWithMetadata, onClick: () -> Unit) 
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = when (item.mediaItem.mediaType.uppercase()) {
-                        "BOOK" -> Icons.Default.MenuBook
-                        "AUDIOBOOK" -> Icons.Default.Headphones
-                        "MUSIC" -> Icons.Default.MusicNote
-                        "COMIC" -> Icons.Default.AutoStories
-                        "MOVIE", "TV_SHOW" -> Icons.Default.Movie
-                        else -> Icons.Default.Folder
-                    },
+                    imageVector = mediaTypeIcon(item.mediaType),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -331,9 +330,9 @@ private fun LibraryResultCard(item: MediaItemWithMetadata, onClick: () -> Unit) 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!item.summary.isNullOrBlank()) {
+                if (!secondaryText.isNullOrBlank()) {
                     Text(
-                        text = item.summary ?: "",
+                        text = secondaryText,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -347,13 +346,25 @@ private fun LibraryResultCard(item: MediaItemWithMetadata, onClick: () -> Unit) 
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    text = item.mediaItem.mediaType.uppercase(),
+                    text = item.mediaType.uppercase(),
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall
                 )
             }
         }
     }
+}
+
+private fun mediaTypeIcon(mediaType: String) = when (mediaType.uppercase()) {
+    "BOOK" -> Icons.Default.MenuBook
+    "AUDIOBOOK" -> Icons.Default.Headphones
+    "MUSIC_TRACK", "MUSIC" -> Icons.Default.MusicNote
+    "COMIC" -> Icons.Default.AutoStories
+    "MOVIE" -> Icons.Default.Movie
+    "TV_SHOW" -> Icons.Default.Tv
+    "PODCAST_EPISODE" -> Icons.Default.Podcasts
+    "DOCUMENT" -> Icons.Default.Description
+    else -> Icons.Default.Folder
 }
 
 @Composable
