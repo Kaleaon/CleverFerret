@@ -27,7 +27,10 @@ import com.universalmedialibrary.ui.modern.theme.CFSpacing
 import coil.compose.AsyncImage
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.music.components.CreatePlaylistDialog
 import kotlinx.coroutines.launch
+
+private const val PLAYLISTS_PAGE_INDEX = 3
 
 /**
  * Clean Media-Centric Music Library Screen
@@ -55,6 +58,7 @@ fun MusicLibraryScreen(
     onAlbumClick: (MusicAlbum) -> Unit,
     onTrackClick: (MusicTrack) -> Unit,
     onPlaylistClick: (MusicPlaylist) -> Unit,
+    onCreatePlaylist: (String) -> Unit = {},
     onShuffleAll: () -> Unit,
     onBackClick: () -> Unit,
     onSearchClick: () -> Unit,
@@ -72,10 +76,26 @@ fun MusicLibraryScreen(
     val localTabs = listOf("Albums", "Artists", "Tracks", "Playlists", "Genres")
     val pagerState = rememberPagerState(pageCount = { localTabs.size })
     val coroutineScope = rememberCoroutineScope()
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    val isPlaylistsTabSelected = selectedTopTab == 0 && pagerState.currentPage == PLAYLISTS_PAGE_INDEX
     
     Scaffold(
         modifier = modifier.background(MediaColors.Background),
         containerColor = MediaColors.Background,
+        floatingActionButton = {
+            if (isPlaylistsTabSelected && state.playlists.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { showCreatePlaylistDialog = true },
+                    containerColor = MediaColors.AccentPrimary,
+                    contentColor = MediaColors.TextPrimary
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Create Playlist"
+                    )
+                }
+            }
+        },
         topBar = {
             Column {
                 MusicLibraryTopBar(
@@ -203,7 +223,8 @@ fun MusicLibraryScreen(
                                 )
                                 3 -> PlaylistsPage(
                                     playlists = state.playlists,
-                                    onPlaylistClick = onPlaylistClick
+                                    onPlaylistClick = onPlaylistClick,
+                                    onCreatePlaylistClick = { showCreatePlaylistDialog = true }
                                 )
                                 4 -> GenresPage(
                                     genres = state.genres,
@@ -228,6 +249,16 @@ fun MusicLibraryScreen(
                     )
                 }
             }
+        }
+
+        if (showCreatePlaylistDialog) {
+            CreatePlaylistDialog(
+                onDismiss = { showCreatePlaylistDialog = false },
+                onConfirm = { playlistName ->
+                    onCreatePlaylist(playlistName)
+                    showCreatePlaylistDialog = false
+                }
+            )
         }
     }
 }
@@ -355,10 +386,12 @@ private fun TracksPage(
 // PLAYLISTS PAGE
 // =============================================================================
 
+@Suppress("FunctionNaming")
 @Composable
 private fun PlaylistsPage(
     playlists: List<MusicPlaylist>,
-    onPlaylistClick: (MusicPlaylist) -> Unit
+    onPlaylistClick: (MusicPlaylist) -> Unit,
+    onCreatePlaylistClick: () -> Unit
 ) {
     if (playlists.isEmpty()) {
         Column(
@@ -380,7 +413,7 @@ private fun PlaylistsPage(
             )
             Spacer(modifier = Modifier.height(MediaSpacing.SM))
             Button(
-                onClick = { /* Create playlist */ },
+                onClick = onCreatePlaylistClick,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MediaColors.AccentPrimary
                 )

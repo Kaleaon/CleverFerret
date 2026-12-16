@@ -10,7 +10,9 @@ import com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
+import com.universalmedialibrary.services.integration.emby.EmbySyncService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
+import com.universalmedialibrary.services.integration.jellyfin.JellyfinSyncService
 import com.universalmedialibrary.services.plex.PlexSyncService
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
@@ -56,12 +58,20 @@ class RemoteSyncWorkerCalibreTest {
     @MockK
     lateinit var plexSyncService: PlexSyncService
 
+    @MockK
+    lateinit var jellyfinSyncService: JellyfinSyncService
+
+    @MockK
+    lateinit var embySyncService: EmbySyncService
+
     @Before
     fun setUp() {
         MockKAnnotations.init(this, relaxUnitFun = true)
         every { workerParams.id } returns UUID.randomUUID()
         every { workerParams.runAttemptCount } returns 0
         coEvery { plexSyncService.syncAllServers() } returns kotlin.Result.success(Unit)
+        coEvery { jellyfinSyncService.syncAllServers() } returns kotlin.Result.success(Unit)
+        coEvery { embySyncService.syncAllServers() } returns kotlin.Result.success(Unit)
 
         mockkStatic(Log::class)
         every { Log.i(any(), any()) } returns 0
@@ -83,7 +93,9 @@ class RemoteSyncWorkerCalibreTest {
         jellyfinIntegrationService = jellyfinIntegrationService,
         embyIntegrationService = embyIntegrationService,
         calibreIntegrationService = calibreIntegrationService,
-        plexSyncService = plexSyncService
+        plexSyncService = plexSyncService,
+        jellyfinSyncService = jellyfinSyncService,
+        embySyncService = embySyncService
     )
 
     @Test

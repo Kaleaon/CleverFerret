@@ -1,5 +1,6 @@
 package com.universalmedialibrary.services.search
 
+import com.universalmedialibrary.data.MediaTypeCategory
 import com.universalmedialibrary.data.local.dao.*
 import com.universalmedialibrary.data.local.entity.*
 import com.universalmedialibrary.data.repository.TagRepository
@@ -87,11 +88,15 @@ class UniversalSearchEngine @Inject constructor(
         val startTime = System.currentTimeMillis()
 
         val textQuery = query.textQuery.trim().lowercase()
-        val effectiveTags = expandTagsWithHierarchy(query.tagIds)
+        val expandedMediaTypes = MediaTypeCategory.expandMediaTypes(query.mediaTypes)
+        val expandedTagGroups = expandTagGroupsWithHierarchy(query.tagIds)
+        val effectiveTags = expandedTagGroups.flatten().distinct()
 
         val allMatchedResults = searchAllMatchedMediaItems(
             query = query,
             textQuery = textQuery,
+            expandedMediaTypes = expandedMediaTypes,
+            tagGroups = expandedTagGroups,
             effectiveTags = effectiveTags
         )
         val pagedResults = allMatchedResults.drop(query.offset).take(query.limit)
@@ -117,28 +122,33 @@ class UniversalSearchEngine @Inject constructor(
     }
 
     /**
-     * Expand tag IDs to include child tags from hierarchy
+     * Expand each requested tag ID to include its descendant tags from the hierarchy,
+     * preserving per-tag groups so multi-tag filters require matching every requested tag.
      */
-    private suspend fun expandTagsWithHierarchy(tagIds: List<Long>): List<Long> {
+    private suspend fun expandTagGroupsWithHierarchy(tagIds: List<Long>): List<Set<Long>> {
         if (tagIds.isEmpty()) return emptyList()
 
-        val expandedIds = tagIds.toMutableSet()
-        for (tagId in tagIds) {
+        return tagIds.distinct().map { tagId ->
             val descendants = tagHierarchyDao.getDescendantTags(tagId)
-            expandedIds.addAll(descendants.map { it.tagId })
+            buildSet {
+                add(tagId)
+                descendants.forEach { add(it.tagId) }
+            }
         }
-        return expandedIds.toList()
     }
 
     private suspend fun searchAllMatchedMediaItems(
         query: UniversalSearchQuery,
         textQuery: String,
+        expandedMediaTypes: List<String>,
+        tagGroups: List<Set<Long>>,
         effectiveTags: List<Long>
     ): List<EngineSearchResult> {
         val fetchLimit = query.limit + query.offset
         val (localCandidates, externalCandidates) = fetchCandidates(
             query = query,
             textQuery = textQuery,
+            expandedMediaTypes = expandedMediaTypes,
             effectiveTags = effectiveTags,
             fetchLimit = fetchLimit
         )
@@ -150,7 +160,7 @@ class UniversalSearchEngine @Inject constructor(
         val filteredLocal = filterLocalCandidates(
             candidates = localCandidates,
             tagsByItemId = tagsByItemId,
-            effectiveTags = effectiveTags,
+            tagGroups = tagGroups,
             filters = query.filters
         )
         val requiredTagNames = resolveRequiredTagNames(effectiveTags, query.filters.tags)
@@ -174,23 +184,29 @@ class UniversalSearchEngine @Inject constructor(
     private suspend fun fetchCandidates(
         query: UniversalSearchQuery,
         textQuery: String,
+        expandedMediaTypes: List<String>,
         effectiveTags: List<Long>,
         fetchLimit: Int
     ): Pair<List<FtsSearchFacade.HydratedFtsMatch>, List<FtsSearchResult>> = when {
         textQuery.isNotEmpty() -> {
+            val ftsFetchLimit = if (effectiveTags.isNotEmpty()) {
+                maxOf(fetchLimit * 2, MIN_TAG_FETCH_LIMIT)
+            } else {
+                fetchLimit
+            }
             val ftsResult = ftsSearchFacade.search(
                 query = textQuery,
-                mediaTypes = query.mediaTypes,
+                mediaTypes = expandedMediaTypes,
                 minRating = query.filters.minRating,
-                limit = fetchLimit
+                limit = ftsFetchLimit
             )
             ftsResult.localMatches to ftsResult.externalMatches
         }
         effectiveTags.isNotEmpty() -> {
             val tagFetchLimit = maxOf(fetchLimit * TAG_FETCH_OVERFETCH_MULTIPLIER, MIN_TAG_FETCH_LIMIT)
             val taggedItems = mediaItemDao.getMediaItemsWithTags(effectiveTags, limit = tagFetchLimit)
-            val typeFiltered = if (query.mediaTypes.isNotEmpty()) {
-                taggedItems.filter { it.mediaType in query.mediaTypes }
+            val typeFiltered = if (expandedMediaTypes.isNotEmpty()) {
+                taggedItems.filter { it.mediaType in expandedMediaTypes }
             } else {
                 taggedItems
             }
@@ -201,7 +217,7 @@ class UniversalSearchEngine @Inject constructor(
         else -> {
             val items = mediaItemDao.searchMediaItems(
                 query = "%",
-                mediaTypes = query.mediaTypes.ifEmpty { null },
+                mediaTypes = expandedMediaTypes.ifEmpty { null },
                 minRating = query.filters.minRating,
                 maxRating = null,
                 isFavorite = null,
@@ -225,17 +241,22 @@ class UniversalSearchEngine @Inject constructor(
     private fun filterLocalCandidates(
         candidates: List<FtsSearchFacade.HydratedFtsMatch>,
         tagsByItemId: Map<Long, List<ItemTagWithName>>,
-        effectiveTags: List<Long>,
+        tagGroups: List<Set<Long>>,
         filters: UniversalSearchFilters
     ): List<FtsSearchFacade.HydratedFtsMatch> {
-        val tagIdSet = effectiveTags.toSet()
         val filterTagNames = filters.tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val tagFiltered = when {
-            tagIdSet.isNotEmpty() -> candidates.filter { match ->
-                tagsByItemId[match.mediaItem.itemId].orEmpty().any { it.tagId in tagIdSet }
+            tagGroups.isNotEmpty() -> candidates.filter { match ->
+                val itemTags = tagsByItemId[match.mediaItem.itemId].orEmpty()
+                val matchesGroups = tagGroups.all { group -> itemTags.any { it.tagId in group } }
+                val matchesNames = filterTagNames.isEmpty() || filterTagNames.all { required ->
+                    itemTags.any { it.name.lowercase() == required }
+                }
+                matchesGroups && matchesNames
             }
             filterTagNames.isNotEmpty() -> candidates.filter { match ->
-                tagsByItemId[match.mediaItem.itemId].orEmpty().any { it.name.lowercase() in filterTagNames }
+                val itemTags = tagsByItemId[match.mediaItem.itemId].orEmpty()
+                filterTagNames.all { required -> itemTags.any { it.name.lowercase() == required } }
             }
             else -> candidates
         }
@@ -273,7 +294,7 @@ class UniversalSearchEngine @Inject constructor(
         return candidates.filter { ext ->
             val extTags = parseExternalTags(ext.tags).map { it.lowercase() }
             val matchesTags = requiredTagNames.isEmpty() ||
-                requiredTagNames.any { required -> extTags.any { it.contains(required) } }
+                requiredTagNames.all { required -> extTags.any { it.contains(required) } }
             val matchesGenres = requiredGenres.isEmpty() ||
                 requiredGenres.any { required -> extTags.any { it == required } }
             matchesTags && matchesGenres

@@ -29,7 +29,8 @@ data class MediaProgress(
     val currentChapter: Int = 0,
     val percentage: Float = 0f,
     val isCompleted: Boolean = false,
-    val lastUpdated: Long = System.currentTimeMillis()
+    val lastUpdated: Long = System.currentTimeMillis(),
+    val locator: String? = null
 ) {
     /**
      * Returns the progress percentage clamped to [0f, 1f], falling back to

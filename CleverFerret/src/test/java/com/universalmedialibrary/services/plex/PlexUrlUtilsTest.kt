@@ -17,10 +17,28 @@ class PlexUrlUtilsTest {
     )
 
     @Test
-    fun `buildMediaStreamPartUrl generates correct part endpoint`() {
+    fun `buildMediaStreamPartUrl generates token-free part endpoint`() {
         val streamUrl = PlexUrlUtils.buildMediaStreamPartUrl(server, "10492")
-        val expected = "${server.url}/library/parts/10492/file?X-Plex-Token=secret-plex-token-12345"
+        val expected = "${server.url}/library/parts/10492/file"
         assertEquals(expected, streamUrl)
+    }
+
+    @Test
+    fun `stripAuthQueryParams removes X-Plex-Token and api_key while preserving other query parameters`() {
+        val plexUrl = "https://plex.local:32400/library/parts/42/file?X-Plex-Token=super-secret-token&mode=stream"
+        assertEquals(
+            "https://plex.local:32400/library/parts/42/file?mode=stream",
+            PlexUrlUtils.stripAuthQueryParams(plexUrl)
+        )
+
+        val embyUrl = "https://emby.local:8096/Items/123/Download?api_key=secret_key_999"
+        assertEquals(
+            "https://emby.local:8096/Items/123/Download",
+            PlexUrlUtils.stripAuthQueryParams(embyUrl)
+        )
+
+        val cleanUrl = "https://jelly.local:8920/Items/99/Download"
+        assertEquals(cleanUrl, PlexUrlUtils.stripAuthQueryParams(cleanUrl))
     }
 
     @Test

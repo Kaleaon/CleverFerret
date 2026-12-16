@@ -110,6 +110,12 @@ interface UnifiedTagDao {
     """)
     suspend fun getTagsForItemsBatch(itemIds: List<Long>): List<ItemTagWithName>
 
+    @Query("""
+        SELECT it.itemId, it.tagId FROM item_tags it
+        WHERE it.itemId IN (:itemIds)
+    """)
+    suspend fun getTagIdsForItems(itemIds: List<Long>): List<ItemTagIdPair>
+
     // Get items for a tag
     @Query("""
         SELECT it.itemId FROM item_tags it
@@ -236,4 +242,9 @@ data class ItemTagWithName(
     @ColumnInfo(name = "itemId") val itemId: Long,
     @ColumnInfo(name = "tagId") val tagId: Long,
     @ColumnInfo(name = "name") val name: String
+)
+
+data class ItemTagIdPair(
+    val itemId: Long,
+    val tagId: Long
 )

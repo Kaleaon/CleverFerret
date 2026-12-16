@@ -1,9 +1,14 @@
 package com.universalmedialibrary.ui.reader
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import com.universalmedialibrary.data.local.dao.EnhancedAnnotationDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.Bookmark
+import com.universalmedialibrary.data.local.entity.EnhancedAnnotation
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.models.SearchResult as EngineSearchResult
@@ -11,6 +16,8 @@ import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.reader.PDFSearchEngine
+import com.universalmedialibrary.services.reader.PdfOutlineExtractor
+import com.universalmedialibrary.services.reader.PdfOutlineItem
 import com.universalmedialibrary.services.reader.PdfProgress
 import com.universalmedialibrary.services.reader.PdfReaderEngine
 import com.universalmedialibrary.services.reader.core.BookSource
@@ -52,6 +59,8 @@ class PDFReaderViewModelTest {
     private lateinit var bookmarkRepository: BookmarkRepository
     private lateinit var readerSettingsRepository: ReaderSettingsRepository
     private lateinit var mediaItemDao: MediaItemDao
+    private lateinit var enhancedAnnotationDao: EnhancedAnnotationDao
+    private lateinit var pdfOutlineExtractor: PdfOutlineExtractor
 
     @Before
     fun setUp() {
@@ -63,9 +72,13 @@ class PDFReaderViewModelTest {
         bookmarkRepository = mockk(relaxed = true)
         readerSettingsRepository = mockk(relaxed = true)
         mediaItemDao = mockk(relaxed = true)
+        enhancedAnnotationDao = mockk(relaxed = true)
+        pdfOutlineExtractor = mockk(relaxed = true)
 
         coEvery { readerSettingsRepository.getPdfColorMode() } returns "Light"
         every { readerSettingsRepository.getPdfAutoMarginCrop() } returns false
+        every { enhancedAnnotationDao.getAnnotationsByItemId(any()) } returns flowOf(emptyList())
+        coEvery { pdfOutlineExtractor.extractOutline(any()) } returns emptyList()
     }
 
     @After
@@ -81,8 +94,12 @@ class PDFReaderViewModelTest {
             readingProgressRepository = readingProgressRepository,
             bookmarkRepository = bookmarkRepository,
             readerSettingsRepository = readerSettingsRepository,
-            mediaItemDao = mediaItemDao
-        )
+            mediaItemDao = mediaItemDao,
+            enhancedAnnotationDao = enhancedAnnotationDao,
+            pdfOutlineExtractor = pdfOutlineExtractor
+        ).apply {
+            ioDispatcher = testDispatcher
+        }
     }
 
     @Test
@@ -291,5 +308,219 @@ class PDFReaderViewModelTest {
         assertTrue(viewModel.uiState.value.autoMarginCrop)
         coVerify(exactly = 1) { readerSettingsRepository.setPdfColorMode("Dark") }
         verify(exactly = 1) { readerSettingsRepository.setPdfAutoMarginCrop(true) }
+    }
+
+    @Test
+    fun annotations_persistCreateUpdateDeleteAndRestoreFromRoom() = runTest {
+        val pdfPath = "/storage/emulated/0/study.pdf"
+        val item = mockk<MediaItem>(relaxed = true).also { every { it.itemId } returns 123L }
+        val initialNote = Annotation(
+            id = 55L, type = AnnotationType.NOTE, pageNumber = 3,
+            content = "Key formula", position = Offset(0.4f, 0.25f), color = Color.Blue
+        )
+        val persistedEntity = initialNote.toEnhancedAnnotation(itemId = 123L, annotationId = 55L)
+
+        coEvery { pdfReaderEngine.open(any(), any()) } returns Result.success(Unit)
+        every { pdfReaderEngine.getProgress() } returns PdfProgress(1, 10, 10f)
+        every { pdfReaderEngine.bookId } returns pdfPath
+        coEvery { mediaItemDao.getMediaItemByFilePath(pdfPath) } returns item
+        every { readingProgressRepository.getProgress(123L) } returns flowOf(null)
+        coEvery { bookmarkRepository.getBookmarksForItem(123L) } returns emptyList()
+        every { enhancedAnnotationDao.getAnnotationsByItemId(123L) } returns flowOf(listOf(persistedEntity))
+        val insertedSlot = slot<EnhancedAnnotation>()
+        coEvery { enhancedAnnotationDao.insertAnnotation(capture(insertedSlot)) } returns 77L
+
+        val viewModel = createViewModel()
+        viewModel.loadPDF(pdfPath)
+        advanceUntilIdle()
+
+        val restored = viewModel.annotations.value.single()
+        assertEquals(55L, restored.id)
+        assertEquals(AnnotationType.NOTE, restored.type)
+        assertEquals("Key formula", restored.content)
+        assertEquals(0.4f, restored.position.x, 0.001f)
+
+        viewModel.createAnnotation(
+            Annotation(
+                id = 0L, type = AnnotationType.HIGHLIGHT, pageNumber = 1,
+                content = "Important theorem", position = Offset(0.1f, 0.5f),
+                size = Size(0.6f, 0.08f), color = Color.Yellow
+            )
+        )
+        advanceUntilIdle()
+
+        val created = viewModel.annotations.value.last()
+        assertEquals(77L, created.id)
+        assertEquals(123L, insertedSlot.captured.itemId)
+
+        viewModel.updateAnnotation(created.copy(content = "Updated theorem", color = Color.Green))
+        advanceUntilIdle()
+        assertEquals("Updated theorem", viewModel.annotations.value.last().content)
+        coVerify(exactly = 1) {
+            enhancedAnnotationDao.updateAnnotation(match { it.annotationId == 77L && it.text == "Updated theorem" })
+        }
+
+        viewModel.deleteAnnotation(77L)
+        advanceUntilIdle()
+        assertEquals(1, viewModel.annotations.value.size)
+        coVerify(exactly = 1) { enhancedAnnotationDao.deleteAnnotationById(77L) }
+    }
+
+    @Test
+    fun unindexedPdf_keepsAnnotationsInMemoryWithoutCallingRoomDao() = runTest {
+        val contentUri = "content://provider/doc/unindexed.pdf"
+        coEvery { pdfReaderEngine.open(any(), any()) } returns Result.success(Unit)
+        every { pdfReaderEngine.getProgress() } returns PdfProgress(currentPage = 1, totalPages = 4, progressPercentage = 25f)
+        coEvery { mediaItemDao.getMediaItemByFilePath(any()) } returns null
+        coEvery { mediaItemDao.getItemByPath(any()) } returns null
+
+        val viewModel = createViewModel()
+        viewModel.loadPDF(contentUri)
+        advanceUntilIdle()
+
+        viewModel.createAnnotation(
+            Annotation(
+                id = 0L,
+                type = AnnotationType.DRAWING,
+                pageNumber = 1,
+                content = "",
+                position = Offset(0.2f, 0.3f),
+                normalizedPoints = listOf(Offset(0.2f, 0.3f), Offset(0.5f, 0.6f)),
+                color = Color.Red
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.annotations.value.size)
+        coVerify(exactly = 0) { enhancedAnnotationDao.insertAnnotation(any()) }
+    }
+
+    @Test
+    fun loadPDF_populatesOutlineAndTogglesOutlineSheet() = runTest {
+        val pdfPath = "/storage/emulated/0/textbook.pdf"
+        val outline = listOf(
+            PdfOutlineItem(
+                title = "Chapter 1",
+                pageNumber = 1,
+                level = 0,
+                children = listOf(
+                    PdfOutlineItem(title = "Section 1.1", pageNumber = 4, level = 1)
+                )
+            )
+        )
+        coEvery { pdfReaderEngine.open(any(), any()) } returns Result.success(Unit)
+        every { pdfReaderEngine.getProgress() } returns PdfProgress(currentPage = 1, totalPages = 40, progressPercentage = 2.5f)
+        every { pdfReaderEngine.bookId } returns pdfPath
+        coEvery { mediaItemDao.getMediaItemByFilePath(any()) } returns null
+        coEvery { mediaItemDao.getItemByPath(any()) } returns null
+        coEvery { pdfOutlineExtractor.extractOutline(pdfPath) } returns outline
+
+        val viewModel = createViewModel()
+        viewModel.loadPDF(pdfPath)
+        advanceUntilIdle()
+
+        assertEquals(outline, viewModel.uiState.value.outline)
+        assertFalse(viewModel.uiState.value.showOutline)
+
+        viewModel.showOutline()
+        assertTrue(viewModel.uiState.value.showOutline)
+
+        viewModel.hideOutline()
+        assertFalse(viewModel.uiState.value.showOutline)
+    }
+
+    @Test
+    fun pdfAnnotationMapper_roundTripsAllFourAnnotationTypesWithNormalizedGeometry() {
+        val samples = listOf(
+            Annotation(
+                id = 1L,
+                type = AnnotationType.HIGHLIGHT,
+                pageNumber = 2,
+                content = "Highlight text",
+                position = Offset(0.15f, 0.35f),
+                size = Size(0.5f, 0.06f),
+                color = Color.Yellow
+            ),
+            Annotation(
+                id = 2L,
+                type = AnnotationType.NOTE,
+                pageNumber = 4,
+                content = "Margin note",
+                position = Offset(0.8f, 0.2f),
+                color = Color.Blue
+            ),
+            Annotation(
+                id = 3L,
+                type = AnnotationType.STRIKETHROUGH,
+                pageNumber = 5,
+                content = "Deprecated clause",
+                position = Offset(0.1f, 0.7f),
+                size = Size(0.45f, 0f),
+                color = Color.Red
+            ),
+            Annotation(
+                id = 4L,
+                type = AnnotationType.DRAWING,
+                pageNumber = 6,
+                content = "",
+                position = Offset(0.2f, 0.2f),
+                color = Color.Red,
+                normalizedPoints = listOf(Offset(0.2f, 0.2f), Offset(0.3f, 0.4f), Offset(0.5f, 0.5f))
+            )
+        )
+
+        samples.forEach { original ->
+            val entity = original.toEnhancedAnnotation(itemId = 10L, annotationId = original.id)
+            val restored = entity.toPdfAnnotation()
+            assertEquals(original.id, restored.id)
+            assertEquals(original.type, restored.type)
+            assertEquals(original.pageNumber, restored.pageNumber)
+            assertEquals(original.content, restored.content)
+            assertEquals(original.position.x, restored.position.x, 0.001f)
+            assertEquals(original.position.y, restored.position.y, 0.001f)
+            assertEquals(original.normalizedPoints.size, restored.normalizedPoints.size)
+        }
+    }
+
+    @Test
+    fun findAnnotationAtNormalizedPoint_hitsHighlightNoteStrikethroughAndDrawing() {
+        val highlight = Annotation(
+            id = 1L,
+            type = AnnotationType.HIGHLIGHT,
+            pageNumber = 1,
+            content = "",
+            position = Offset(0.1f, 0.1f),
+            size = Size(0.3f, 0.1f)
+        )
+        val note = Annotation(
+            id = 2L,
+            type = AnnotationType.NOTE,
+            pageNumber = 1,
+            content = "Note",
+            position = Offset(0.8f, 0.2f)
+        )
+        val strike = Annotation(
+            id = 3L,
+            type = AnnotationType.STRIKETHROUGH,
+            pageNumber = 1,
+            content = "",
+            position = Offset(0.2f, 0.6f),
+            size = Size(0.4f, 0f)
+        )
+        val drawing = Annotation(
+            id = 4L,
+            type = AnnotationType.DRAWING,
+            pageNumber = 1,
+            content = "",
+            position = Offset(0.5f, 0.8f),
+            normalizedPoints = listOf(Offset(0.5f, 0.8f), Offset(0.6f, 0.85f))
+        )
+        val list = listOf(highlight, note, strike, drawing)
+
+        assertEquals(highlight, findAnnotationAtNormalizedPoint(list, Offset(0.2f, 0.15f)))
+        assertEquals(note, findAnnotationAtNormalizedPoint(list, Offset(0.81f, 0.21f)))
+        assertEquals(strike, findAnnotationAtNormalizedPoint(list, Offset(0.35f, 0.61f)))
+        assertEquals(drawing, findAnnotationAtNormalizedPoint(list, Offset(0.59f, 0.85f)))
+        assertNull(findAnnotationAtNormalizedPoint(list, Offset(0.95f, 0.95f)))
     }
 }

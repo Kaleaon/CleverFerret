@@ -2,8 +2,8 @@ package com.universalmedialibrary.ui.detail
 
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.repository.CollectionRepository
 import com.universalmedialibrary.data.repository.MetadataFetchRepository
@@ -43,7 +43,7 @@ class MediaItemDetailViewModelSafetyTest {
     lateinit var metadataDao: MetadataDao
 
     @MockK(relaxed = true)
-    lateinit var readingProgressDao: ReadingProgressDao
+    lateinit var mediaProgressDao: MediaProgressDao
 
     @MockK(relaxed = true)
     lateinit var metadataFetchRepository: MetadataFetchRepository
@@ -77,13 +77,13 @@ class MediaItemDetailViewModelSafetyTest {
         cacheDir = tempFolder.newFolder("cache")
         mediaDir = tempFolder.newFolder("user_media")
 
-        coEvery { readingProgressDao.getProgress(any()) } returns flowOf(null)
+        coEvery { mediaProgressDao.getProgressByItemId(any()) } returns flowOf(null)
         coEvery { tagRepository.getTagsForItem(any()) } returns flowOf(emptyList())
 
         viewModel = MediaItemDetailViewModel(
             mediaItemDao,
             metadataDao,
-            readingProgressDao,
+            mediaProgressDao,
             metadataFetchRepository,
             collectionRepository,
             tagRepository,
@@ -120,7 +120,7 @@ class MediaItemDetailViewModelSafetyTest {
         viewModel.loadMediaItem(200L)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coEvery { readingProgressDao.getProgress(200L) } returns flowOf(null)
+        coEvery { mediaProgressDao.getProgressByItemId("200") } returns flowOf(null)
         coEvery { tagRepository.getTagsForItem(200L) } returns flowOf(emptyList())
         coEvery { thumbnailService.generatePlaceholder(any()) } returns File("/cache/new_cover.jpg")
 
@@ -150,7 +150,7 @@ class MediaItemDetailViewModelSafetyTest {
         )
 
         coEvery { mediaItemDao.getMediaItemById(201L) } returns mediaItem
-        coEvery { readingProgressDao.getProgress(201L) } returns flowOf(null)
+        coEvery { mediaProgressDao.getProgressByItemId("201") } returns flowOf(null)
         coEvery { tagRepository.getTagsForItem(201L) } returns flowOf(emptyList())
         coEvery { thumbnailService.generatePlaceholder(any()) } returns File("/cache/generated_cover.jpg")
         every { fileSafetyGuardrail.safeDeleteCacheFile(userCoverFile.absolutePath) } returns false

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,11 +27,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -55,16 +59,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import coil.compose.AsyncImage
 import com.universalmedialibrary.ui.media.theme.MediaElevation
 import com.universalmedialibrary.ui.media.theme.MediaSizes
 import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedFieldAlternative
+import com.universalmedialibrary.data.local.entity.StagedFieldProvenance
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
 import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
+import com.universalmedialibrary.data.local.entity.StagedProvenanceMapper
+import com.universalmedialibrary.services.metadata.aggregation.MetadataField
 
 private const val HIGH_CONFIDENCE_THRESHOLD = 0.80f
 private const val MEDIUM_CONFIDENCE_THRESHOLD = 0.50f
@@ -91,7 +100,10 @@ fun MetadataReviewQueueScreen(
     onDiscardCandidate: (Long) -> Unit,
     onDiscardAll: () -> Unit,
     onSelectCandidateForEdit: (StagedMetadataCandidate?) -> Unit,
-    onSaveAndApproveEdited: (StagedMetadataCandidate) -> Unit
+    onSaveAndApproveEdited: (StagedMetadataCandidate) -> Unit,
+    onSelectAlternative: (Long, MetadataField, StagedFieldAlternative) -> Unit = { _, _, _ -> },
+    onToggleFieldLock: (Long, MetadataField) -> Unit = { _, _ -> },
+    onSaveAndApproveEditedWithLock: ((StagedMetadataCandidate, Boolean) -> Unit)? = null
 ) {
     var pendingBatchAction by remember { mutableStateOf<BatchConfirmationAction?>(null) }
 
@@ -141,7 +153,9 @@ fun MetadataReviewQueueScreen(
                 state = state,
                 onApproveCandidate = onApproveCandidate,
                 onDiscardCandidate = onDiscardCandidate,
-                onSelectCandidateForEdit = onSelectCandidateForEdit
+                onSelectCandidateForEdit = onSelectCandidateForEdit,
+                onSelectAlternative = onSelectAlternative,
+                onToggleFieldLock = onToggleFieldLock
             )
         }
     }
@@ -165,7 +179,13 @@ fun MetadataReviewQueueScreen(
         EditCandidateDialog(
             candidate = candidate,
             onDismiss = { onSelectCandidateForEdit(null) },
-            onSaveAndApprove = onSaveAndApproveEdited
+            onSaveAndApprove = { edited, lockEditedFields ->
+                if (onSaveAndApproveEditedWithLock != null) {
+                    onSaveAndApproveEditedWithLock(edited, lockEditedFields)
+                } else {
+                    onSaveAndApproveEdited(edited)
+                }
+            }
         )
     }
 }
@@ -325,7 +345,9 @@ private fun ReviewQueueContent(
     state: MetadataReviewQueueUiState,
     onApproveCandidate: (Long) -> Unit,
     onDiscardCandidate: (Long) -> Unit,
-    onSelectCandidateForEdit: (StagedMetadataCandidate?) -> Unit
+    onSelectCandidateForEdit: (StagedMetadataCandidate?) -> Unit,
+    onSelectAlternative: (Long, MetadataField, StagedFieldAlternative) -> Unit,
+    onToggleFieldLock: (Long, MetadataField) -> Unit
 ) {
     when {
         state.isLoading -> {
@@ -350,7 +372,13 @@ private fun ReviewQueueContent(
                         item = diffItem,
                         onApprove = { onApproveCandidate(diffItem.candidate.candidateId) },
                         onDiscard = { onDiscardCandidate(diffItem.candidate.candidateId) },
-                        onEdit = { onSelectCandidateForEdit(diffItem.candidate) }
+                        onEdit = { onSelectCandidateForEdit(diffItem.candidate) },
+                        onSelectAlternative = { field, alt ->
+                            onSelectAlternative(diffItem.candidate.candidateId, field, alt)
+                        },
+                        onToggleFieldLock = { field ->
+                            onToggleFieldLock(diffItem.candidate.candidateId, field)
+                        }
                     )
                 }
             }
@@ -389,11 +417,14 @@ private fun EmptyReviewQueueState() {
 }
 
 @Composable
+@Suppress("LongParameterList")
 fun CandidateDiffCard(
     item: CandidateDiffItem,
     onApprove: () -> Unit,
     onDiscard: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    onSelectAlternative: (MetadataField, StagedFieldAlternative) -> Unit = { _, _ -> },
+    onToggleFieldLock: (MetadataField) -> Unit = {}
 ) {
     val confidencePct = (item.candidate.confidenceScore * PERCENT_SCALE).toInt()
     val badgeColor = when {
@@ -416,14 +447,18 @@ fun CandidateDiffCard(
             val groupedDiffs = item.fieldDiffs.groupBy { it.section }
             groupedDiffs.forEach { (section, sectionDiffs) ->
                 Text(
-                    text = section.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    text = section.label.uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(MediaSpacing.XS))
+                Spacer(modifier = Modifier.height(MediaSpacing.SM))
                 sectionDiffs.forEach { diff ->
-                    FieldDiffRow(diff = diff)
-                    Spacer(modifier = Modifier.height(MediaSpacing.XS))
+                    FieldDiffRow(
+                        diff = diff,
+                        onSelectAlternative = onSelectAlternative,
+                        onToggleFieldLock = onToggleFieldLock
+                    )
+                    Spacer(modifier = Modifier.height(MediaSpacing.SM))
                 }
                 Spacer(modifier = Modifier.height(MediaSpacing.XS))
             }
@@ -522,37 +557,146 @@ private fun CandidateCardActions(
 }
 
 @Composable
-fun FieldDiffRow(diff: FieldDiff) {
+fun FieldDiffRow(
+    diff: FieldDiff,
+    onSelectAlternative: (MetadataField, StagedFieldAlternative) -> Unit = { _, _ -> },
+    onToggleFieldLock: (MetadataField) -> Unit = {}
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = if (diff.isDifferent) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(MediaSpacing.MD),
+            verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(MediaSpacing.XXS)
+                ) {
+                    FieldDiffHeader(fieldName = diff.fieldName, provenance = diff.provenance)
+                    if (diff.currentValue != null) {
+                        Text(
+                            text = "Current: ${diff.currentValue}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "Proposed: ${diff.proposedValue ?: "<empty>"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (diff.isDifferent) FontWeight.Medium else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                val metadataField = diff.metadataField
+                if (metadataField != null) {
+                    IconButton(onClick = { onToggleFieldLock(metadataField) }) {
+                        Icon(
+                            imageVector = if (diff.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = if (diff.isLocked) {
+                                "Unlock ${diff.fieldName}"
+                            } else {
+                                "Lock ${diff.fieldName}"
+                            },
+                            tint = if (diff.isLocked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
+                        )
+                    }
+                }
+            }
+
+            val metadataField = diff.metadataField
+            if (metadataField != null && diff.alternatives.size > 1) {
+                FieldAlternativeChipsRow(
+                    diff = diff,
+                    metadataField = metadataField,
+                    onSelectAlternative = onSelectAlternative
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldDiffHeader(
+    fieldName: String,
+    provenance: StagedFieldProvenance?
+) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(
-                if (diff.isDifferent) MaterialTheme.colorScheme.surfaceVariant
-                else Color.Transparent
-            )
-            .padding(MediaSpacing.SM),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
         Text(
-            text = "${diff.fieldName}:",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(MediaSizes.CardSmall)
+            text = fieldName,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
         )
-        Column(modifier = Modifier.weight(1f)) {
-            if (diff.currentValue != null) {
+        if (provenance != null) {
+            val providerLabel = StagedProvenanceMapper.formatSourceLabel(provenance.source)
+            val confidencePct = (provenance.confidence * PERCENT_SCALE).toInt()
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.extraSmall,
+                tonalElevation = MediaElevation.XS
+            ) {
                 Text(
-                    text = "Current: ${diff.currentValue}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "$providerLabel · $confidencePct%",
+                    modifier = Modifier.padding(horizontal = MediaSpacing.SM, vertical = MediaSpacing.XXS),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(
-                text = "Proposed: ${diff.proposedValue ?: "<empty>"}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (diff.isDifferent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        }
+    }
+}
+
+@Composable
+private fun FieldAlternativeChipsRow(
+    diff: FieldDiff,
+    metadataField: MetadataField,
+    onSelectAlternative: (MetadataField, StagedFieldAlternative) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+    ) {
+        diff.alternatives.forEach { alt ->
+            val isSelected = diff.provenance?.source == alt.source && diff.proposedValue == alt.value
+            val providerLabel = StagedProvenanceMapper.formatSourceLabel(alt.source)
+            val pct = (alt.confidence * PERCENT_SCALE).toInt()
+            val label = if (isSelected) {
+                "$providerLabel (Selected)"
+            } else {
+                "$providerLabel · $pct%"
+            }
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelectAlternative(metadataField, alt) },
+                label = {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             )
         }
     }
@@ -676,7 +820,9 @@ private class CandidateEditFormState(
             book = bookPayload,
             movie = moviePayload,
             music = musicPayload,
-            extendedProperties = initialPayload?.extendedProperties.orEmpty()
+            extendedProperties = initialPayload?.extendedProperties.orEmpty(),
+            fieldProvenance = initialPayload?.fieldProvenance.orEmpty(),
+            fieldAlternatives = initialPayload?.fieldAlternatives.orEmpty()
         )
     }
 
@@ -692,7 +838,7 @@ private class CandidateEditFormState(
 fun EditCandidateDialog(
     candidate: StagedMetadataCandidate,
     onDismiss: () -> Unit,
-    onSaveAndApprove: (StagedMetadataCandidate) -> Unit
+    onSaveAndApprove: (StagedMetadataCandidate, Boolean) -> Unit
 ) {
     val initialPayload = remember(candidate.candidateId, candidate.mediaPayloadJson) {
         StagedMediaPayload.fromJson(candidate.mediaPayloadJson)
@@ -703,6 +849,7 @@ fun EditCandidateDialog(
     val mediaKind = remember(candidate.mediaType, initialPayload?.mediaType) {
         MediaKindFilter.fromMediaType(candidate.mediaType ?: initialPayload?.mediaType)
     }
+    var lockEditedFields by remember(candidate.candidateId) { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -715,6 +862,26 @@ fun EditCandidateDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = lockEditedFields,
+                            role = Role.Checkbox,
+                            onValueChange = { lockEditedFields = it }
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = lockEditedFields,
+                        onCheckedChange = null
+                    )
+                    Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                    Text(
+                        text = "Lock edited fields against future scans",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 CommonEditFields(form = form)
                 when {
                     mediaKind == MediaKindFilter.BOOK || initialPayload?.book != null -> {
@@ -730,7 +897,7 @@ fun EditCandidateDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSaveAndApprove(form.buildUpdatedCandidate(candidate)) }) {
+            Button(onClick = { onSaveAndApprove(form.buildUpdatedCandidate(candidate), lockEditedFields) }) {
                 Text("Save & Approve")
             }
         },

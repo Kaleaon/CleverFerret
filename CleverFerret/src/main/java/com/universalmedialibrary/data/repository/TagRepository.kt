@@ -72,6 +72,16 @@ class TagRepository @Inject constructor(
         tagDao.getTagsForItem(itemId)
 
     /**
+     * Batch-fetch tag IDs associated with a list of item IDs to avoid N+1 queries.
+     */
+    suspend fun getTagIdsForItems(itemIds: List<Long>): Map<Long, Set<Long>> {
+        if (itemIds.isEmpty()) return emptyMap()
+        return tagDao.getTagIdsForItems(itemIds)
+            .groupBy({ it.itemId }, { it.tagId })
+            .mapValues { it.value.toSet() }
+    }
+
+    /**
      * Get tag by ID
      */
     suspend fun getTagById(tagId: Long): UnifiedTag? = 
@@ -96,7 +106,7 @@ class TagRepository @Inject constructor(
      * Batch get tags by names (case-insensitive)
      */
     suspend fun getTagsByNames(names: Collection<String>): List<UnifiedTag> {
-        val normalized = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val normalized = names.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
         if (normalized.isEmpty()) return emptyList()
         return tagDao.getTagsByNames(normalized)
     }

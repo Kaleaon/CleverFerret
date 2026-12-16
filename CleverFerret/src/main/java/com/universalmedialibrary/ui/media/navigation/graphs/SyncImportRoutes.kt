@@ -72,7 +72,16 @@ fun NavGraphBuilder.syncImportRoutes(
             onDiscardCandidate = { id -> viewModel.discardCandidate(id) },
             onDiscardAll = { viewModel.discardAllVisible() },
             onSelectCandidateForEdit = { candidate -> viewModel.selectCandidateForEdit(candidate) },
-            onSaveAndApproveEdited = { candidate -> viewModel.saveAndApproveEditedCandidate(candidate) }
+            onSaveAndApproveEdited = { candidate -> viewModel.saveAndApproveEditedCandidate(candidate) },
+            onSelectAlternative = { candidateId, field, alt ->
+                viewModel.selectAlternative(candidateId, field, alt)
+            },
+            onToggleFieldLock = { candidateId, field ->
+                viewModel.toggleFieldLock(candidateId, field)
+            },
+            onSaveAndApproveEditedWithLock = { candidate, lockEditedFields ->
+                viewModel.saveAndApproveEditedCandidate(candidate, lockEditedFields)
+            }
         )
     }
 

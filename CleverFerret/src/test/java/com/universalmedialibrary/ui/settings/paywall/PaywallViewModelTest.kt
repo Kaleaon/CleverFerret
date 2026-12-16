@@ -1,7 +1,7 @@
 package com.universalmedialibrary.ui.settings.paywall
 
 import com.universalmedialibrary.services.billing.BillingState
-import com.universalmedialibrary.services.billing.GooglePlayBillingAdapter
+import com.universalmedialibrary.services.billing.FakeBillingAdapter
 import com.universalmedialibrary.services.billing.PurchaseResult
 import com.universalmedialibrary.services.billing.entitlements.CloudEntitlementHandler
 import com.universalmedialibrary.services.billing.entitlements.ScannerEntitlementHandler
@@ -27,7 +27,7 @@ class PaywallViewModelTest {
     private lateinit var themeHandler: ThemeEntitlementHandler
     private lateinit var scannerHandler: ScannerEntitlementHandler
     private lateinit var cloudHandler: CloudEntitlementHandler
-    private lateinit var adapter: GooglePlayBillingAdapter
+    private lateinit var adapter: FakeBillingAdapter
 
     @Before
     fun setUp() {
@@ -35,7 +35,7 @@ class PaywallViewModelTest {
         themeHandler = ThemeEntitlementHandler()
         scannerHandler = ScannerEntitlementHandler()
         cloudHandler = CloudEntitlementHandler()
-        adapter = GooglePlayBillingAdapter(themeHandler, scannerHandler, cloudHandler)
+        adapter = FakeBillingAdapter(themeHandler, scannerHandler, cloudHandler)
     }
 
     @After
@@ -44,18 +44,36 @@ class PaywallViewModelTest {
     }
 
     @Test
-    fun themePaywallViewModel_loadsProductsAndBuysThemePro() = runTest {
+    fun themePaywallViewModel_loadsProductsSelectsAnnualByDefaultAndBuysThemePro() = runTest {
         val viewModel = ThemePaywallViewModel(adapter, themeHandler)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(PaywallDomain.THEMES, viewModel.uiState.value.domain)
         assertFalse(viewModel.uiState.value.products.isEmpty())
+        assertFalse(viewModel.uiState.value.isLoadingProducts)
+        assertEquals("theme_pro_annual", viewModel.uiState.value.selectedProductId)
 
         viewModel.buy(null, "theme_pro_monthly")
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isUnlocked)
+        assertEquals("theme_pro_monthly", viewModel.uiState.value.activeProductId)
         assertTrue(viewModel.uiState.value.purchaseResult is PurchaseResult.Success)
+    }
+
+    @Test
+    fun themePaywallViewModel_pendingPurchase_setsPendingBannerWithoutUnlocking() = runTest {
+        adapter.setPendingPurchase("theme_pro_annual", true)
+        val viewModel = ThemePaywallViewModel(adapter, themeHandler)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.buy(null, "theme_pro_annual")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isUnlocked)
+        assertTrue(viewModel.uiState.value.isPendingPurchase)
+        assertTrue(viewModel.uiState.value.purchaseResult is PurchaseResult.Pending)
+        assertEquals(PaywallStatusType.PENDING, viewModel.uiState.value.statusMessage?.type)
     }
 
     @Test
@@ -86,10 +104,11 @@ class PaywallViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(BillingState.Connected, viewModel.uiState.value.billingState)
+        assertFalse(viewModel.uiState.value.products.isEmpty())
     }
 
     @Test
-    fun themePaywallViewModel_restorePurchases_unlocksProAndSetsSuccessResult() = runTest {
+    fun themePaywallViewModel_restorePurchases_unlocksProAndSetsInlineSuccessStatus() = runTest {
         adapter.addActivePurchase("theme_pro_annual")
         val viewModel = ThemePaywallViewModel(adapter, themeHandler)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -100,12 +119,13 @@ class PaywallViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isUnlocked)
-        assertFalse(viewModel.uiState.value.isProcessing)
+        assertFalse(viewModel.uiState.value.isRestoring)
         assertTrue(viewModel.uiState.value.purchaseResult is PurchaseResult.Success)
+        assertEquals(PaywallStatusType.SUCCESS, viewModel.uiState.value.statusMessage?.type)
     }
 
     @Test
-    fun themePaywallViewModel_restorePurchases_whenNoPurchases_showsErrorFeedback() = runTest {
+    fun themePaywallViewModel_restorePurchases_whenNoPurchases_showsInlineInfoFeedback() = runTest {
         val viewModel = ThemePaywallViewModel(adapter, themeHandler)
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -113,8 +133,9 @@ class PaywallViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isUnlocked)
-        assertFalse(viewModel.uiState.value.isProcessing)
+        assertFalse(viewModel.uiState.value.isRestoring)
         assertTrue(viewModel.uiState.value.purchaseResult is PurchaseResult.Error)
+        assertEquals(PaywallStatusType.INFO, viewModel.uiState.value.statusMessage?.type)
     }
 
     @Test
@@ -132,7 +153,7 @@ class PaywallViewModelTest {
     }
 
     @Test
-    fun cloudPaywallViewModel_restorePurchases_whenOffline_setsErrorResult() = runTest {
+    fun cloudPaywallViewModel_restorePurchases_whenOffline_setsErrorStatus() = runTest {
         adapter.addActivePurchase("cloud_pro_monthly")
         adapter.setOfflineSimulated(true)
         val viewModel = CloudPaywallViewModel(adapter, cloudHandler)
@@ -143,5 +164,6 @@ class PaywallViewModelTest {
 
         assertFalse(viewModel.uiState.value.isUnlocked)
         assertTrue(viewModel.uiState.value.purchaseResult is PurchaseResult.Error)
+        assertEquals(PaywallStatusType.ERROR, viewModel.uiState.value.statusMessage?.type)
     }
 }

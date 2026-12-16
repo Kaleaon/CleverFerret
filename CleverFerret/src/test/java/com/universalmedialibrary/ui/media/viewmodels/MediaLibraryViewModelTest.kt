@@ -3,15 +3,16 @@ package com.universalmedialibrary.ui.media.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
 import com.universalmedialibrary.data.local.dao.RadioStationDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.CollectionType
+import com.universalmedialibrary.data.local.entity.FanfictionStoryEntity
 import com.universalmedialibrary.data.local.entity.MediaItem as DbMediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.RadioStation
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
 import com.universalmedialibrary.data.repository.AudiobookRepository
@@ -24,6 +25,7 @@ import com.universalmedialibrary.data.repository.VideoRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.Podcast
+import com.universalmedialibrary.ui.media.screens.BulkActionCapability
 import com.universalmedialibrary.ui.media.screens.LibraryFilter
 import com.universalmedialibrary.ui.media.screens.LibrarySortOption
 import com.universalmedialibrary.ui.music.Album
@@ -60,7 +62,7 @@ class MediaLibraryViewModelTest {
     private lateinit var podcastRepository: PodcastRepository
     private lateinit var podcastEpisodeDao: PodcastEpisodeDao
     private lateinit var radioStationDao: RadioStationDao
-    private lateinit var readingProgressDao: ReadingProgressDao
+    private lateinit var mediaProgressDao: MediaProgressDao
     private lateinit var metadataDao: MetadataDao
     private lateinit var mediaItemDao: MediaItemDao
     private lateinit var unifiedCollectionRepository: UnifiedCollectionRepository
@@ -78,7 +80,7 @@ class MediaLibraryViewModelTest {
         podcastRepository = mockk(relaxed = true)
         podcastEpisodeDao = mockk(relaxed = true)
         radioStationDao = mockk(relaxed = true)
-        readingProgressDao = mockk(relaxed = true)
+        mediaProgressDao = mockk(relaxed = true)
         metadataDao = mockk(relaxed = true)
         mediaItemDao = mockk(relaxed = true)
         unifiedCollectionRepository = mockk(relaxed = true)
@@ -95,7 +97,7 @@ class MediaLibraryViewModelTest {
         every { podcastRepository.getAllPodcasts() } returns flowOf(emptyList())
         every { podcastEpisodeDao.getAllRecentEpisodes(any()) } returns flowOf(emptyList())
         every { radioStationDao.getAllStations() } returns flowOf(emptyList())
-        every { readingProgressDao.getAllProgress() } returns flowOf(emptyList())
+        every { mediaProgressDao.getAllProgress() } returns flowOf(emptyList())
         every { unifiedCollectionRepository.getAllCollections() } returns flowOf(
             listOf(
                 UnifiedCollection(
@@ -107,7 +109,7 @@ class MediaLibraryViewModelTest {
         )
         coEvery { metadataDao.getMetadataCommonBatch(any()) } returns emptyList()
         coEvery { metadataDao.getCreatorsBatch(any()) } returns emptyList()
-        coEvery { readingProgressDao.getProgressByItemIdSnapshot(any()) } returns null
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(any()) } returns null
     }
 
     @After
@@ -127,7 +129,7 @@ class MediaLibraryViewModelTest {
         podcastRepository = podcastRepository,
         podcastEpisodeDao = podcastEpisodeDao,
         radioStationDao = radioStationDao,
-        readingProgressDao = readingProgressDao,
+        mediaProgressDao = mediaProgressDao,
         metadataDao = metadataDao,
         mediaItemDao = mediaItemDao,
         unifiedCollectionRepository = unifiedCollectionRepository
@@ -276,10 +278,10 @@ class MediaLibraryViewModelTest {
         )
 
         every { bookRepository.getAllBooks() } returns flowOf(listOf(unreadBook, inProgressBook, completedBook))
-        every { readingProgressDao.getAllProgress() } returns flowOf(
+        every { mediaProgressDao.getAllProgress() } returns flowOf(
             listOf(
-                ReadingProgress(itemId = 2L, percentage = 45f, lastUpdate = now - 1_000L),
-                ReadingProgress(itemId = 3L, percentage = 100f, isCompleted = true, lastUpdate = now)
+                MediaProgress(mediaItemId = "2", mediaType = "BOOK", percentage = 0.45f, lastUpdated = now - 1_000L),
+                MediaProgress(mediaItemId = "3", mediaType = "BOOK", percentage = 1.0f, isCompleted = true, lastUpdated = now)
             )
         )
         coEvery { metadataDao.getMetadataCommonBatch(any()) } returns listOf(
@@ -377,7 +379,7 @@ class MediaLibraryViewModelTest {
         viewModel.enterSelectionMode("101")
         viewModel.bulkMarkCompleted()
         advanceUntilIdle()
-        coVerify { readingProgressDao.upsert(match { it.itemId == 101L && it.isCompleted }) }
+        coVerify { mediaProgressDao.upsertProgress(match { it.mediaItemId == "101" && it.isCompleted }) }
 
         viewModel.enterSelectionMode("101")
         viewModel.bulkAddToCollection(10L)
@@ -388,5 +390,240 @@ class MediaLibraryViewModelTest {
         viewModel.bulkRemove()
         advanceUntilIdle()
         coVerify { mediaItemDao.deleteMediaItemsByIds(listOf(101L)) }
+    }
+
+    @Test
+    fun `selectAll selects all visible filtered items and clearSelection clears selection`() = runTest {
+        val book1 = DbMediaItem(
+            itemId = 1L,
+            libraryId = 1L,
+            filePath = "/books/one.epub",
+            fileName = "One.epub",
+            fileExtension = "epub",
+            mediaType = "BOOK",
+            isFavorite = true
+        )
+        val book2 = DbMediaItem(
+            itemId = 2L,
+            libraryId = 1L,
+            filePath = "/books/two.epub",
+            fileName = "Two.epub",
+            fileExtension = "epub",
+            mediaType = "BOOK",
+            isFavorite = false
+        )
+        every { bookRepository.getAllBooks() } returns flowOf(listOf(book1, book2))
+
+        val viewModel = createViewModel("book")
+        advanceUntilIdle()
+
+        viewModel.selectAll()
+        assertThat(viewModel.uiState.value.isSelectionMode).isTrue()
+        assertThat(viewModel.uiState.value.selectedItemIds).containsExactly("1", "2")
+        assertThat(viewModel.uiState.value.allSelected).isTrue()
+
+        viewModel.clearSelection()
+        assertThat(viewModel.uiState.value.isSelectionMode).isFalse()
+        assertThat(viewModel.uiState.value.selectedItemIds).isEmpty()
+        assertThat(viewModel.uiState.value.allSelected).isFalse()
+
+        viewModel.setFilter(LibraryFilter.FAVORITES)
+        advanceUntilIdle()
+        viewModel.selectAll()
+        assertThat(viewModel.uiState.value.selectedItemIds).containsExactly("1")
+        assertThat(viewModel.uiState.value.allSelected).isTrue()
+    }
+
+    @Test
+    fun `podcast bulk completion toggles episodes via PodcastEpisodeDao and never touches media_items tables`() = runTest {
+        val podcast = Podcast(
+            id = 5L,
+            title = "Hardcore History",
+            author = "Dan Carlin",
+            feedUrl = "https://example.com/feed.xml"
+        )
+        val ep1 = PodcastEpisodeEntity(
+            id = 51L,
+            podcastId = 5L,
+            guid = "ep-1",
+            title = "Part 1",
+            audioUrl = "https://example.com/1.mp3",
+            publishDate = 1_700_000_000_000L,
+            duration = 3_600_000L,
+            played = false
+        )
+        val ep2 = PodcastEpisodeEntity(
+            id = 52L,
+            podcastId = 5L,
+            guid = "ep-2",
+            title = "Part 2",
+            audioUrl = "https://example.com/2.mp3",
+            publishDate = 1_700_000_001_000L,
+            duration = 3_600_000L,
+            played = true
+        )
+        every { podcastRepository.getAllPodcasts() } returns flowOf(listOf(podcast))
+        every { podcastEpisodeDao.getAllRecentEpisodes(any()) } returns flowOf(listOf(ep1, ep2))
+        every { podcastEpisodeDao.getEpisodesByPodcast(5L) } returns flowOf(listOf(ep1, ep2))
+
+        val viewModel = createViewModel("podcast")
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.bulkActionCapability).isEqualTo(
+            BulkActionCapability(
+                canFavorite = true,
+                canMarkCompleted = true,
+                canAddToCollection = false,
+                canRemove = true
+            )
+        )
+
+        viewModel.enterSelectionMode("5")
+        viewModel.bulkMarkCompleted()
+        advanceUntilIdle()
+
+        coVerify { podcastEpisodeDao.updatePlayedStatus(51L, true, isNull(inverse = true)) }
+        coVerify { podcastEpisodeDao.updatePlayedStatus(52L, true, isNull(inverse = true)) }
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
+
+        viewModel.enterSelectionMode("5")
+        viewModel.bulkAddToCollection(10L)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { unifiedCollectionRepository.addItemsToCollection(any(), any()) }
+        coVerify(exactly = 0) { mediaItemDao.deleteMediaItemsByIds(any()) }
+    }
+
+    @Test
+    fun `mediastore music disables all bulk actions and never writes to media_items tables`() = runTest {
+        every { musicRepository.albums } returns MutableStateFlow(
+            listOf(
+                Album(
+                    name = "Discovery",
+                    artist = "Daft Punk",
+                    tracks = emptyList(),
+                    artworkUri = null,
+                    year = 2001,
+                    trackCount = 14
+                )
+            )
+        )
+        every { musicRepository.tracks } returns MutableStateFlow(emptyList<Track>())
+
+        val viewModel = createViewModel("music")
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.bulkActionCapability).isEqualTo(BulkActionCapability.NONE)
+
+        viewModel.enterSelectionMode("Discovery")
+        viewModel.bulkFavorite()
+        viewModel.bulkMarkCompleted()
+        viewModel.bulkAddToCollection(10L)
+        viewModel.bulkRemove()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mediaRepository.setFavorite(any(), any()) }
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
+        coVerify(exactly = 0) { unifiedCollectionRepository.addItemsToCollection(any(), any()) }
+        coVerify(exactly = 0) { mediaItemDao.deleteMediaItemsByIds(any()) }
+    }
+
+    @Test
+    fun `db-backed music fallback enables all bulk actions`() = runTest {
+        val dbTrack = DbMediaItem(
+            itemId = 77L,
+            libraryId = 1L,
+            filePath = "/music/track.mp3",
+            fileName = "Track.mp3",
+            fileExtension = "mp3",
+            mediaType = "MUSIC_TRACK"
+        )
+        every { musicRepository.albums } returns MutableStateFlow(emptyList())
+        every { musicRepository.tracks } returns MutableStateFlow(emptyList())
+        every { mediaRepository.getMediaItemsByType("MUSIC_TRACK") } returns flowOf(listOf(dbTrack))
+        coEvery { mediaItemDao.getMediaItemsByIds(any()) } returns listOf(dbTrack)
+
+        val viewModel = createViewModel("music")
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.bulkActionCapability).isEqualTo(BulkActionCapability.ALL)
+
+        viewModel.enterSelectionMode("77")
+        viewModel.bulkAddToCollection(10L)
+        advanceUntilIdle()
+        coVerify { unifiedCollectionRepository.addItemsToCollection(10L, listOf(77L)) }
+    }
+
+    @Test
+    fun `radio guards unsupported bulk actions against media_items tables`() = runTest {
+        every { radioStationDao.getAllStations() } returns flowOf(
+            listOf(
+                RadioStation(
+                    id = 9L,
+                    name = "SomaFM",
+                    streamUrl = "https://somafm.com/groovesalad.pls"
+                )
+            )
+        )
+        val radioViewModel = createViewModel("radio")
+        advanceUntilIdle()
+
+        assertThat(radioViewModel.uiState.value.bulkActionCapability).isEqualTo(
+            BulkActionCapability(
+                canFavorite = true,
+                canMarkCompleted = false,
+                canAddToCollection = false,
+                canRemove = true
+            )
+        )
+        radioViewModel.enterSelectionMode("9")
+        radioViewModel.bulkMarkCompleted()
+        radioViewModel.bulkAddToCollection(10L)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
+        coVerify(exactly = 0) { unifiedCollectionRepository.addItemsToCollection(any(), any()) }
+    }
+
+    @Test
+    fun `fanfiction guards unsupported bulk actions against media_items tables`() = runTest {
+        val story = FanfictionStoryEntity(
+            id = "ao3-123",
+            sourceUrl = "https://archiveofourown.org/works/123",
+            sourceSite = "Archive of Our Own",
+            title = "Sample Fic",
+            author = "Author",
+            summary = "Summary",
+            status = "IN_PROGRESS",
+            wordCount = 1000,
+            chapterCount = 2,
+            lastChapterDownloaded = 1,
+            lastCheckedDate = 1_700_000_000_000L,
+            epubPath = null
+        )
+        every { webFictionRepository.getAllWebFiction() } returns flowOf(listOf(story))
+        coEvery { webFictionRepository.getWebFictionById("ao3-123") } returns story
+
+        val fanficViewModel = createViewModel("fanfiction")
+        advanceUntilIdle()
+
+        assertThat(fanficViewModel.uiState.value.bulkActionCapability).isEqualTo(
+            BulkActionCapability(
+                canFavorite = false,
+                canMarkCompleted = false,
+                canAddToCollection = false,
+                canRemove = true
+            )
+        )
+        fanficViewModel.enterSelectionMode("ao3-123")
+        fanficViewModel.bulkFavorite()
+        fanficViewModel.bulkMarkCompleted()
+        fanficViewModel.bulkAddToCollection(10L)
+        fanficViewModel.bulkRemove()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mediaRepository.setFavorite(any(), any()) }
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
+        coVerify(exactly = 0) { unifiedCollectionRepository.addItemsToCollection(any(), any()) }
+        coVerify(exactly = 0) { mediaItemDao.deleteMediaItemsByIds(any()) }
+        coVerify { webFictionRepository.deleteWebFiction(story) }
     }
 }
