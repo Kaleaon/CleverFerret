@@ -60,7 +60,8 @@ class RealMetadataService @Inject constructor(
         query: String? = null,
         isbn: String? = null,
         title: String? = null,
-        author: String? = null
+        author: String? = null,
+        itemId: String? = null
     ): BookMetadataResult = withContext(Dispatchers.IO) {
         if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
             return@withContext BookMetadataResult(null, emptyList())
@@ -103,7 +104,7 @@ class RealMetadataService @Inject constructor(
         }
 
         // Deterministically aggregate and resolve conflicts across providers
-        val (mergedMetadata, aggregated) = aggregateBookMetadata(results)
+        val (mergedMetadata, aggregated) = aggregateBookMetadata(results, itemId)
 
         BookMetadataResult(
             metadata = mergedMetadata,
@@ -158,7 +159,8 @@ class RealMetadataService @Inject constructor(
     suspend fun searchMovieMetadata(
         title: String,
         year: Int? = null,
-        imdbId: String? = null
+        imdbId: String? = null,
+        itemId: String? = null
     ): MovieMetadataResult = withContext(Dispatchers.IO) {
         if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
             return@withContext MovieMetadataResult(null, emptyList())
@@ -197,7 +199,7 @@ class RealMetadataService @Inject constructor(
         }
 
         // Deterministically aggregate and resolve conflicts across providers
-        val (mergedMetadata, aggregated) = aggregateMovieMetadata(results)
+        val (mergedMetadata, aggregated) = aggregateMovieMetadata(results, itemId)
 
         MovieMetadataResult(
             metadata = mergedMetadata,
@@ -257,7 +259,8 @@ class RealMetadataService @Inject constructor(
         query: String? = null,
         artist: String? = null,
         album: String? = null,
-        track: String? = null
+        track: String? = null,
+        itemId: String? = null
     ): MusicMetadataResult = withContext(Dispatchers.IO) {
         if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = true)) {
             return@withContext MusicMetadataResult(null, emptyList())
@@ -288,7 +291,7 @@ class RealMetadataService @Inject constructor(
 
             val aggregated = metadata?.let { music ->
                 metadataAggregator.aggregate(
-                    listOf(
+                    candidates = listOf(
                         MetadataCandidateBundle(
                             source = MetadataSourceResolver.fromProviderName(music.source),
                             fetchedAtEpochMs = music.fetchedAtEpochMs,
@@ -297,13 +300,25 @@ class RealMetadataService @Inject constructor(
                             cover = music.coverUrl?.let { CoverAsset(url = it) },
                             identifiers = IdentifierSet(mbid = music.mbid)
                         )
-                    )
+                    ),
+                    itemId = itemId
                 )
             }
 
+            val mergedMetadata = if (metadata != null && aggregated != null) {
+                metadata.copy(
+                    title = aggregated.title?.value ?: metadata.title,
+                    artist = aggregated.author?.value?.joinToString(", ") ?: metadata.artist,
+                    coverUrl = aggregated.cover?.value?.url ?: metadata.coverUrl,
+                    mbid = aggregated.identifiers?.value?.mbid ?: metadata.mbid
+                )
+            } else {
+                metadata
+            }
+
             MusicMetadataResult(
-                metadata = metadata,
-                sources = if (metadata != null) listOf("MusicBrainz") else emptyList(),
+                metadata = mergedMetadata,
+                sources = if (mergedMetadata != null) listOf("MusicBrainz") else emptyList(),
                 aggregated = aggregated
             )
         } catch (e: Exception) {
@@ -311,7 +326,10 @@ class RealMetadataService @Inject constructor(
         }
     }
 
-    private fun aggregateBookMetadata(results: List<BookMetadata>): Pair<BookMetadata?, AggregatedMetadata?> {
+    private fun aggregateBookMetadata(
+        results: List<BookMetadata>,
+        itemId: String? = null
+    ): Pair<BookMetadata?, AggregatedMetadata?> {
         if (results.isEmpty()) return null to null
 
         val bundles = results.map { book ->
@@ -325,7 +343,7 @@ class RealMetadataService @Inject constructor(
                 identifiers = IdentifierSet(isbn13 = book.isbn13, isbn10 = book.isbn10)
             )
         }
-        val aggregated = metadataAggregator.aggregate(bundles)
+        val aggregated = metadataAggregator.aggregate(bundles, itemId = itemId)
         val winningSource = aggregated.title?.provenance?.source
             ?: aggregated.identifiers?.provenance?.source
         val primary = results.firstOrNull {
@@ -347,10 +365,16 @@ class RealMetadataService @Inject constructor(
         return merged to aggregated
     }
 
-    private fun aggregateMovieMetadata(results: List<MovieMetadata>): Pair<MovieMetadata?, AggregatedMetadata?> {
+    private fun aggregateMovieMetadata(
+        results: List<MovieMetadata>,
+        itemId: String? = null
+    ): Pair<MovieMetadata?, AggregatedMetadata?> {
         if (results.isEmpty()) return null to null
 
-        val aggregated = metadataAggregator.aggregate(results.map(::toMovieCandidateBundle))
+        val aggregated = metadataAggregator.aggregate(
+            candidates = results.map(::toMovieCandidateBundle),
+            itemId = itemId
+        )
         val winningSource = aggregated.title?.provenance?.source
             ?: aggregated.identifiers?.provenance?.source
         val primary = results.firstOrNull {
@@ -364,7 +388,9 @@ class RealMetadataService @Inject constructor(
             imdbId = aggregated.identifiers?.value?.imdbId ?: primary.imdbId,
             tmdbId = aggregated.identifiers?.value?.tmdbId ?: primary.tmdbId,
             backdropUrl = primary.backdropUrl ?: results.firstNotNullOfOrNull { it.backdropUrl },
-            director = primary.director ?: results.firstNotNullOfOrNull { it.director },
+            director = aggregated.author?.value?.joinToString(", ")
+                ?: primary.director
+                ?: results.firstNotNullOfOrNull { it.director },
             actors = primary.actors ?: results.firstNotNullOfOrNull { it.actors },
             runtime = primary.runtime ?: results.firstNotNullOfOrNull { it.runtime },
             genre = primary.genre ?: results.firstNotNullOfOrNull { it.genre }

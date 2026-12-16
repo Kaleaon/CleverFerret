@@ -7,7 +7,9 @@ import com.universalmedialibrary.data.local.entity.StagedBookPayload
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
+import com.universalmedialibrary.data.local.entity.StagedProvenanceMapper
 import com.universalmedialibrary.services.metadata.UnifiedMetadataFacade
+import com.universalmedialibrary.services.metadata.aggregation.AggregatedMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -54,7 +56,8 @@ class MetadataFetchRepository @Inject constructor(
             val result = unifiedMetadataFacade.searchBookMetadata(
                 title = title ?: mediaItem.fileName.substringBeforeLast('.'),
                 author = author,
-                isbn = isbn
+                isbn = isbn,
+                itemId = itemId.toString()
             )
 
             val bookMetadata = result.metadata
@@ -109,14 +112,18 @@ class MetadataFetchRepository @Inject constructor(
                     isbn = bookMetadata.isbn10,
                     isbn13 = bookMetadata.isbn13,
                     pageCount = bookMetadata.pageCount,
+                    series = result.aggregated?.series?.value?.name,
+                    seriesIndex = result.aggregated?.series?.value?.index?.toFloat(),
                     genres = bookMetadata.categories
-                )
+                ),
+                fieldProvenance = StagedProvenanceMapper.extractProvenance(result.aggregated),
+                fieldAlternatives = StagedProvenanceMapper.extractAlternatives(result.aggregated)
             )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "BOOK_API" },
-                confidenceScore = DEFAULT_API_CONFIDENCE,
+                confidenceScore = resolveConfidenceScore(result.aggregated),
                 tags = bookMetadata.categories.takeIf { it.isNotEmpty() }?.joinToString(", "),
                 mediaType = MEDIA_TYPE_BOOK,
                 mediaPayload = bookPayload
@@ -148,7 +155,8 @@ class MetadataFetchRepository @Inject constructor(
             val result = unifiedMetadataFacade.searchMovieMetadata(
                 title = title ?: mediaItem.fileName.substringBeforeLast('.'),
                 year = year,
-                imdbId = imdbId
+                imdbId = imdbId,
+                itemId = itemId.toString()
             )
 
             val movieMetadata = result.metadata
@@ -202,13 +210,15 @@ class MetadataFetchRepository @Inject constructor(
                     imdbId = movieMetadata.imdbId,
                     tmdbId = movieMetadata.tmdbId,
                     genres = movieGenres
-                )
+                ),
+                fieldProvenance = StagedProvenanceMapper.extractProvenance(result.aggregated),
+                fieldAlternatives = StagedProvenanceMapper.extractAlternatives(result.aggregated)
             )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "MOVIE_API" },
-                confidenceScore = DEFAULT_API_CONFIDENCE,
+                confidenceScore = resolveConfidenceScore(result.aggregated),
                 tags = movieGenres.takeIf { it.isNotEmpty() }?.joinToString(", "),
                 mediaType = MEDIA_TYPE_MOVIE,
                 mediaPayload = moviePayload
@@ -240,7 +250,8 @@ class MetadataFetchRepository @Inject constructor(
             val result = unifiedMetadataFacade.searchMusicMetadata(
                 artist = artist,
                 album = album,
-                track = track ?: mediaItem.fileName.substringBeforeLast('.')
+                track = track ?: mediaItem.fileName.substringBeforeLast('.'),
+                itemId = itemId.toString()
             )
 
             val musicMetadata = result.metadata
@@ -288,13 +299,15 @@ class MetadataFetchRepository @Inject constructor(
                     artist = musicMetadata.artist,
                     album = musicMetadata.album,
                     musicBrainzTrackId = musicMetadata.mbid
-                )
+                ),
+                fieldProvenance = StagedProvenanceMapper.extractProvenance(result.aggregated),
+                fieldAlternatives = StagedProvenanceMapper.extractAlternatives(result.aggregated)
             )
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = updatedMetadata,
                 source = result.sources.joinToString(", ").ifBlank { "MUSIC_API" },
-                confidenceScore = DEFAULT_API_CONFIDENCE,
+                confidenceScore = resolveConfidenceScore(result.aggregated),
                 mediaType = MEDIA_TYPE_MUSIC,
                 mediaPayload = musicPayload
             )
@@ -418,6 +431,15 @@ class MetadataFetchRepository @Inject constructor(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+    }
+
+    private fun resolveConfidenceScore(aggregated: AggregatedMetadata?): Float {
+        val computed = aggregated?.aggregateConfidence?.toFloat()
+        return if (computed != null && computed > 0f) {
+            computed.coerceIn(0f, 1.0f)
+        } else {
+            DEFAULT_API_CONFIDENCE
+        }
     }
 
     private fun parseRuntimeMinutes(raw: String?): Int? {
