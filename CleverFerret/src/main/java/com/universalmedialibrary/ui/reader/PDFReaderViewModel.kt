@@ -8,22 +8,28 @@ import android.provider.OpenableColumns
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.local.dao.EnhancedAnnotationDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.services.reader.PDFSearchEngine
+import com.universalmedialibrary.services.reader.PdfOutlineExtractor
+import com.universalmedialibrary.services.reader.PdfOutlineItem
 import com.universalmedialibrary.services.reader.PdfReaderEngine
 import com.universalmedialibrary.services.reader.core.BookSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -45,7 +51,7 @@ internal fun resolvePdfUri(pathOrUri: String): Uri {
     }
 }
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LargeClass")
 @HiltViewModel
 class PDFReaderViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -54,7 +60,9 @@ class PDFReaderViewModel @Inject constructor(
     private val readingProgressRepository: ReadingProgressRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val readerSettingsRepository: ReaderSettingsRepository,
-    private val mediaItemDao: MediaItemDao
+    private val mediaItemDao: MediaItemDao,
+    private val enhancedAnnotationDao: EnhancedAnnotationDao,
+    private val pdfOutlineExtractor: PdfOutlineExtractor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PDFReaderUiState())
@@ -75,6 +83,7 @@ class PDFReaderViewModel @Inject constructor(
     private val bookmarkIdsByPage = mutableMapOf<Int, Long>()
     private var currentItemId: Long? = null
     private var searchJob: Job? = null
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
     data class PDFReaderUiState(
         val isLoading: Boolean = false,
@@ -93,6 +102,8 @@ class PDFReaderViewModel @Inject constructor(
         val zoomMode: ZoomMode = ZoomMode.FIT_WIDTH,
         val showPageSelector: Boolean = false,
         val showBookmarks: Boolean = false,
+        val outline: List<PdfOutlineItem> = emptyList(),
+        val showOutline: Boolean = false,
         val brightness: Float = 1.0f,
         val colorMode: PdfColorMode = PdfColorMode.DAY,
         val nightMode: Boolean = false,
@@ -130,6 +141,9 @@ class PDFReaderViewModel @Inject constructor(
                 }
 
                 loadPersistedBookmarks(currentItemId)
+                loadPersistedAnnotations(currentItemId)
+                val outlinePath = pdfReaderEngine.bookId.ifBlank { filePath }
+                val extractedOutline = pdfOutlineExtractor.extractOutline(outlinePath)
                 val persistedColorMode = loadPersistedColorMode()
                 val persistedAutoCrop = loadPersistedAutoMarginCrop()
 
@@ -139,6 +153,8 @@ class PDFReaderViewModel @Inject constructor(
                     documentTitle = documentTitle,
                     totalPages = totalPages,
                     currentPage = restoredPage,
+                    outline = extractedOutline,
+                    showOutline = false,
                     colorMode = persistedColorMode,
                     nightMode = persistedColorMode == PdfColorMode.NIGHT,
                     autoMarginCrop = persistedAutoCrop,
@@ -203,6 +219,23 @@ class PDFReaderViewModel @Inject constructor(
             _bookmarks.value = pages.distinct().sorted()
         } catch (_: Exception) {
             _bookmarks.value = emptyList()
+        }
+    }
+
+    private suspend fun loadPersistedAnnotations(itemId: Long?) {
+        if (itemId == null) {
+            _annotations.value = emptyList()
+            return
+        }
+        _annotations.value = withContext(ioDispatcher) {
+            try {
+                enhancedAnnotationDao.getAnnotationsByItemId(itemId)
+                    .firstOrNull()
+                    .orEmpty()
+                    .map { it.toPdfAnnotation() }
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
     }
 
@@ -296,18 +329,64 @@ class PDFReaderViewModel @Inject constructor(
     }
 
     fun createAnnotation(annotation: Annotation) {
-        val currentAnnotations = _annotations.value.toMutableList()
-        currentAnnotations.add(annotation.copy(pageNumber = _uiState.value.currentPage))
-        _annotations.value = currentAnnotations
+        val normalized = annotation.copy(
+            pageNumber = _uiState.value.currentPage,
+            position = annotation.position.clampNormalized(),
+            size = annotation.size?.clampNormalized(),
+            normalizedPoints = annotation.normalizedPoints.map { it.clampNormalized() }
+        )
+        val itemId = currentItemId
+        if (itemId == null) {
+            val fallbackId = if (normalized.id > 0L) normalized.id else System.currentTimeMillis()
+            _annotations.value = _annotations.value + normalized.copy(id = fallbackId)
+            return
+        }
+
+        viewModelScope.launch {
+            val persistedId = withContext(ioDispatcher) {
+                try {
+                    enhancedAnnotationDao.insertAnnotation(
+                        normalized.toEnhancedAnnotation(itemId = itemId, annotationId = 0L)
+                    )
+                } catch (_: SQLiteConstraintException) {
+                    // Unindexed item - fall back to session-only annotation state
+                    if (normalized.id > 0L) normalized.id else System.currentTimeMillis()
+                } catch (_: Exception) {
+                    if (normalized.id > 0L) normalized.id else System.currentTimeMillis()
+                }
+            }
+            _annotations.value = _annotations.value + normalized.copy(id = persistedId)
+        }
     }
 
     fun deleteAnnotation(annotationId: Long) {
         _annotations.value = _annotations.value.filter { it.id != annotationId }
+        if (currentItemId == null) return
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                runCatching { enhancedAnnotationDao.deleteAnnotationById(annotationId) }
+            }
+        }
     }
 
     fun updateAnnotation(annotation: Annotation) {
+        val normalized = annotation.copy(
+            position = annotation.position.clampNormalized(),
+            size = annotation.size?.clampNormalized(),
+            normalizedPoints = annotation.normalizedPoints.map { it.clampNormalized() }
+        )
         _annotations.value = _annotations.value.map {
-            if (it.id == annotation.id) annotation else it
+            if (it.id == normalized.id) normalized else it
+        }
+        val itemId = currentItemId ?: return
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                runCatching {
+                    enhancedAnnotationDao.updateAnnotation(
+                        normalized.toEnhancedAnnotation(itemId = itemId, annotationId = normalized.id)
+                    )
+                }
+            }
         }
     }
 
@@ -427,6 +506,14 @@ class PDFReaderViewModel @Inject constructor(
 
     fun hideBookmarks() {
         _uiState.value = _uiState.value.copy(showBookmarks = false)
+    }
+
+    fun showOutline() {
+        _uiState.value = _uiState.value.copy(showOutline = true)
+    }
+
+    fun hideOutline() {
+        _uiState.value = _uiState.value.copy(showOutline = false)
     }
 
     fun toggleBookmark() {

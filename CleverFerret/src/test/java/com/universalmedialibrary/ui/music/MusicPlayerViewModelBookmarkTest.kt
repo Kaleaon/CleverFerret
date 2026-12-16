@@ -1,6 +1,7 @@
 package com.universalmedialibrary.ui.music
 
 import android.content.Context
+import com.universalmedialibrary.data.local.dao.AudiobookDao
 import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.PlaylistDao
 import com.universalmedialibrary.data.local.entity.Bookmark
@@ -62,6 +63,7 @@ class MusicPlayerViewModelBookmarkTest {
     private lateinit var playlistDao: PlaylistDao
     private lateinit var mediaRepository: MediaRepository
     private lateinit var bookmarkDao: BookmarkDao
+    private lateinit var audiobookDao: AudiobookDao
     private lateinit var preferencesStore: AudioPlaybackPreferencesStore
     private lateinit var shakeToExtendController: ShakeToExtendController
 
@@ -81,6 +83,7 @@ class MusicPlayerViewModelBookmarkTest {
         playlistDao = mockk(relaxed = true)
         mediaRepository = mockk(relaxed = true)
         bookmarkDao = mockk(relaxed = true)
+        audiobookDao = mockk(relaxed = true)
         preferencesStore = mockk(relaxed = true)
         shakeToExtendController = mockk(relaxed = true)
 
@@ -97,6 +100,8 @@ class MusicPlayerViewModelBookmarkTest {
         coEvery { mediaRepository.getMediaItemById(any()) } returns null
         coEvery { bookmarkDao.getBookmarksByMediaItem(any()) } returns emptyList()
         coEvery { bookmarkDao.insertBookmark(any()) } returns SAVED_BOOKMARK_ID
+        coEvery { audiobookDao.getById(any()) } returns null
+        coEvery { audiobookDao.getByFilePath(any()) } returns null
 
         viewModel = MusicPlayerViewModel(
             context = context,
@@ -108,6 +113,7 @@ class MusicPlayerViewModelBookmarkTest {
             playlistDao = playlistDao,
             mediaRepository = mediaRepository,
             bookmarkDao = bookmarkDao,
+            audiobookDao = audiobookDao,
             audioPlaybackPreferencesStore = preferencesStore,
             shakeToExtendController = shakeToExtendController
         )

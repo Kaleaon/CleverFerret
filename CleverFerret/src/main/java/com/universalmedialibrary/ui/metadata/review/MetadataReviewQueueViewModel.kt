@@ -9,17 +9,23 @@ import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.MetadataMovie
 import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
 import com.universalmedialibrary.data.local.entity.StagedBookPayload
+import com.universalmedialibrary.data.local.entity.StagedFieldAlternative
+import com.universalmedialibrary.data.local.entity.StagedFieldProvenance
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
 import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
+import com.universalmedialibrary.data.repository.RoomUserMetadataOverrideRepository
+import com.universalmedialibrary.services.metadata.aggregation.MetadataField
+import com.universalmedialibrary.services.metadata.aggregation.OverridePolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,7 +77,11 @@ data class FieldDiff(
     val currentValue: String?,
     val proposedValue: String?,
     val isDifferent: Boolean,
-    val section: DiffSection = DiffSection.COMMON
+    val section: DiffSection = DiffSection.COMMON,
+    val metadataField: MetadataField? = null,
+    val provenance: StagedFieldProvenance? = null,
+    val alternatives: List<StagedFieldAlternative> = emptyList(),
+    val isLocked: Boolean = false
 )
 
 data class CandidateDiffItem(
@@ -98,19 +108,27 @@ data class MetadataReviewQueueUiState(
 class MetadataReviewQueueViewModel @Inject constructor(
     private val metadataStagingRepository: MetadataStagingRepository,
     private val metadataDao: MetadataDao,
-    private val mediaItemDao: MediaItemDao
+    private val mediaItemDao: MediaItemDao,
+    private val userMetadataOverrideRepository: RoomUserMetadataOverrideRepository? = null
 ) : ViewModel() {
+
+    private data class CandidateInteractionState(
+        val selectedAlternatives: Map<Pair<Long, MetadataField>, StagedFieldAlternative> = emptyMap(),
+        val fieldLocks: Map<Pair<Long, MetadataField>, Boolean> = emptyMap()
+    )
 
     private val _filter = MutableStateFlow(ConfidenceFilter.ALL)
     private val _mediaKindFilter = MutableStateFlow(MediaKindFilter.ALL)
     private val _selectedCandidate = MutableStateFlow<StagedMetadataCandidate?>(null)
+    private val _interactions = MutableStateFlow(CandidateInteractionState())
 
     val uiState: StateFlow<MetadataReviewQueueUiState> = combine(
         metadataStagingRepository.observePendingCandidates(),
         _filter,
         _mediaKindFilter,
-        _selectedCandidate
-    ) { candidates, confidenceFilter, kindFilter, selectedCandidate ->
+        _selectedCandidate,
+        _interactions
+    ) { candidates, confidenceFilter, kindFilter, selectedCandidate, interactions ->
         val resolvedItems = candidates.map { candidate ->
             val item = mediaItemDao.getMediaItemById(candidate.itemId)
             val payload = StagedMediaPayload.fromJson(candidate.mediaPayloadJson)
@@ -143,10 +161,13 @@ class MetadataReviewQueueViewModel @Inject constructor(
         val diffItems = filtered.map { resolved ->
             val currentCommon = metadataDao.getMetadataCommonByItemId(resolved.candidate.itemId)
                 ?.takeIf { it.isVerified }
+            val existingLockedFields = loadExistingLockedFields(resolved.candidate.itemId)
             val diffs = buildAllDiffs(
                 currentCommon = currentCommon,
                 candidate = resolved.candidate,
-                payload = resolved.payload
+                payload = resolved.payload,
+                interactions = interactions,
+                existingLockedFields = existingLockedFields
             )
             CandidateDiffItem(
                 candidate = resolved.candidate,
@@ -186,22 +207,62 @@ class MetadataReviewQueueViewModel @Inject constructor(
         _selectedCandidate.value = candidate
     }
 
+    fun selectAlternative(
+        candidateId: Long,
+        field: MetadataField,
+        alternative: StagedFieldAlternative
+    ) {
+        _interactions.update { current ->
+            current.copy(
+                selectedAlternatives = current.selectedAlternatives + ((candidateId to field) to alternative)
+            )
+        }
+    }
+
+    fun toggleFieldLock(candidateId: Long, field: MetadataField) {
+        val currentLocked = uiState.value.candidateDiffs
+            .firstOrNull { it.candidate.candidateId == candidateId }
+            ?.fieldDiffs
+            ?.firstOrNull { it.metadataField == field }
+            ?.isLocked
+            ?: false
+        _interactions.update { current ->
+            val key = candidateId to field
+            val next = !(current.fieldLocks[key] ?: currentLocked)
+            current.copy(fieldLocks = current.fieldLocks + (key to next))
+        }
+    }
+
     fun approveCandidate(candidateId: Long) {
         viewModelScope.launch {
-            metadataStagingRepository.approveCandidate(candidateId)
+            commitCandidateWithInteractions(candidateId)
         }
     }
 
     fun approveAllVisible() {
         viewModelScope.launch {
-            val ids = uiState.value.candidateDiffs.map { it.candidate.candidateId }
-            metadataStagingRepository.approveCandidates(ids)
+            val visibleItems = uiState.value.candidateDiffs
+            val interactions = _interactions.value
+            val hasCustomInteractions = visibleItems.any { item ->
+                val cid = item.candidate.candidateId
+                interactions.selectedAlternatives.keys.any { it.first == cid } ||
+                    interactions.fieldLocks.keys.any { it.first == cid }
+            }
+            if (!hasCustomInteractions) {
+                val ids = visibleItems.map { it.candidate.candidateId }
+                metadataStagingRepository.approveCandidates(ids)
+            } else {
+                visibleItems.forEach { item ->
+                    commitCandidateWithInteractions(item.candidate.candidateId)
+                }
+            }
         }
     }
 
     fun discardCandidate(candidateId: Long) {
         viewModelScope.launch {
             metadataStagingRepository.discardCandidate(candidateId)
+            clearCandidateInteractions(candidateId)
         }
     }
 
@@ -209,14 +270,170 @@ class MetadataReviewQueueViewModel @Inject constructor(
         viewModelScope.launch {
             val ids = uiState.value.candidateDiffs.map { it.candidate.candidateId }
             metadataStagingRepository.discardCandidates(ids)
+            ids.forEach { clearCandidateInteractions(it) }
         }
     }
 
-    fun saveAndApproveEditedCandidate(candidate: StagedMetadataCandidate) {
+    fun saveAndApproveEditedCandidate(
+        candidate: StagedMetadataCandidate,
+        lockEditedFields: Boolean = false
+    ) {
         viewModelScope.launch {
-            metadataStagingRepository.editAndApproveCandidate(candidate)
+            val existingLockChoices = _interactions.value.fieldLocks
+                .filterKeys { it.first == candidate.candidateId }
+            val lockedFromToggles = existingLockChoices.filterValues { it }.keys.map { it.second }.toSet()
+            val unlockedFromToggles = existingLockChoices.filterValues { !it }.keys.map { it.second }.toSet()
+
+            val lockedFields = if (lockEditedFields) {
+                lockedFromToggles + extractPopulatedMetadataFields(candidate)
+            } else {
+                lockedFromToggles
+            }
+
+            if (lockedFields.isEmpty() && unlockedFromToggles.isEmpty()) {
+                metadataStagingRepository.editAndApproveCandidate(candidate)
+            } else {
+                metadataStagingRepository.editAndApproveCandidate(
+                    candidate = candidate,
+                    lockedFields = lockedFields,
+                    unlockedFields = unlockedFromToggles - lockedFields
+                )
+            }
+            clearCandidateInteractions(candidate.candidateId)
             _selectedCandidate.value = null
         }
+    }
+
+    private suspend fun commitCandidateWithInteractions(candidateId: Long) {
+        val interactions = _interactions.value
+        val candidateAlts = interactions.selectedAlternatives
+            .filterKeys { it.first == candidateId }
+            .mapKeys { it.key.second }
+        val candidateLocks = interactions.fieldLocks
+            .filterKeys { it.first == candidateId }
+            .mapKeys { it.key.second }
+
+        val lockedFields = candidateLocks.filterValues { it }.keys
+        val unlockedFields = candidateLocks.filterValues { !it }.keys
+
+        if (candidateAlts.isEmpty() && lockedFields.isEmpty() && unlockedFields.isEmpty()) {
+            metadataStagingRepository.approveCandidate(candidateId)
+            return
+        }
+
+        val currentItem = uiState.value.candidateDiffs
+            .firstOrNull { it.candidate.candidateId == candidateId }
+
+        if (candidateAlts.isNotEmpty() && currentItem != null) {
+            val updatedCandidate = applySelectedAlternatives(
+                candidate = currentItem.candidate,
+                payload = currentItem.mediaPayload,
+                selectedAlternatives = candidateAlts
+            )
+            if (lockedFields.isEmpty() && unlockedFields.isEmpty()) {
+                metadataStagingRepository.editAndApproveCandidate(updatedCandidate)
+            } else {
+                metadataStagingRepository.editAndApproveCandidate(
+                    candidate = updatedCandidate,
+                    lockedFields = lockedFields,
+                    unlockedFields = unlockedFields
+                )
+            }
+        } else {
+            metadataStagingRepository.approveCandidate(
+                candidateId = candidateId,
+                lockedFields = lockedFields,
+                unlockedFields = unlockedFields
+            )
+        }
+        clearCandidateInteractions(candidateId)
+    }
+
+    private fun applySelectedAlternatives(
+        candidate: StagedMetadataCandidate,
+        payload: StagedMediaPayload?,
+        selectedAlternatives: Map<MetadataField, StagedFieldAlternative>
+    ): StagedMetadataCandidate {
+        var updatedCandidate = candidate
+        var updatedBook = payload?.book
+        var updatedMovie = payload?.movie
+        var updatedMusic = payload?.music
+        val updatedProvenance = payload?.fieldProvenance.orEmpty().toMutableMap()
+
+        selectedAlternatives.forEach { (field, alt) ->
+            updatedProvenance[field] = StagedFieldProvenance(
+                source = alt.source,
+                confidence = alt.confidence,
+                fetchedAtEpochMs = alt.fetchedAtEpochMs
+            )
+            when (field) {
+                MetadataField.TITLE -> updatedCandidate = updatedCandidate.copy(title = alt.value)
+                MetadataField.DESCRIPTION -> updatedCandidate = updatedCandidate.copy(summary = alt.value)
+                MetadataField.COVER -> updatedCandidate = updatedCandidate.copy(coverImagePath = alt.value)
+                MetadataField.AUTHOR -> {
+                    val authors = splitCsv(alt.value)
+                    if (updatedBook != null) {
+                        updatedBook = updatedBook?.copy(authors = authors)
+                    } else if (updatedMovie != null) {
+                        updatedMovie = updatedMovie?.copy(director = alt.value)
+                    } else if (updatedMusic != null) {
+                        updatedMusic = updatedMusic?.copy(artist = alt.value)
+                    }
+                }
+                MetadataField.SERIES -> {
+                    if (updatedBook != null) {
+                        updatedBook = updatedBook?.copy(series = alt.value)
+                    }
+                }
+                MetadataField.IDENTIFIERS -> Unit
+            }
+        }
+
+        val updatedPayload = (payload ?: StagedMediaPayload(mediaType = candidate.mediaType)).copy(
+            book = updatedBook,
+            movie = updatedMovie,
+            music = updatedMusic,
+            fieldProvenance = updatedProvenance.toMap()
+        )
+        return updatedCandidate.copy(
+            mediaPayloadJson = updatedPayload.takeIf { it.hasContent() }?.toJson()
+        )
+    }
+
+    private fun extractPopulatedMetadataFields(candidate: StagedMetadataCandidate): Set<MetadataField> {
+        val payload = StagedMediaPayload.fromJson(candidate.mediaPayloadJson)
+        return buildSet {
+            if (!candidate.title.isNullOrBlank()) add(MetadataField.TITLE)
+            if (!candidate.summary.isNullOrBlank()) add(MetadataField.DESCRIPTION)
+            if (!candidate.coverImagePath.isNullOrBlank()) add(MetadataField.COVER)
+            val hasAuthors = !payload?.book?.authors.isNullOrEmpty() ||
+                !payload?.movie?.director.isNullOrBlank() ||
+                !payload?.music?.artist.isNullOrBlank()
+            if (hasAuthors) add(MetadataField.AUTHOR)
+            if (!payload?.book?.series.isNullOrBlank()) add(MetadataField.SERIES)
+            val hasIds = !payload?.book?.isbn.isNullOrBlank() ||
+                !payload?.book?.isbn13.isNullOrBlank() ||
+                !payload?.movie?.imdbId.isNullOrBlank() ||
+                !payload?.movie?.tmdbId.isNullOrBlank() ||
+                !payload?.music?.musicBrainzTrackId.isNullOrBlank()
+            if (hasIds) add(MetadataField.IDENTIFIERS)
+        }
+    }
+
+    private fun clearCandidateInteractions(candidateId: Long) {
+        _interactions.update { current ->
+            current.copy(
+                selectedAlternatives = current.selectedAlternatives.filterKeys { it.first != candidateId },
+                fieldLocks = current.fieldLocks.filterKeys { it.first != candidateId }
+            )
+        }
+    }
+
+    private suspend fun loadExistingLockedFields(itemId: Long): Set<MetadataField> {
+        val repo = userMetadataOverrideRepository ?: return emptySet()
+        return repo.getOverridesSuspend(itemId.toString())
+            .filterValues { it.policy == OverridePolicy.LOCKED }
+            .keys
     }
 
     private fun matchesConfidenceFilter(score: Float, filter: ConfidenceFilter): Boolean {
@@ -231,36 +448,111 @@ class MetadataReviewQueueViewModel @Inject constructor(
     private suspend fun buildAllDiffs(
         currentCommon: MetadataCommon?,
         candidate: StagedMetadataCandidate,
-        payload: StagedMediaPayload?
+        payload: StagedMediaPayload?,
+        interactions: CandidateInteractionState,
+        existingLockedFields: Set<MetadataField>
     ): List<FieldDiff> {
-        val diffs = buildDiffs(currentCommon, candidate).toMutableList()
-        if (payload == null || !payload.hasContent()) return diffs
-
-        val itemId = candidate.itemId
-        payload.book?.takeIf { it.hasContent() }?.let { bookPayload ->
-            val currentBook = metadataDao.getMetadataBookByItemId(itemId)
-            val currentAuthors = metadataDao.getAuthorsByItemId(itemId)
-            val currentGenres = metadataDao.getGenresByItemId(itemId)
-            diffs.addAll(buildBookDiffs(currentBook, currentAuthors, currentGenres, bookPayload))
-        }
-        payload.movie?.takeIf { it.hasContent() }?.let { moviePayload ->
-            val currentMovie = metadataDao.getMetadataMovieByItemId(itemId)
-            val currentPeople = metadataDao.getPeopleForItem(itemId)
-            val currentGenres = metadataDao.getGenresByItemId(itemId)
-            diffs.addAll(buildMovieDiffs(currentMovie, currentPeople, currentGenres, moviePayload))
-        }
-        payload.music?.takeIf { it.hasContent() }?.let { musicPayload ->
-            val currentMusic = metadataDao.getMetadataMusicTrackByItemId(itemId)
-            val currentGenres = metadataDao.getGenresByItemId(itemId)
-            diffs.addAll(buildMusicDiffs(currentMusic, currentGenres, musicPayload))
-        }
-        payload.extendedProperties.forEach { (key, value) ->
-            if (value.isNotBlank()) {
-                diffs.add(FieldDiff(key, null, value, true, DiffSection.EXTENDED))
+        val rawDiffs = buildDiffs(currentCommon, candidate).toMutableList()
+        if (payload != null && payload.hasContent()) {
+            val itemId = candidate.itemId
+            payload.book?.takeIf { it.hasContent() }?.let { bookPayload ->
+                val currentBook = metadataDao.getMetadataBookByItemId(itemId)
+                val currentAuthors = metadataDao.getAuthorsByItemId(itemId)
+                val currentGenres = metadataDao.getGenresByItemId(itemId)
+                rawDiffs.addAll(buildBookDiffs(currentBook, currentAuthors, currentGenres, bookPayload))
+            }
+            payload.movie?.takeIf { it.hasContent() }?.let { moviePayload ->
+                val currentMovie = metadataDao.getMetadataMovieByItemId(itemId)
+                val currentPeople = metadataDao.getPeopleForItem(itemId)
+                val currentGenres = metadataDao.getGenresByItemId(itemId)
+                rawDiffs.addAll(buildMovieDiffs(currentMovie, currentPeople, currentGenres, moviePayload))
+            }
+            payload.music?.takeIf { it.hasContent() }?.let { musicPayload ->
+                val currentMusic = metadataDao.getMetadataMusicTrackByItemId(itemId)
+                val currentGenres = metadataDao.getGenresByItemId(itemId)
+                rawDiffs.addAll(buildMusicDiffs(currentMusic, currentGenres, musicPayload))
+            }
+            payload.extendedProperties.forEach { (key, value) ->
+                if (value.isNotBlank()) {
+                    rawDiffs.add(FieldDiff(key, null, value, true, DiffSection.EXTENDED))
+                }
             }
         }
-        return diffs
+        return rawDiffs.map { diff ->
+            enrichDiffWithProvenance(
+                diff = diff,
+                candidateId = candidate.candidateId,
+                payload = payload,
+                interactions = interactions,
+                existingLockedFields = existingLockedFields
+            )
+        }
     }
+
+    private fun enrichDiffWithProvenance(
+        diff: FieldDiff,
+        candidateId: Long,
+        payload: StagedMediaPayload?,
+        interactions: CandidateInteractionState,
+        existingLockedFields: Set<MetadataField>
+    ): FieldDiff {
+        val field = mapFieldNameToMetadataField(diff.fieldName, diff.section) ?: return diff
+        val originalProvenance = payload?.fieldProvenance?.get(field)
+        val storedAlternatives = payload?.fieldAlternatives?.get(field).orEmpty()
+        val selectableAlternatives = buildSelectableAlternatives(
+            originalProposed = diff.proposedValue,
+            originalProvenance = originalProvenance,
+            storedAlternatives = storedAlternatives
+        )
+        val selectedAlt = interactions.selectedAlternatives[candidateId to field]
+        val activeProposed = selectedAlt?.value ?: diff.proposedValue
+        val activeProvenance = selectedAlt?.let {
+            StagedFieldProvenance(
+                source = it.source,
+                confidence = it.confidence,
+                fetchedAtEpochMs = it.fetchedAtEpochMs
+            )
+        } ?: originalProvenance
+        val isLocked = interactions.fieldLocks[candidateId to field] ?: (field in existingLockedFields)
+
+        return diff.copy(
+            proposedValue = activeProposed,
+            isDifferent = diff.currentValue != activeProposed,
+            metadataField = field,
+            provenance = activeProvenance,
+            alternatives = selectableAlternatives,
+            isLocked = isLocked
+        )
+    }
+
+    private fun buildSelectableAlternatives(
+        originalProposed: String?,
+        originalProvenance: StagedFieldProvenance?,
+        storedAlternatives: List<StagedFieldAlternative>
+    ): List<StagedFieldAlternative> {
+        if (storedAlternatives.isEmpty()) return emptyList()
+        val originalOption = if (originalProposed != null && originalProvenance != null) {
+            StagedFieldAlternative(
+                value = originalProposed,
+                source = originalProvenance.source,
+                confidence = originalProvenance.confidence,
+                fetchedAtEpochMs = originalProvenance.fetchedAtEpochMs,
+                rawScore = originalProvenance.confidence
+            )
+        } else {
+            null
+        }
+        return (listOfNotNull(originalOption) + storedAlternatives)
+            .distinctBy { it.source to it.value }
+    }
+
+    private fun mapFieldNameToMetadataField(fieldName: String, section: DiffSection): MetadataField? =
+        FIELD_NAME_TO_METADATA_FIELD[section to fieldName]
+
+    private fun splitCsv(raw: String): List<String> = raw.split(',', ';')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
     internal fun buildDiffs(
         current: MetadataCommon?,
@@ -475,5 +767,20 @@ class MetadataReviewQueueViewModel @Inject constructor(
         private const val MEDIUM_CONFIDENCE_THRESHOLD = 0.50f
         private const val MS_PER_SECOND = 1_000L
         private const val SECONDS_PER_MINUTE = 60L
+
+        private val FIELD_NAME_TO_METADATA_FIELD: Map<Pair<DiffSection, String>, MetadataField> = mapOf(
+            (DiffSection.COMMON to "Title") to MetadataField.TITLE,
+            (DiffSection.COMMON to "Summary") to MetadataField.DESCRIPTION,
+            (DiffSection.COMMON to "Cover Image") to MetadataField.COVER,
+            (DiffSection.BOOK to "Authors") to MetadataField.AUTHOR,
+            (DiffSection.BOOK to "Series") to MetadataField.SERIES,
+            (DiffSection.BOOK to "ISBN") to MetadataField.IDENTIFIERS,
+            (DiffSection.BOOK to "ISBN-13") to MetadataField.IDENTIFIERS,
+            (DiffSection.MOVIE to "Director") to MetadataField.AUTHOR,
+            (DiffSection.MOVIE to "IMDb ID") to MetadataField.IDENTIFIERS,
+            (DiffSection.MOVIE to "TMDB ID") to MetadataField.IDENTIFIERS,
+            (DiffSection.MUSIC to "Artist") to MetadataField.AUTHOR,
+            (DiffSection.MUSIC to "MusicBrainz Track") to MetadataField.IDENTIFIERS
+        )
     }
 }

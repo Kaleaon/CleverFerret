@@ -166,7 +166,12 @@ class DestructiveActionDialogsTest {
         every { serverRepo.getAllEmbyServers() } returns MutableStateFlow(emptyList())
         every { serverRepo.getAllYaaccServers() } returns MutableStateFlow(emptyList())
 
-        val viewModel = MediaServerSettingsViewModel(context, serverRepo, settingsRepo)
+        val viewModel = MediaServerSettingsViewModel(
+            context = context,
+            mediaServerRepository = serverRepo,
+            settingsRepository = settingsRepo,
+            credentialManager = mockk(relaxed = true)
+        )
 
         composeTestRule.setContent {
             MaterialTheme {

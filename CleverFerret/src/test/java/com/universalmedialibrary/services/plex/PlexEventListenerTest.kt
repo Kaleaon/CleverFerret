@@ -157,13 +157,22 @@ class PlexEventListenerTest {
     @Test
     fun `connectServer opens WebSocket to Plex notifications endpoint and disconnectServer closes it`() {
         val mockSocket = mockk<WebSocket>(relaxed = true)
-        every { okHttpClient.newWebSocket(any(), any()) } returns mockSocket
+        val requestSlot = io.mockk.slot<okhttp3.Request>()
+        every { okHttpClient.newWebSocket(capture(requestSlot), any()) } returns mockSocket
 
         listener.connectServer(server)
         assertTrue(listener.isConnected(7L))
         assertEquals(
-            "ws://192.168.1.50:32400/:/websockets/notifications?X-Plex-Token=plex-token-abc",
+            "wss://192.168.1.50:32400/:/websockets/notifications",
             listener.buildWebSocketUrl(server)
+        )
+        assertEquals("plex-token-abc", requestSlot.captured.header("X-Plex-Token"))
+        assertFalse(requestSlot.captured.url.toString().contains("X-Plex-Token"))
+
+        val httpServer = server.copy(scheme = "http")
+        assertEquals(
+            "ws://192.168.1.50:32400/:/websockets/notifications",
+            listener.buildWebSocketUrl(httpServer)
         )
 
         listener.disconnectServer(7L)

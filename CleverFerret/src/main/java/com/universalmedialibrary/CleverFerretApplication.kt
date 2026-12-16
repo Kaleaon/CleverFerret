@@ -14,6 +14,7 @@ import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.debug.DebugReportingService
 import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ambient.ThemedCollections
+import com.universalmedialibrary.services.billing.BillingService
 import com.universalmedialibrary.services.plex.PlexEventListener
 import com.universalmedialibrary.utils.CrashReporter
 import com.universalmedialibrary.utils.CrashActivity
@@ -68,6 +69,9 @@ class CleverFerretApplication : Application() {
     @Inject
     lateinit var plexEventListener: PlexEventListener
 
+    @Inject
+    lateinit var billingService: BillingService
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -93,6 +97,20 @@ class CleverFerretApplication : Application() {
         applicationScope.launch {
             handleAppUpgrade()
             initializePeriodicRemoteSync()
+            initializeSmartCollectionRefresh()
+            runCatching { billingService.refreshEntitlements() }
+                .onFailure { Log.w(TAG, "Deferred billing entitlement refresh failed", it) }
+        }
+    }
+
+    private fun initializeSmartCollectionRefresh() {
+        try {
+            WorkScheduler.scheduleSmartCollectionRefresh(
+                context = this,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize periodic smart collection refresh", e)
         }
     }
 

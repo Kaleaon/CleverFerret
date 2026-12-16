@@ -17,6 +17,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.sync.*
+import com.universalmedialibrary.ui.components.AppSizes
+import com.universalmedialibrary.ui.components.AppSpacing
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import java.text.SimpleDateFormat
 import java.util.*
@@ -43,6 +45,10 @@ fun SyncScreen(
         }
     }
 
+    val handleOpenImportExport: () -> Unit = {
+        navController.navigate(MediaRoutes.IMPORT_EXPORT)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -53,8 +59,10 @@ fun SyncScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showOptions = true }) {
-                        Icon(Icons.Default.Settings, "Sync Settings")
+                    if (uiState.isRemoteSyncConfigured) {
+                        IconButton(onClick = { showOptions = true }) {
+                            Icon(Icons.Default.Settings, "Sync Settings")
+                        }
                     }
                 }
             )
@@ -67,61 +75,71 @@ fun SyncScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(AppSpacing.Medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.Medium)
             ) {
-                // Sync Status Card
-                item {
-                    SyncStatusCard(
-                        syncState = syncState,
-                        uiState = uiState,
-                        onStartSync = { viewModel.startSync() },
-                        onRetry = { viewModel.startSync() },
-                        onReauthenticate = handleReauthenticate
-                    )
-                }
-
-                // Error Card
-                if (uiState.error != null) {
+                if (!uiState.isRemoteSyncConfigured) {
                     item {
-                        ErrorCard(
-                            error = uiState.error!!,
-                            errorType = uiState.errorType ?: classifySyncError(uiState.error),
-                            isSyncing = uiState.isSyncing,
+                        UnconfiguredCloudSyncCard(
+                            message = uiState.unconfiguredMessage
+                                ?: CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE,
+                            onOpenImportExport = handleOpenImportExport
+                        )
+                    }
+                } else {
+                    // Sync Status Card
+                    item {
+                        SyncStatusCard(
+                            syncState = syncState,
+                            uiState = uiState,
+                            onStartSync = { viewModel.startSync() },
                             onRetry = { viewModel.startSync() },
-                            onReauthenticate = handleReauthenticate,
-                            onDismiss = viewModel::clearError
+                            onReauthenticate = handleReauthenticate
                         )
                     }
-                }
 
-                // Conflict Resolution
-                if (uiState.currentConflict != null) {
+                    // Error Card
+                    if (uiState.error != null) {
+                        item {
+                            ErrorCard(
+                                error = uiState.error!!,
+                                errorType = uiState.errorType ?: classifySyncError(uiState.error),
+                                isSyncing = uiState.isSyncing,
+                                onRetry = { viewModel.startSync() },
+                                onReauthenticate = handleReauthenticate,
+                                onDismiss = viewModel::clearError
+                            )
+                        }
+                    }
+
+                    // Conflict Resolution
+                    if (uiState.currentConflict != null) {
+                        item {
+                            ConflictCard(
+                                conflict = uiState.currentConflict!!,
+                                remainingConflicts = uiState.pendingConflicts.size - 1,
+                                onResolve = { resolution ->
+                                    viewModel.handleConflict(uiState.currentConflict!!, resolution)
+                                },
+                                onSkip = viewModel::skipConflict
+                            )
+                        }
+                    }
+
+                    // Sync Options
                     item {
-                        ConflictCard(
-                            conflict = uiState.currentConflict!!,
-                            remainingConflicts = uiState.pendingConflicts.size - 1,
-                            onResolve = { resolution ->
-                                viewModel.handleConflict(uiState.currentConflict!!, resolution)
-                            },
-                            onSkip = viewModel::skipConflict
+                        SyncOptionsCard(
+                            syncOptions = syncOptions,
+                            onToggleAutoSync = viewModel::toggleAutoSync,
+                            onShowFullOptions = { showOptions = true }
                         )
                     }
-                }
 
-                // Sync Options
-                item {
-                    SyncOptionsCard(
-                        syncOptions = syncOptions,
-                        onToggleAutoSync = viewModel::toggleAutoSync,
-                        onShowFullOptions = { showOptions = true }
-                    )
-                }
-
-                // Last Sync Details
-                if (uiState.lastSyncResult != null) {
-                    item {
-                        LastSyncDetailsCard(result = uiState.lastSyncResult!!)
+                    // Last Sync Details
+                    if (uiState.lastSyncResult != null) {
+                        item {
+                            LastSyncDetailsCard(result = uiState.lastSyncResult!!)
+                        }
                     }
                 }
             }
@@ -149,6 +167,60 @@ fun SyncScreen(
                     onDismiss = { showOptions = false },
                     onOptionsChange = viewModel::updateSyncOptions
                 )
+            }
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun UnconfiguredCloudSyncCard(
+    message: String,
+    onOpenImportExport: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.Medium),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Default.CloudOff,
+                contentDescription = "Cloud sync unavailable",
+                modifier = Modifier.size(AppSizes.IconHuge),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Medium))
+            Text(
+                text = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_STATUS,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Small))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.Medium))
+            Button(
+                onClick = onOpenImportExport,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Backup,
+                    contentDescription = null,
+                    modifier = Modifier.size(AppSizes.IconSmall)
+                )
+                Spacer(modifier = Modifier.width(AppSpacing.Small))
+                Text("Open Import & Export")
             }
         }
     }

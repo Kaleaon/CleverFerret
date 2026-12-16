@@ -406,8 +406,10 @@ class PlexEventListener internal constructor(
     }
 
     internal fun buildWebSocketUrl(server: PlexServer): String {
-        val scheme = if (server.port == HTTPS_PORT) "wss" else "ws"
-        return "$scheme://${server.host}:${server.port}/:/websockets/notifications?X-Plex-Token=${server.token}"
+        val wsScheme = if (server.useHttps || server.port == HTTPS_PORT) "wss" else "ws"
+        val baseUrl = server.url.trimEnd('/')
+        val authorityAndPath = baseUrl.substringAfter("://")
+        return "$wsScheme://$authorityAndPath/:/websockets/notifications"
     }
 
     companion object {

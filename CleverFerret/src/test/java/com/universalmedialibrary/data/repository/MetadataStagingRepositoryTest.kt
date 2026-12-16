@@ -942,10 +942,27 @@ class MetadataStagingRepositoryTest {
             isFavorite: Boolean?,
             limit: Int
         ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithoutTypeFilter(
+            query: String,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithTypeFilter(
+            query: String,
+            mediaTypes: List<String>,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
 
         override fun getAllMediaItemsFlow(): Flow<List<MediaItem>> = MutableStateFlow(map.values.toList())
         override suspend fun getMediaItemsWithTags(tagIds: List<Long>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun getMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getRecentMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getFavoriteMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun insertMediaItems(mediaItems: List<MediaItem>) {
             mediaItems.forEach { map[it.itemId] = it }
         }
@@ -1077,6 +1094,18 @@ class MetadataStagingRepositoryTest {
         override suspend fun getTagsForItemSync(itemId: Long): List<UnifiedTag> {
             val tagIds = itemTags.filter { it.itemId == itemId }.map { it.tagId }.toSet()
             return tags.values.filter { it.tagId in tagIds }
+        }
+
+        override suspend fun getTagIdsForItems(itemIds: List<Long>): List<com.universalmedialibrary.data.local.dao.ItemTagIdPair> {
+            val idSet = itemIds.toSet()
+            return itemTags
+                .filter { it.itemId in idSet }
+                .map { com.universalmedialibrary.data.local.dao.ItemTagIdPair(it.itemId, it.tagId) }
+        }
+
+        override suspend fun getTagsByNames(normalizedNames: List<String>): List<UnifiedTag> {
+            val nameSet = normalizedNames.map { it.lowercase() }.toSet()
+            return tags.values.filter { it.name.lowercase() in nameSet }
         }
 
         override suspend fun getItemIdsForTag(tagId: Long): List<Long> {

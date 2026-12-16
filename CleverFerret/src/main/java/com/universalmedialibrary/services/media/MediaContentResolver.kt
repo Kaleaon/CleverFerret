@@ -209,7 +209,7 @@ class MediaContentResolverImpl @Inject constructor(
     }
 
     private suspend fun buildStreamUrlAndHeadersForVirtualUri(virtualUri: String): Pair<String, Map<String, String>>? {
-        val uri = Uri.parse(virtualUri)
+        val uri = Uri.parse(virtualUri) ?: return null
         val scheme = uri.scheme ?: return null
         val host = uri.host ?: return null
         val pathSegments = uri.pathSegments ?: emptyList()
@@ -220,7 +220,7 @@ class MediaContentResolverImpl @Inject constructor(
                 val itemId = pathSegments.firstOrNull() ?: return null
                 val server = jellyfinServerDao.getById(serverId) ?: return null
                 val apiKey = server.apiKey ?: ""
-                val url = "${server.url}/Items/$itemId/Download?api_key=$apiKey"
+                val url = "${server.url}/Items/$itemId/Download"
                 val headers = mapOf(
                     "X-Emby-Token" to apiKey,
                     "X-MediaBrowser-Token" to apiKey
@@ -232,7 +232,7 @@ class MediaContentResolverImpl @Inject constructor(
                 val itemId = pathSegments.firstOrNull() ?: return null
                 val server = embyServerDao.getById(serverId) ?: return null
                 val apiKey = server.apiKey ?: ""
-                val url = "${server.url}/Items/$itemId/Download?api_key=$apiKey"
+                val url = "${server.url}/Items/$itemId/Download"
                 val headers = mapOf(
                     "X-Emby-Token" to apiKey,
                     "X-MediaBrowser-Token" to apiKey
@@ -246,7 +246,7 @@ class MediaContentResolverImpl @Inject constructor(
                     ?: plexServerDao.getFirstActiveServer()
                     ?: return null
                 val token = server.token ?: ""
-                val url = "${server.url}/library/parts/$ratingKey/file?X-Plex-Token=$token"
+                val url = "${server.url}/library/parts/$ratingKey/file"
                 val headers = mapOf(
                     "X-Plex-Token" to token
                 )
@@ -261,10 +261,12 @@ class MediaContentResolverImpl @Inject constructor(
             return@withContext cachedFile
         }
 
+        val cleanStreamUrl = com.universalmedialibrary.services.plex.PlexUrlUtils.stripAuthQueryParams(streamUrl)
+        val authHeaders = buildStreamUrlAndHeadersForVirtualUri(mediaItem.filePath)?.second.orEmpty()
         val cacheItem = mediaCacheManager.registerDownloadRequest(
             itemId = mediaItem.itemId,
             remoteUri = mediaItem.filePath,
-            downloadUrl = streamUrl,
+            downloadUrl = cleanStreamUrl,
             fileName = mediaItem.fileName.ifBlank { "stream_${mediaItem.itemId}" },
             fileExtension = mediaItem.fileExtension.ifBlank { "tmp" }
         )
@@ -283,12 +285,13 @@ class MediaContentResolverImpl @Inject constructor(
         val tempFile = File("${targetFile.absolutePath}.tmp")
         mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.DOWNLOADING)
 
-        downloadStreamToManagedFile(mediaItem, streamUrl, targetFile, tempFile)
+        downloadStreamToManagedFile(mediaItem, cleanStreamUrl, authHeaders, targetFile, tempFile)
     }
 
     private suspend fun downloadStreamToManagedFile(
         mediaItem: MediaItem,
         streamUrl: String,
+        headers: Map<String, String>,
         targetFile: File,
         tempFile: File
     ): File? {
@@ -297,6 +300,9 @@ class MediaContentResolverImpl @Inject constructor(
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
+                headers.forEach { (name, value) ->
+                    setRequestProperty(name, value)
+                }
                 connect()
             }
 
