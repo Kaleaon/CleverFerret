@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.MediaTypeCategory
 import com.universalmedialibrary.data.local.dao.ItemTagIdPair
+import com.universalmedialibrary.data.local.dao.ItemTagWithName
 import com.universalmedialibrary.data.local.dao.MediaFtsDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
@@ -37,8 +38,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -47,6 +46,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestWatcher
@@ -62,6 +63,55 @@ class UniversalSearchViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = UniversalSearchMainDispatcherRule()
+
+    private fun emptyFacets(): UniversalSearchFacets = UniversalSearchFacets(
+        mediaTypes = mapOf(
+            "BOOK" to 0,
+            "AUDIOBOOK" to 0,
+            "MUSIC_TRACK" to 0,
+            "MOVIE" to 0,
+            "TV_SHOW" to 0,
+            "PODCAST_EPISODE" to 0,
+            "COMIC" to 0,
+            "DOCUMENT" to 0
+        ),
+        years = emptyMap(),
+        creators = emptyMap(),
+        genres = emptyMap(),
+        tags = emptyMap(),
+        ratings = mapOf("5" to 0, "4" to 0, "3" to 0, "2" to 0, "1" to 0)
+    )
+
+    private fun sampleEngineResult(
+        itemId: Long = 1L,
+        title: String = "War and Peace",
+        mediaType: String = "BOOK",
+        itemSource: String = "LOCAL"
+    ): EngineSearchResult = EngineSearchResult(
+        itemId = itemId,
+        title = title,
+        subtitle = "Leo Tolstoy",
+        mediaType = mediaType,
+        thumbnailUrl = null,
+        relevanceScore = 90f,
+        matchHighlights = emptyList(),
+        metadata = EngineSearchResultMetadata(
+            creator = "Leo Tolstoy",
+            year = 1869,
+            rating = 5f,
+            genres = listOf("Historical"),
+            duration = null,
+            pageCount = 1225,
+            fileSize = 2048L,
+            lastAccessed = null,
+            isFavorite = false,
+            playCount = 0,
+            summary = "Epic novel",
+            series = null,
+            tags = listOf("classic")
+        ),
+        itemSource = itemSource
+    )
 
     @Test
     fun discoveryRoute_serializesQueryParametersCorrectly() {
@@ -159,6 +209,7 @@ class UniversalSearchViewModelTest {
 
         assertThat(state.libraryResults).hasSize(1)
         assertThat(state.libraryResults.first().title).isEqualTo("Dune")
+        assertThat(state.facets?.mediaTypes?.get("MOVIE")).isEqualTo(1)
         coVerify(atLeast = 1) { mediaFtsDao.searchFts("dune*", any()) }
         verify(exactly = 0) { mediaItemDao.getAllMediaItemsFlow() }
     }
@@ -206,6 +257,10 @@ class UniversalSearchViewModelTest {
         every { unifiedTagDao.getMostUsedTags(any()) } returns flowOf(emptyList())
         every { unifiedTagDao.searchTags(any()) } returns flowOf(emptyList())
         coEvery { unifiedTagDao.getTagIdsForItems(listOf(42L)) } returns listOf(ItemTagIdPair(42L, 10L))
+        coEvery { unifiedTagDao.getTagsForItemsBatch(listOf(42L)) } returns listOf(
+            ItemTagWithName(itemId = 42L, tagId = 10L, name = "sci-fi")
+        )
+        coEvery { unifiedTagDao.getTagsByIds(any()) } returns emptyList()
         coEvery { tagHierarchyDao.getDescendantTags(any()) } returns emptyList()
 
         val tagRepository = TagRepository(unifiedTagDao)
@@ -232,7 +287,7 @@ class UniversalSearchViewModelTest {
         every { tagRepo.getPopularTags(any()) } returns flowOf(emptyList())
         every { tagRepo.searchTags(any()) } returns flowOf(emptyList())
         coEvery { searchEngine.search(capture(capturedQueries)) } returns emptyEngineResults(
-            results = listOf(sampleEngineResult(1L, "Sample", "MUSIC_TRACK"))
+            results = listOf(sampleEngineResult(itemId = 1L, title = "Sample", mediaType = "MUSIC_TRACK"))
         )
 
         val viewModel = UniversalSearchViewModel(
@@ -288,13 +343,15 @@ class UniversalSearchViewModelTest {
 
         val matchingStory = sampleStory("s1", "Dune Chronicles", listOf("sci-fi", "space-opera"))
         val partialStory = sampleStory("s2", "Dune Shorts", listOf("sci-fi"))
+        val facets = emptyFacets().copy(mediaTypes = emptyFacets().mediaTypes + ("MOVIE" to 1))
 
         every { storyRepo.getAllStories() } returns flowOf(listOf(matchingStory, partialStory))
         every { tagRepo.getPopularTags(any()) } returns flowOf(listOf(sciFiTag, spaceOperaTag))
         every { tagRepo.searchTags(any()) } returns flowOf(emptyList())
         coEvery { tagRepo.getTagsByNames(any()) } returns listOf(sciFiTag, spaceOperaTag)
         coEvery { searchEngine.search(capture(querySlot)) } returns emptyEngineResults(
-            results = listOf(sampleEngineResult(1L, "Dune", "MOVIE"))
+            results = listOf(sampleEngineResult(itemId = 1L, title = "Dune", mediaType = "MOVIE")),
+            facets = facets
         )
 
         val viewModel = UniversalSearchViewModel(
@@ -311,44 +368,25 @@ class UniversalSearchViewModelTest {
         advanceUntilIdle()
 
         assertThat(querySlot.captured.tagIds).containsExactly(10L, 20L)
+        assertThat(querySlot.captured.filters.tags).containsExactly("sci-fi", "space-opera")
         assertThat(viewModel.uiState.value.libraryResults).hasSize(1)
+        assertThat(viewModel.uiState.value.facets?.mediaTypes?.get("MOVIE")).isEqualTo(1)
         assertThat(viewModel.uiState.value.storyResults.map { it.id }).containsExactly("s1")
         collectJob.cancel()
     }
 
-    private fun emptyEngineResults(results: List<EngineSearchResult> = emptyList()): EngineSearchResults {
+    private fun emptyEngineResults(
+        results: List<EngineSearchResult> = emptyList(),
+        facets: UniversalSearchFacets = emptyFacets()
+    ): EngineSearchResults {
         return EngineSearchResults(
             query = "",
             results = results,
             totalCount = results.size,
-            facets = UniversalSearchFacets(emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyMap()),
+            facets = facets,
             suggestedTags = emptyList(),
             searchTimeMs = 1L,
             hasMore = false
-        )
-    }
-
-    private fun sampleEngineResult(id: Long, title: String, mediaType: String): EngineSearchResult {
-        return EngineSearchResult(
-            itemId = id,
-            title = title,
-            subtitle = "Denis Villeneuve",
-            mediaType = mediaType,
-            thumbnailUrl = null,
-            relevanceScore = 90f,
-            matchHighlights = emptyList(),
-            metadata = EngineSearchResultMetadata(
-                creator = "Denis Villeneuve",
-                year = 2021,
-                rating = 4.8f,
-                genres = listOf("Sci-Fi"),
-                duration = null,
-                pageCount = null,
-                fileSize = 1024L,
-                lastAccessed = null,
-                isFavorite = false,
-                playCount = 0
-            )
         )
     }
 

@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,8 +9,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.entity.PlexServer
+import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.plex.PlexEventListener
 import com.universalmedialibrary.services.plex.PlexSyncService
 import com.universalmedialibrary.services.plex.PlexSyncStatus
 import io.mockk.MockKAnnotations
@@ -17,7 +21,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.just
+import io.mockk.mockkObject
+import io.mockk.runs
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -32,18 +42,33 @@ class MediaSyncScreenTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private lateinit var context: Context
+
     @MockK
     lateinit var plexSyncService: PlexSyncService
+
+    @MockK
+    lateinit var plexEventListener: PlexEventListener
 
     private val syncStatusFlow = MutableStateFlow<PlexSyncStatus>(PlexSyncStatus.Idle)
     private val serversFlow = MutableStateFlow<List<PlexServer>>(emptyList())
 
     @Before
     fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
         MockKAnnotations.init(this, relaxUnitFun = true)
+        mockkObject(WorkScheduler)
         every { plexSyncService.syncStatus } returns syncStatusFlow
         every { plexSyncService.getAllServers() } returns serversFlow
-        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
+        every {
+            WorkScheduler.scheduleOneOffPlexSync(
+                context = any(),
+                serverId = any(),
+                ratingKey = any(),
+                wifiOnly = any(),
+                requiresBatteryNotLow = any()
+            )
+        } just runs
         coEvery { plexSyncService.addServer(any(), any(), any(), any()) } returns Result.success(
             PlexServer(
                 serverId = 1L,
@@ -56,10 +81,18 @@ class MediaSyncScreenTest {
         )
     }
 
+    @After
+    fun tearDown() {
+        unmockkObject(WorkScheduler)
+    }
+
+    private fun createViewModel(): MediaSyncViewModel =
+        MediaSyncViewModel(context, plexSyncService, plexEventListener)
+
     @Test
     fun topBarDisplaysTitleAndBackButtonInvokesOnBackClick() {
         var backClicked = false
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
 
         composeTestRule.setContent {
             MediaSyncScreen(
@@ -74,12 +107,11 @@ class MediaSyncScreenTest {
     }
 
     @Test
-    fun syncAllActionTriggersPlexSyncServiceAndRendersLiveStatus() {
-        coEvery { plexSyncService.syncAllServers() } coAnswers {
+    fun syncAllActionSchedulesOneOffPlexSyncAndRendersLiveStatus() {
+        every { WorkScheduler.scheduleOneOffPlexSync(context = context) } answers {
             syncStatusFlow.value = PlexSyncStatus.Syncing("Syncing libraries...")
-            Result.success(Unit)
         }
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
 
         composeTestRule.setContent {
             MediaSyncScreen(
@@ -91,13 +123,13 @@ class MediaSyncScreenTest {
         composeTestRule.onNodeWithContentDescription("Sync All").performClick()
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 1) { plexSyncService.syncAllServers() }
+        verify(exactly = 1) { WorkScheduler.scheduleOneOffPlexSync(context = context) }
         composeTestRule.onNodeWithText("Syncing libraries...").assertIsDisplayed()
     }
 
     @Test
     fun addServerDialogSubmitsCredentialsToPlexSyncService() {
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
 
         composeTestRule.setContent {
             MediaSyncScreen(
@@ -123,7 +155,7 @@ class MediaSyncScreenTest {
     @Test
     fun offlineSyncErrorDisplaysInformativeErrorAndRetryAction() {
         syncStatusFlow.value = PlexSyncStatus.Error("Unable to resolve host: device offline")
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
 
         composeTestRule.setContent {
             MediaSyncScreen(
@@ -154,7 +186,7 @@ class MediaSyncScreenTest {
             )
         )
         syncStatusFlow.value = PlexSyncStatus.Error("401 Unauthorized: token expired")
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
 
         composeTestRule.setContent {
             MediaSyncScreen(

@@ -9,7 +9,10 @@ import com.universalmedialibrary.data.local.entity.UnifiedTag
 import com.universalmedialibrary.data.repository.StoryRepository
 import com.universalmedialibrary.data.repository.TagRepository
 import com.universalmedialibrary.services.search.EngineSearchResult
+import com.universalmedialibrary.services.search.EngineSearchResults
 import com.universalmedialibrary.services.search.UniversalSearchEngine
+import com.universalmedialibrary.services.search.UniversalSearchFacets
+import com.universalmedialibrary.services.search.UniversalSearchFilters
 import com.universalmedialibrary.services.search.UniversalSearchQuery
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
@@ -31,6 +34,7 @@ data class UniversalSearchAndDiscoveryUiState(
     val selectedTags: Set<String> = emptySet(),
     val selectedType: String = MediaTypeCategory.ALL,
     val libraryResults: List<EngineSearchResult> = emptyList(),
+    val facets: UniversalSearchFacets? = null,
     val storyResults: List<DownloadedStory> = emptyList(),
     val tagResults: List<UnifiedTag> = emptyList(),
     val popularTags: List<UnifiedTag> = emptyList(),
@@ -79,9 +83,9 @@ class UniversalSearchViewModel @Inject constructor(
         _isLoading.value = true
         val startTime = System.currentTimeMillis()
 
-        val mediaResults = runCatching {
+        val engineResponse = runCatching {
             searchLocalMedia(currentQuery, tags, typeFilter)
-        }.getOrDefault(emptyList())
+        }.getOrNull()
 
         val stories = runCatching {
             searchWebFictionStories(currentQuery, tags, typeFilter)
@@ -98,7 +102,8 @@ class UniversalSearchViewModel @Inject constructor(
             query = currentQuery,
             selectedTags = tags,
             selectedType = typeFilter,
-            libraryResults = mediaResults,
+            libraryResults = engineResponse?.results.orEmpty(),
+            facets = engineResponse?.facets,
             storyResults = stories,
             tagResults = tagList,
             popularTags = popular,
@@ -119,17 +124,16 @@ class UniversalSearchViewModel @Inject constructor(
         currentQuery: String,
         tags: Set<String>,
         typeFilter: String
-    ): List<EngineSearchResult> {
+    ): EngineSearchResults? {
         if (typeFilter == MediaTypeCategory.WEB_FICTION || typeFilter == MediaTypeCategory.TAGS) {
-            return emptyList()
+            return null
         }
-
         val normalizedTagNames = tags.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
         val resolvedTagIds = if (normalizedTagNames.isNotEmpty()) {
             val matchedTags = tagRepository.getTagsByNames(normalizedTagNames)
             val matchedByLowerName = matchedTags.associateBy { it.name.trim().lowercase() }
-            if (normalizedTagNames.any { it !in matchedByLowerName }) {
-                return emptyList()
+            if (currentQuery.isBlank() && normalizedTagNames.any { it !in matchedByLowerName }) {
+                return null
             }
             normalizedTagNames.mapNotNull { matchedByLowerName[it]?.tagId }
         } else {
@@ -142,9 +146,10 @@ class UniversalSearchViewModel @Inject constructor(
                 textQuery = currentQuery,
                 mediaTypes = expandedTypes,
                 tagIds = resolvedTagIds,
+                filters = UniversalSearchFilters(tags = normalizedTagNames),
                 saveToHistory = false
             )
-        ).results
+        )
     }
 
     private suspend fun searchWebFictionStories(

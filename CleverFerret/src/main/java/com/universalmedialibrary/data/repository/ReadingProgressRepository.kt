@@ -24,12 +24,14 @@ class ReadingProgressRepository @Inject constructor(
         unifiedProgressRepository.getCompletedItems()
             .map { list -> list.mapNotNull { it.toReadingProgress() } }
 
+    @Suppress("LongParameterList")
     suspend fun updateProgress(
         itemId: Long,
         currentPage: Int,
         percentage: Float,
         currentPosition: Long = 0,
-        currentChapter: Int = 1
+        currentChapter: Int = 1,
+        locator: String? = null
     ) {
         try {
             val normalizedPct = UnifiedProgressRepository.normalizePercentage(percentage)
@@ -46,6 +48,7 @@ class ReadingProgressRepository @Inject constructor(
                 currentPage = currentPage,
                 currentChapter = currentChapter,
                 percentage = normalizedPct,
+                locator = locator ?: existing?.locator,
                 isCompleted = isCompleted,
                 lastUpdated = timestamp
             )
@@ -94,6 +97,7 @@ class ReadingProgressRepository @Inject constructor(
             completedDate = if (isCompleted) lastUpdated else null,
             lastUpdate = lastUpdated,
             lastModified = lastUpdated,
+            locator = locator,
             sequenceNumber = sequenceNumber,
             vectorClock = vectorClock
         )

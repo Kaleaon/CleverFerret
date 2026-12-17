@@ -15,6 +15,8 @@ import com.universalmedialibrary.data.local.entity.QueueItem
 import com.universalmedialibrary.data.local.entity.PlaybackSession
 import com.universalmedialibrary.data.local.entity.ProgressSyncJournal
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
+import com.universalmedialibrary.services.plex.PlexSyncAdapter
+import com.universalmedialibrary.services.plex.PlexSyncService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +46,25 @@ import javax.inject.Singleton
  * - Android MediaSession integration for system controls
  */
 @Singleton
-class UnifiedPlaybackQueueManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+class UnifiedPlaybackQueueManager internal constructor(
+    private val context: Context,
     private val database: AppDatabase,
-    private val exoPlayerService: ExoPlayerService
+    private val exoPlayerService: ExoPlayerService,
+    private val plexSyncAdapter: PlexSyncAdapter? = null
 ) {
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        database: AppDatabase,
+        exoPlayerService: ExoPlayerService,
+        plexSyncService: PlexSyncService
+    ) : this(
+        context = context,
+        database = database,
+        exoPlayerService = exoPlayerService,
+        plexSyncAdapter = plexSyncService
+    )
 
     private val queueDao: PlaybackQueueDao = database.playbackQueueDao()
     private val queueItemDao: QueueItemDao = database.queueItemDao()
@@ -562,9 +578,10 @@ class UnifiedPlaybackQueueManager @Inject constructor(
         }
     }
 
-    private suspend fun saveCurrentPosition(positionMs: Long, actionType: String = "PROGRESS") {
+    internal suspend fun saveCurrentPosition(positionMs: Long, actionType: String = "PROGRESS") {
         _currentItem.value?.let { currentItem ->
             queueItemDao.updatePlaybackPosition(currentItem.queueItemId, positionMs)
+            syncLocalPlexProgressIfMapped(currentItem.mediaItemId, positionMs)
         }
 
         _currentSession.value?.let { session ->
@@ -572,6 +589,22 @@ class UnifiedPlaybackQueueManager @Inject constructor(
         }
 
         recordJournalEntry(actionType, positionMs)
+    }
+
+    internal fun setCurrentItemForTesting(item: QueueItem?) {
+        _currentItem.value = item
+    }
+
+    private suspend fun syncLocalPlexProgressIfMapped(mediaItemId: Long, positionMs: Long) {
+        val adapter = plexSyncAdapter ?: return
+        try {
+            val plexItem = database.plexMediaItemDao().getMediaItemByLocalId(mediaItemId)
+            if (plexItem != null) {
+                adapter.updateLocalProgress(plexItem.id, positionMs)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating local Plex progress for mediaItemId=$mediaItemId", e)
+        }
     }
 
     /**

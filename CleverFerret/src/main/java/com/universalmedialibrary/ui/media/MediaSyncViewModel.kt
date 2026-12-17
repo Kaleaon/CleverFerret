@@ -1,20 +1,26 @@
 package com.universalmedialibrary.ui.media
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.data.local.entity.PlexServer
+import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.plex.PlexEventListener
 import com.universalmedialibrary.services.plex.PlexSyncService
 import com.universalmedialibrary.services.plex.PlexSyncStatus
 import com.universalmedialibrary.ui.sync.SyncErrorType
 import com.universalmedialibrary.ui.sync.classifySyncError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class MediaSyncViewModel @Inject constructor(
-    private val plexSyncService: PlexSyncService
+    @ApplicationContext private val context: Context,
+    private val plexSyncService: PlexSyncService,
+    private val plexEventListener: PlexEventListener
 ) : ViewModel() {
 
     // UI State
@@ -38,30 +44,58 @@ class MediaSyncViewModel @Inject constructor(
         )
 
     init {
-        // Auto-refresh sync status
+        // Auto-refresh sync status without clobbering locally triggered loading/error states with initial Idle
         viewModelScope.launch {
+            var hasObservedNonIdle = false
             syncStatus.collect { status ->
-                val errorMsg = if (status is PlexSyncStatus.Error) status.message else null
-                val errType = if (errorMsg != null) classifySyncError(errorMsg) else null
-                _uiState.value = _uiState.value.copy(
-                    isLoading = status is PlexSyncStatus.Syncing,
-                    errorMessage = errorMsg,
-                    errorType = errType,
-                    successMessage = if (status is PlexSyncStatus.Success) status.message else null
-                )
+                when (status) {
+                    is PlexSyncStatus.Idle -> {
+                        if (hasObservedNonIdle) {
+                            _uiState.value = _uiState.value.copy(isLoading = false)
+                        }
+                    }
+                    is PlexSyncStatus.Syncing -> {
+                        hasObservedNonIdle = true
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = true,
+                            errorMessage = null,
+                            errorType = null,
+                            successMessage = null
+                        )
+                    }
+                    is PlexSyncStatus.Success -> {
+                        hasObservedNonIdle = true
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = null,
+                            errorType = null,
+                            successMessage = status.message
+                        )
+                    }
+                    is PlexSyncStatus.Error -> {
+                        hasObservedNonIdle = true
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = status.message,
+                            errorType = classifySyncError(status.message),
+                            successMessage = null
+                        )
+                    }
+                }
             }
         }
     }
 
     /**
-     * Add a new Plex server
+     * Add a new Plex server and connect its real-time event listener.
      */
     fun addServer(name: String, host: String, port: Int, token: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, errorType = null)
 
             plexSyncService.addServer(name, host, port, token)
-                .onSuccess {
+                .onSuccess { server ->
+                    plexEventListener.connectServer(server)
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         successMessage = "Server added successfully",
@@ -82,22 +116,25 @@ class MediaSyncViewModel @Inject constructor(
     }
 
     /**
-     * Sync all servers
+     * Enqueue a durable one-off WorkManager sync for all active Plex servers.
      */
     fun syncAllServers() {
-        viewModelScope.launch {
-            plexSyncService.syncAllServers()
-                .onFailure { error ->
-                    if (_uiState.value.errorMessage == null) {
-                        val detail = error.message?.takeIf { it.isNotBlank() }
-                            ?: "Unable to sync servers while offline."
-                        _uiState.value = _uiState.value.copy(
-                            isLoading = false,
-                            errorMessage = detail,
-                            errorType = classifySyncError(error)
-                        )
-                    }
-                }
+        _uiState.value = _uiState.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            errorType = null,
+            successMessage = null
+        )
+        runCatching {
+            WorkScheduler.scheduleOneOffPlexSync(context = context)
+        }.onFailure { error ->
+            val detail = error.message?.takeIf { it.isNotBlank() }
+                ?: "Unable to sync servers while offline."
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                errorMessage = detail,
+                errorType = classifySyncError(error)
+            )
         }
     }
 
@@ -111,27 +148,28 @@ class MediaSyncViewModel @Inject constructor(
     }
 
     /**
-     * Sync specific server
+     * Enqueue a durable one-off WorkManager sync for a specific Plex server.
      */
     fun syncServer(server: PlexServer) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, errorType = null)
-            plexSyncService.syncServer(server)
-                .onSuccess {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        successMessage = "Synced ${server.name}"
-                    )
-                }
-                .onFailure { error ->
-                    val detail = error.message?.takeIf { it.isNotBlank() }
-                        ?: "Unable to reach ${server.name}. Check your network connection."
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        errorMessage = "Failed to sync ${server.name}: $detail",
-                        errorType = classifySyncError(error)
-                    )
-                }
+        _uiState.value = _uiState.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            errorType = null,
+            successMessage = null
+        )
+        runCatching {
+            WorkScheduler.scheduleOneOffPlexSync(
+                context = context,
+                serverId = server.serverId
+            )
+        }.onFailure { error ->
+            val detail = error.message?.takeIf { it.isNotBlank() }
+                ?: "Unable to reach ${server.name}. Check your network connection."
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                errorMessage = "Failed to sync ${server.name}: $detail",
+                errorType = classifySyncError(error)
+            )
         }
     }
 

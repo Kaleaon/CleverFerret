@@ -322,7 +322,7 @@ private fun DiscoveryResultsContent(
             item(key = "header_library") {
                 SectionHeading("Library Media (${uiState.libraryResults.size})")
             }
-            items(uiState.libraryResults, key = { "media_${it.itemId}" }) { item ->
+            items(uiState.libraryResults, key = { "media_${it.itemSource}_${it.itemId}" }) { item ->
                 LibraryResultCard(item = item, onClick = { onLibraryItemClick(item) })
             }
         }
@@ -408,7 +408,9 @@ private fun DiscoveryEmptyState(hasActiveQuery: Boolean) {
 private fun LibraryResultCard(item: EngineSearchResult, onClick: () -> Unit) {
     val parsedType = item.mediaType.toMediaTypeOrUnknown()
     val subtitleText = listOfNotNull(
-        item.metadata.creator?.takeIf { it.isNotBlank() } ?: item.subtitle.takeIf { it.isNotBlank() },
+        item.metadata.creator?.takeIf { it.isNotBlank() }
+            ?: item.subtitle.takeIf { it.isNotBlank() }
+            ?: item.metadata.summary?.takeIf { it.isNotBlank() },
         item.metadata.year?.toString()
     ).joinToString(" • ")
 

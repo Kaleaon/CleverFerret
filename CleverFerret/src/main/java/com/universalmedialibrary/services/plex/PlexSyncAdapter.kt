@@ -11,12 +11,14 @@ import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.dao.PlexSyncDao
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.PlexCollection
 import com.universalmedialibrary.data.local.entity.PlexCollectionItem
 import com.universalmedialibrary.data.local.entity.PlexMediaItem
 import com.universalmedialibrary.data.local.entity.PlexProgress
 import com.universalmedialibrary.data.local.entity.PlexRating
 import com.universalmedialibrary.data.local.entity.PlexServer
+import com.universalmedialibrary.data.local.entity.ProgressSyncJournal
 import com.universalmedialibrary.services.plex.PlexLibrary
 import com.universalmedialibrary.services.plex.PlexMetadata
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
@@ -55,6 +57,7 @@ open class PlexSyncAdapter @Inject constructor(
     companion object {
         private const val TAG = "PlexSyncAdapter"
         private const val HTTP_OK = 200
+        private const val COMPLETION_THRESHOLD = 0.95f
     }
 
     private val _syncStatus = MutableStateFlow<PlexSyncStatus>(PlexSyncStatus.Idle)
@@ -69,7 +72,8 @@ open class PlexSyncAdapter @Inject constructor(
             plexSyncDao = plexSyncDao,
             mediaItemDao = mediaItemDao,
             plexVirtualUriResolver = plexVirtualUriResolver,
-            downloadScheduler = downloadScheduler
+            downloadScheduler = downloadScheduler,
+            progressSyncJournalDao = progressSyncJournalDao
         )
     }
 
@@ -180,16 +184,16 @@ open class PlexSyncAdapter @Inject constructor(
                     api
                 },
                 fetchPage = { api, _ ->
-                    syncMediaItems(server, api)
-                    normalizeExistingPlexThumbnails(server)
-                    api
-                },
-                parse = { api ->
                     syncProgress(server, api)
                     api
                 },
-                deduplicate = { api ->
+                parse = { api ->
                     syncRatings(server, api)
+                    api
+                },
+                deduplicate = { api ->
+                    syncMediaItems(server, api)
+                    normalizeExistingPlexThumbnails(server)
                     api
                 },
                 enrichMetadata = { api ->
@@ -202,9 +206,12 @@ open class PlexSyncAdapter @Inject constructor(
                 nextIncrementalToken = { System.currentTimeMillis().toString() }
             )
 
+            _syncStatus.value = PlexSyncStatus.Success("Synced ${server.name}")
             Result.success(Unit)
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing server ${server.name}", e)
+            val sanitized = com.universalmedialibrary.services.sync.RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Error syncing server ${server.name}: $sanitized", e)
+            _syncStatus.value = PlexSyncStatus.Error("Failed to sync ${server.name}: $sanitized")
             Result.failure(e)
         }
     }
@@ -391,6 +398,7 @@ open class PlexSyncAdapter @Inject constructor(
         progressItem: PlexProgress
     ) {
         val plexItem = resolvePlexItem(progressItem.plexMediaItemId) ?: return
+        if (plexItem.serverId != server.serverId) return
         try {
             val remoteMetadata = fetchRemoteMetadataOrNull(server, api, plexItem.plexRatingKey)
             if (remoteMetadata != null) {
@@ -425,10 +433,17 @@ open class PlexSyncAdapter @Inject constructor(
                         viewOffset = progressItem.localProgress,
                         plexProgress = progressItem.localProgress,
                         needsSync = false,
-                        lastSyncedAt = now
+                        lastSyncedAt = now,
+                        updatedAt = maxOf(progressItem.updatedAt, now)
                     )
                 )
                 plexSyncDao.markProgressSynced(progressItem.id, now)
+                syncUnifiedProgressAfterPush(
+                    plexItem = plexItem,
+                    positionMs = progressItem.localProgress,
+                    viewCount = progressItem.viewCount,
+                    syncedAt = now
+                )
             } else {
                 enqueueProgressMutation(server.serverId, plexItem.plexRatingKey, progressItem.localProgress)
             }
@@ -467,7 +482,8 @@ open class PlexSyncAdapter @Inject constructor(
 
     /**
      * Consumes pending progress journal entries sequentially per media item and reports them to Plex.
-     * Enforces Guardrail 3 (sequential per media item replay) and marks processed only upon HTTP 200.
+     * Reconciles against remote timestamps, persists HTTP 200 pushed offsets to both PlexProgress
+     * and MediaProgress, and marks non-Plex entries processed so they do not stay pending indefinitely.
      */
     suspend fun processPendingJournal(server: PlexServer, api: PlexApi): Result<Int> {
         val pendingEvents = progressSyncJournalDao.getPendingEvents()
@@ -479,101 +495,233 @@ open class PlexSyncAdapter @Inject constructor(
         val groupedByItem = pendingEvents.groupBy { it.itemId }
 
         for ((itemId, events) in groupedByItem) {
-            val sortedEvents = events.sortedBy { it.sequenceNumber }
-
-            for (entry in sortedEvents) {
-                try {
-                    val localId = entry.itemId.toLongOrNull()
-                    val plexItem = plexMediaItemDao.getMediaItemByRatingKey(entry.itemId)
-                        ?: (if (localId != null) plexMediaItemDao.getMediaItemByLocalId(localId) else null)
-
-                    if (plexItem != null) {
-                        val state = when (entry.actionType.uppercase()) {
-                            "STOP" -> "stopped"
-                            "PLAY" -> "playing"
-                            else -> "paused"
-                        }
-
-                        // Post update to Plex regardless of position direction (supports offline rewinds)
-                        val response = api.updateProgress(
-                            token = server.token,
-                            time = entry.position,
-                            state = state,
-                            ratingKey = plexItem.plexRatingKey,
-                            key = "/library/metadata/${plexItem.plexRatingKey}"
-                        )
-
-                        // Mark individual journal entry as processed ONLY upon HTTP 200 response
-                        if (response.isSuccessful && response.code() == 200) {
-                            progressSyncJournalDao.markProcessed(entry.id, System.currentTimeMillis())
-                            processedCount++
-                        } else {
-                            // Non-200 response: do not mark processed; fallback enqueue mutation
-                            enqueueMutation(
-                                serverType = "PLEX",
-                                serverId = server.serverId,
-                                targetItemId = plexItem.plexRatingKey,
-                                mutationType = "PROGRESS",
-                                payloadJson = "{\"time\":${entry.position},\"state\":\"$state\",\"ratingKey\":\"${plexItem.plexRatingKey}\"}"
-                            )
-                            // Stop sequential processing for this item on non-200 to guarantee strict order
-                            break
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error syncing journal progress for item ${entry.itemId}", e)
-                    val localId = entry.itemId.toLongOrNull()
-                    val plexItem = plexMediaItemDao.getMediaItemByRatingKey(entry.itemId)
-                        ?: (if (localId != null) plexMediaItemDao.getMediaItemByLocalId(localId) else null)
-                    if (plexItem != null) {
-                        enqueueMutation(
-                            serverType = "PLEX",
-                            serverId = server.serverId,
-                            targetItemId = plexItem.plexRatingKey,
-                            mutationType = "PROGRESS",
-                            payloadJson = "{\"time\":${entry.position},\"state\":\"paused\",\"ratingKey\":\"${plexItem.plexRatingKey}\"}"
-                        )
-                    }
-                    break
-                }
-            }
+            processedCount += processPendingJournalForItem(server, api, itemId, events.sortedBy { it.sequenceNumber })
         }
 
         return Result.success(processedCount)
     }
 
+    private suspend fun processPendingJournalForItem(
+        server: PlexServer,
+        api: PlexApi,
+        itemId: String,
+        sortedEvents: List<ProgressSyncJournal>
+    ): Int {
+        val plexItem = resolveJournalPlexItem(itemId)
+        return when {
+            plexItem == null -> {
+                // Non-Plex item: mark processed so it does not remain pending indefinitely
+                progressSyncJournalDao.markProcessed(sortedEvents.map { it.id }, System.currentTimeMillis())
+                0
+            }
+            plexItem.serverId != server.serverId -> {
+                // Belongs to another Plex server; leave pending for that server's sync
+                0
+            }
+            applyNewerRemoteIfSupersedesJournal(server, api, plexItem, sortedEvents) -> 0
+            else -> replayJournalEventsForItem(server, api, plexItem, sortedEvents)
+        }
+    }
+
+    private suspend fun resolveJournalPlexItem(itemId: String): PlexMediaItem? {
+        val localId = itemId.toLongOrNull()
+        return plexMediaItemDao.getMediaItemByRatingKey(itemId)
+            ?: if (localId != null) plexMediaItemDao.getMediaItemByLocalId(localId) else null
+    }
+
+    private suspend fun applyNewerRemoteIfSupersedesJournal(
+        server: PlexServer,
+        api: PlexApi,
+        plexItem: PlexMediaItem,
+        sortedEvents: List<ProgressSyncJournal>
+    ): Boolean {
+        val remoteMetadata = fetchRemoteMetadataOrNull(server, api, plexItem.plexRatingKey) ?: return false
+        val latestEntry = sortedEvents.last()
+        val existingProgress = plexSyncDao.getProgressByItemId(plexItem.id)
+        val candidateLocal = (existingProgress ?: PlexProgress(
+            plexMediaItemId = plexItem.id,
+            viewOffset = latestEntry.position,
+            localProgress = latestEntry.position,
+            needsSync = true,
+            updatedAt = latestEntry.createdAt
+        )).copy(
+            localProgress = latestEntry.position,
+            needsSync = true,
+            updatedAt = maxOf(existingProgress?.updatedAt ?: 0L, latestEntry.createdAt)
+        )
+        val decision = PlexProgressReconciler.reconcileProgress(
+            existing = candidateLocal,
+            remote = PlexProgressReconciler.RemoteProgressSnapshot(
+                viewOffset = remoteMetadata.viewOffset,
+                viewCount = remoteMetadata.viewCount,
+                lastViewedAt = remoteMetadata.lastViewedAt
+            ),
+            plexMediaItemId = plexItem.id
+        ).decision
+        if (decision != PlexProgressReconciler.ReconciliationDecision.APPLY_REMOTE) {
+            return false
+        }
+        progressSyncJournalDao.markProcessed(sortedEvents.map { it.id }, System.currentTimeMillis())
+        metadataIngestor.ingestSingleRemoteItem(server = server, metadata = remoteMetadata)
+        return true
+    }
+
+    private suspend fun replayJournalEventsForItem(
+        server: PlexServer,
+        api: PlexApi,
+        plexItem: PlexMediaItem,
+        sortedEvents: List<ProgressSyncJournal>
+    ): Int {
+        var processedForItem = 0
+        for (entry in sortedEvents) {
+            val state = mapJournalActionToPlexState(entry.actionType)
+            val pushed = try {
+                // Post update to Plex regardless of position direction (supports offline rewinds)
+                val response = api.updateProgress(
+                    token = server.token,
+                    time = entry.position,
+                    state = state,
+                    ratingKey = plexItem.plexRatingKey,
+                    key = "/library/metadata/${plexItem.plexRatingKey}"
+                )
+                // Mark individual journal entry as processed ONLY upon HTTP 200 response
+                if (response.isSuccessful && response.code() == HTTP_OK) {
+                    val now = System.currentTimeMillis()
+                    progressSyncJournalDao.markProcessed(entry.id, now)
+                    persistPushedProgress(plexItem, entry.position, now)
+                    true
+                } else {
+                    false
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error syncing journal progress for item ${entry.itemId}", e)
+                false
+            }
+            if (pushed) {
+                processedForItem++
+            } else {
+                enqueueJournalMutation(server.serverId, plexItem.plexRatingKey, entry.position, state)
+                // Stop sequential processing for this item on non-200/error to guarantee strict order
+                return processedForItem
+            }
+        }
+        return processedForItem
+    }
+
+    private fun mapJournalActionToPlexState(actionType: String): String = when (actionType.uppercase()) {
+        "STOP" -> "stopped"
+        "PLAY" -> "playing"
+        else -> "paused"
+    }
+
+    private suspend fun enqueueJournalMutation(
+        serverId: Long,
+        ratingKey: String,
+        positionMs: Long,
+        state: String
+    ) {
+        enqueueMutation(
+            serverType = "PLEX",
+            serverId = serverId,
+            targetItemId = ratingKey,
+            mutationType = "PROGRESS",
+            payloadJson = "{\"time\":$positionMs,\"state\":\"$state\",\"ratingKey\":\"$ratingKey\"}"
+        )
+    }
+
+    private suspend fun persistPushedProgress(
+        plexItem: PlexMediaItem,
+        positionMs: Long,
+        syncedAt: Long
+    ) {
+        val existing = plexSyncDao.getProgressByItemId(plexItem.id)
+        val updated = if (existing != null) {
+            existing.copy(
+                viewOffset = positionMs,
+                localProgress = positionMs,
+                plexProgress = positionMs,
+                needsSync = false,
+                lastSyncedAt = syncedAt,
+                updatedAt = maxOf(existing.updatedAt, syncedAt)
+            )
+        } else {
+            PlexProgress(
+                plexMediaItemId = plexItem.id,
+                viewOffset = positionMs,
+                localProgress = positionMs,
+                plexProgress = positionMs,
+                needsSync = false,
+                lastSyncedAt = syncedAt,
+                updatedAt = syncedAt
+            )
+        }
+        if (existing != null) {
+            plexSyncDao.updateProgress(updated)
+        } else {
+            plexSyncDao.insertProgress(updated)
+        }
+        syncUnifiedProgressAfterPush(
+            plexItem = plexItem,
+            positionMs = positionMs,
+            viewCount = updated.viewCount,
+            syncedAt = syncedAt
+        )
+    }
+
+    private suspend fun syncUnifiedProgressAfterPush(
+        plexItem: PlexMediaItem,
+        positionMs: Long,
+        viewCount: Int,
+        syncedAt: Long
+    ) {
+        val localMediaItemId = plexItem.localMediaItemId ?: return
+        val durationMs = plexItem.duration ?: 0L
+        val percentage = if (durationMs > 0L) {
+            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val isCompleted = viewCount > 0 || percentage >= COMPLETION_THRESHOLD
+        database.mediaProgressDao().upsertProgress(
+            MediaProgress(
+                mediaItemId = localMediaItemId.toString(),
+                mediaType = mapPlexTypeToMediaType(plexItem.type),
+                positionMs = positionMs,
+                durationMs = durationMs,
+                percentage = if (isCompleted) 1f else percentage,
+                isCompleted = isCompleted,
+                lastUpdated = syncedAt
+            )
+        )
+    }
+
     /**
      * Sync ratings
      */
-    private suspend fun syncRatings(server: PlexServer, api: PlexApi) {
+    internal suspend fun syncRatings(server: PlexServer, api: PlexApi) {
         val ratingItems = plexSyncDao.getRatingsNeedingSync()
 
         for (ratingItem in ratingItems) {
+            val plexItem = resolvePlexItem(ratingItem.plexMediaItemId) ?: continue
+            if (plexItem.serverId != server.serverId || ratingItem.localRating == null) continue
             try {
-                val plexItem = resolvePlexItem(ratingItem.plexMediaItemId)
-                if (plexItem != null && ratingItem.localRating != null) {
-                    val response = api.updateMediaItem(
-                        ratingKey = plexItem.plexRatingKey,
-                        token = server.token,
-                        rating = ratingItem.localRating
-                    )
+                val response = api.updateMediaItem(
+                    ratingKey = plexItem.plexRatingKey,
+                    token = server.token,
+                    rating = ratingItem.localRating
+                )
 
-                    if (response.isSuccessful) {
-                        plexSyncDao.markRatingSynced(ratingItem.id, System.currentTimeMillis())
-                    } else {
-                        enqueueMutation(
-                            serverType = "PLEX",
-                            serverId = server.serverId,
-                            targetItemId = plexItem.plexRatingKey,
-                            mutationType = "RATING",
-                            payloadJson = "{\"rating\":${ratingItem.localRating}}"
+                if (response.isSuccessful) {
+                    val now = System.currentTimeMillis()
+                    plexSyncDao.updateRating(
+                        ratingItem.copy(
+                            plexRating = ratingItem.localRating,
+                            needsSync = false,
+                            lastSyncedAt = now
                         )
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error syncing rating for item ${ratingItem.id}", e)
-                val plexItem = resolvePlexItem(ratingItem.plexMediaItemId)
-                if (plexItem != null && ratingItem.localRating != null) {
+                    )
+                    plexSyncDao.markRatingSynced(ratingItem.id, now)
+                } else {
                     enqueueMutation(
                         serverType = "PLEX",
                         serverId = server.serverId,
@@ -582,6 +730,15 @@ open class PlexSyncAdapter @Inject constructor(
                         payloadJson = "{\"rating\":${ratingItem.localRating}}"
                     )
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error syncing rating for item ${ratingItem.id}", e)
+                enqueueMutation(
+                    serverType = "PLEX",
+                    serverId = server.serverId,
+                    targetItemId = plexItem.plexRatingKey,
+                    mutationType = "RATING",
+                    payloadJson = "{\"rating\":${ratingItem.localRating}}"
+                )
             }
         }
     }

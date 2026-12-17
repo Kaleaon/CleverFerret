@@ -312,6 +312,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -356,6 +360,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -458,6 +466,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -483,6 +495,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }

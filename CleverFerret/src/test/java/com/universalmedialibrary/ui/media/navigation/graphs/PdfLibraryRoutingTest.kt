@@ -16,6 +16,7 @@ import com.universalmedialibrary.data.repository.ReadingProgressRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.services.audio.AudioPlaybackManager
 import com.universalmedialibrary.services.comic.GeminiComicService
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.epub.ReadiumAudiobookService
 import com.universalmedialibrary.services.epub.ReadiumEpubService
@@ -146,7 +147,8 @@ class PdfLibraryRoutingTest {
             epubReaderService = mockk<EpubReaderService>(relaxed = true),
             comicReaderEngine = mockk<ComicReaderEngine>(relaxed = true),
             webFictionService = mockk<WebFictionService>(relaxed = true),
-            readerSettingsRepository = readerSettingsRepository
+            readerSettingsRepository = readerSettingsRepository,
+            epubPositionCoordinator = mockk<EpubPositionCoordinator>(relaxed = true)
         )
         advanceUntilIdle()
 

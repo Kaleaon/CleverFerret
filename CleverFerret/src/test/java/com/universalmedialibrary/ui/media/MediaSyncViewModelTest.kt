@@ -1,14 +1,28 @@
 package com.universalmedialibrary.ui.media
 
+import android.content.Context
+import androidx.lifecycle.ViewModelStore
+import androidx.work.ListenableWorker
+import androidx.work.WorkerParameters
 import com.google.common.truth.Truth.assertThat
+import com.universalmedialibrary.data.local.entity.PlexServer
+import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.plex.PlexEventListener
 import com.universalmedialibrary.services.plex.PlexSyncService
 import com.universalmedialibrary.services.plex.PlexSyncStatus
 import com.universalmedialibrary.ui.sync.SyncErrorType
+import com.universalmedialibrary.workers.PlexSyncWorker
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.runs
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +33,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaSyncViewModelTest {
@@ -26,28 +41,48 @@ class MediaSyncViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
 
     @MockK
+    lateinit var context: Context
+
+    @MockK
     lateinit var plexSyncService: PlexSyncService
 
+    @MockK
+    lateinit var plexEventListener: PlexEventListener
+
     private val syncStatusFlow = MutableStateFlow<PlexSyncStatus>(PlexSyncStatus.Idle)
-    private val serversFlow = MutableStateFlow<List<com.universalmedialibrary.data.local.entity.PlexServer>>(emptyList())
+    private val serversFlow = MutableStateFlow<List<PlexServer>>(emptyList())
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         MockKAnnotations.init(this, relaxUnitFun = true)
+        mockkObject(WorkScheduler)
 
         every { plexSyncService.syncStatus } returns syncStatusFlow
         every { plexSyncService.getAllServers() } returns serversFlow
+        every {
+            WorkScheduler.scheduleOneOffPlexSync(
+                context = any(),
+                serverId = any(),
+                ratingKey = any(),
+                wifiOnly = any(),
+                requiresBatteryNotLow = any()
+            )
+        } just runs
     }
 
     @After
     fun tearDown() {
+        unmockkObject(WorkScheduler)
         Dispatchers.resetMain()
     }
 
+    private fun createViewModel(): MediaSyncViewModel =
+        MediaSyncViewModel(context, plexSyncService, plexEventListener)
+
     @Test
     fun testInitialUiStateHasNoError() = runTest {
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -58,7 +93,7 @@ class MediaSyncViewModelTest {
 
     @Test
     fun testPlexSyncStatusErrorSetsClassifiedErrorType() = runTest {
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         syncStatusFlow.value = PlexSyncStatus.Error("401 Unauthorized: token expired")
@@ -77,7 +112,7 @@ class MediaSyncViewModelTest {
 
     @Test
     fun testClearMessagesResetsErrorAndType() = runTest {
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         syncStatusFlow.value = PlexSyncStatus.Error("500 Server error")
@@ -91,34 +126,47 @@ class MediaSyncViewModelTest {
     }
 
     @Test
-    fun testRetrySyncTriggersSyncAllServers() = runTest {
-        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
-
-        val viewModel = MediaSyncViewModel(plexSyncService)
+    fun testRetrySyncSchedulesOneOffPlexSync() = runTest {
+        val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.retrySync()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { plexSyncService.syncAllServers() }
+        verify(exactly = 1) { WorkScheduler.scheduleOneOffPlexSync(context = context) }
     }
 
     @Test
-    fun testSyncAllServersInvokesPlexSyncService() = runTest {
-        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
+    fun testSyncAllServersSchedulesOneOffPlexSyncAndCompletesAfterViewModelClears() = runTest {
+        coEvery { plexSyncService.syncAllServers() } coAnswers {
+            syncStatusFlow.value = PlexSyncStatus.Success("Sync completed successfully")
+            Result.success(Unit)
+        }
 
-        val viewModel = MediaSyncViewModel(plexSyncService)
-        testDispatcher.scheduler.advanceUntilIdle()
-
+        val viewModel = createViewModel()
+        val store = ViewModelStore()
+        // Simulate ViewModel lifecycle clearing right after user taps Sync Now and navigates away
         viewModel.syncAllServers()
-        testDispatcher.scheduler.advanceUntilIdle()
+        assertThat(viewModel.uiState.value.isLoading).isTrue()
+        verify(exactly = 1) { WorkScheduler.scheduleOneOffPlexSync(context = context) }
+        store.clear()
 
+        // Enqueued PlexSyncWorker runs independently of the cleared ViewModel and completes
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        every { workerParams.id } returns UUID.randomUUID()
+        every { workerParams.inputData } returns androidx.work.Data.EMPTY
+        every { workerParams.runAttemptCount } returns 0
+        val worker = PlexSyncWorker(context, workerParams, plexSyncService)
+
+        val result = worker.doWork()
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         coVerify(exactly = 1) { plexSyncService.syncAllServers() }
+        assertThat(syncStatusFlow.value).isEqualTo(PlexSyncStatus.Success("Sync completed successfully"))
     }
 
     @Test
-    fun testAddServerForwardsInputsToPlexSyncService() = runTest {
-        val server = com.universalmedialibrary.data.local.entity.PlexServer(
+    fun testAddServerForwardsInputsAndConnectsEventListener() = runTest {
+        val server = PlexServer(
             serverId = 1L,
             name = "Home Plex",
             host = "192.168.1.50",
@@ -131,7 +179,7 @@ class MediaSyncViewModelTest {
             plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "test-token")
         } returns Result.success(server)
 
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.showAddServerDialog()
@@ -143,32 +191,7 @@ class MediaSyncViewModelTest {
         coVerify(exactly = 1) {
             plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "test-token")
         }
-        val state = viewModel.uiState.value
-        assertThat(state.isLoading).isFalse()
-        assertThat(state.showAddServerDialog).isFalse()
-        assertThat(state.successMessage).isEqualTo("Server added successfully")
-        assertThat(state.errorMessage).isNull()
-    }
-
-    @Test
-    fun testAddServerSuccessClosesDialogAndSetsSuccessMessage() = runTest {
-        val server = com.universalmedialibrary.data.local.entity.PlexServer(
-            serverId = 1L,
-            name = "Home Plex",
-            host = "192.168.1.50",
-            port = 32400,
-            token = "token-123",
-            machineIdentifier = "machine-1"
-        )
-        coEvery { plexSyncService.addServer("Home Plex", "192.168.1.50", 32400, "token-123") } returns Result.success(server)
-
-        val viewModel = MediaSyncViewModel(plexSyncService)
-        viewModel.showAddServerDialog()
-        assertThat(viewModel.uiState.value.showAddServerDialog).isTrue()
-
-        viewModel.addServer("Home Plex", "192.168.1.50", 32400, "token-123")
-        testDispatcher.scheduler.advanceUntilIdle()
-
+        verify(exactly = 1) { plexEventListener.connectServer(server) }
         val state = viewModel.uiState.value
         assertThat(state.isLoading).isFalse()
         assertThat(state.showAddServerDialog).isFalse()
@@ -182,7 +205,7 @@ class MediaSyncViewModelTest {
             java.net.UnknownHostException("Unable to resolve host: offline")
         )
 
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
         viewModel.addServer("Home Plex", "plex.local", 32400, "token-123")
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -190,11 +213,12 @@ class MediaSyncViewModelTest {
         assertThat(state.isLoading).isFalse()
         assertThat(state.errorMessage).contains("Failed to add server")
         assertThat(state.errorType).isEqualTo(SyncErrorType.NETWORK_OFFLINE)
+        verify(exactly = 0) { plexEventListener.connectServer(any()) }
     }
 
     @Test
-    fun testSyncServerOfflineFailureSetsErrorMessage() = runTest {
-        val server = com.universalmedialibrary.data.local.entity.PlexServer(
+    fun testSyncServerSchedulesTargetedOneOffPlexSync() = runTest {
+        val server = PlexServer(
             serverId = 2L,
             name = "Media Box",
             host = "10.0.0.12",
@@ -202,11 +226,32 @@ class MediaSyncViewModelTest {
             token = "tok",
             machineIdentifier = "m-2"
         )
-        coEvery { plexSyncService.syncServer(server) } returns Result.failure(
-            java.io.IOException("Connection timeout")
-        )
 
-        val viewModel = MediaSyncViewModel(plexSyncService)
+        val viewModel = createViewModel()
+        viewModel.syncServer(server)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) {
+            WorkScheduler.scheduleOneOffPlexSync(context = context, serverId = 2L)
+        }
+        assertThat(viewModel.uiState.value.isLoading).isTrue()
+    }
+
+    @Test
+    fun testSyncServerSchedulingFailureSetsErrorMessage() = runTest {
+        val server = PlexServer(
+            serverId = 2L,
+            name = "Media Box",
+            host = "10.0.0.12",
+            port = 32400,
+            token = "tok",
+            machineIdentifier = "m-2"
+        )
+        every {
+            WorkScheduler.scheduleOneOffPlexSync(context = context, serverId = 2L)
+        } throws java.io.IOException("Connection timeout")
+
+        val viewModel = createViewModel()
         viewModel.syncServer(server)
         testDispatcher.scheduler.advanceUntilIdle()
 

@@ -415,7 +415,8 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_54_55,
                         AppDatabaseMigrations.MIGRATION_55_56,
                         AppDatabaseMigrations.MIGRATION_56_57,
-                        AppDatabaseMigrations.MIGRATION_57_58
+                        AppDatabaseMigrations.MIGRATION_57_58,
+                        AppDatabaseMigrations.MIGRATION_58_59
                     )
                     .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
