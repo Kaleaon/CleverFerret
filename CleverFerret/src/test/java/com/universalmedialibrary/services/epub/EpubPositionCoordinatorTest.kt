@@ -2,11 +2,13 @@ package com.universalmedialibrary.services.epub
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.universalmedialibrary.data.local.dao.BookmarkDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.entity.Bookmark
-import com.universalmedialibrary.data.local.entity.ReadingProgress
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -42,21 +44,30 @@ class EpubPositionCoordinatorTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private lateinit var readingProgressDao: ReadingProgressDao
+    private lateinit var mediaProgressDao: MediaProgressDao
+    private lateinit var progressSyncJournalDao: ProgressSyncJournalDao
     private lateinit var bookmarkDao: BookmarkDao
-    private lateinit var progressFlow: MutableStateFlow<ReadingProgress?>
+    private lateinit var progressFlow: MutableStateFlow<MediaProgress?>
     private lateinit var coordinator: EpubPositionCoordinator
 
     @Before
     fun setup() {
-        readingProgressDao = mockk(relaxed = true)
+        mediaProgressDao = mockk(relaxed = true)
+        progressSyncJournalDao = mockk(relaxed = true)
         bookmarkDao = mockk(relaxed = true)
         progressFlow = MutableStateFlow(null)
 
-        every { readingProgressDao.getProgress(BOOK_ITEM_ID) } returns progressFlow
-        coEvery { readingProgressDao.upsert(any()) } answers {
+        every { mediaProgressDao.getProgressByItemId(BOOK_ITEM_ID.toString()) } returns progressFlow
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(BOOK_ITEM_ID.toString()) } answers {
+            progressFlow.value
+        }
+        coEvery { mediaProgressDao.getProgressSnapshot(BOOK_ITEM_ID.toString(), any()) } answers {
+            progressFlow.value
+        }
+        coEvery { mediaProgressDao.upsertProgress(any()) } answers {
             progressFlow.value = firstArg()
         }
+        coEvery { progressSyncJournalDao.getLatestSequenceNumber(any()) } returns 0L
 
         val dataStoreFile = File(tempFolder.newFolder("ds"), "epub_positions.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create(
@@ -64,8 +75,12 @@ class EpubPositionCoordinatorTest {
             produceFile = { dataStoreFile }
         )
 
+        val unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = progressSyncJournalDao
+        )
         coordinator = EpubPositionCoordinator(
-            readingProgressRepository = ReadingProgressRepository(readingProgressDao),
+            readingProgressRepository = ReadingProgressRepository(unifiedProgressRepository),
             bookmarkRepository = BookmarkRepository(bookmarkDao),
             fallbackDataStore = dataStore
         )
@@ -84,7 +99,7 @@ class EpubPositionCoordinatorTest {
         assertNotNull(stored)
         assertEquals(CHAPTER_FOUR_INDEX + 1, stored!!.currentChapter)
         assertEquals(CHAPTER_FOUR_INDEX + 1, stored.currentPage)
-        assertEquals(HALFWAY_BASIS_POINTS, stored.currentPosition)
+        assertEquals(HALFWAY_BASIS_POINTS, stored.positionMs)
         assertNotNull(stored.locator)
 
         val restored = coordinator.loadPosition(itemId = BOOK_ITEM_ID)
@@ -95,12 +110,13 @@ class EpubPositionCoordinatorTest {
 
     @Test
     fun loadPosition_legacyRoomRowWithoutLocator_fallsBackToChapterAndBasisPoints() = runTest {
-        progressFlow.value = ReadingProgress(
-            itemId = BOOK_ITEM_ID,
+        progressFlow.value = MediaProgress(
+            mediaItemId = BOOK_ITEM_ID.toString(),
+            mediaType = "BOOK",
             currentPage = CHAPTER_FOUR_INDEX + 1,
             currentChapter = CHAPTER_FOUR_INDEX + 1,
-            currentPosition = LEGACY_BASIS_POINTS,
-            percentage = 35f,
+            positionMs = LEGACY_BASIS_POINTS,
+            percentage = 0.35f,
             locator = null
         )
 
@@ -123,7 +139,7 @@ class EpubPositionCoordinatorTest {
             scrollRatio = HALFWAY_RATIO
         )
 
-        coVerify(exactly = 0) { readingProgressDao.upsert(any()) }
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
 
         val restored = coordinator.loadPosition(itemId = null, fallbackUri = standaloneUri)
         assertNotNull(restored)

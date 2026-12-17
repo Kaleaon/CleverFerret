@@ -32,7 +32,6 @@ interface MediaProgressDao {
 
     @Query("SELECT * FROM media_progress WHERE mediaItemId IN (:mediaItemIds) ORDER BY lastUpdated DESC")
     fun getProgressForItems(mediaItemIds: List<String>): Flow<List<MediaProgress>>
-
     @Query(
         "SELECT * FROM media_progress " +
             "WHERE isCompleted = 0 AND (percentage > 0 OR positionMs > 0 OR currentPage > 0) " +
@@ -81,6 +80,9 @@ interface MediaProgressDao {
 
     @Query("DELETE FROM media_progress WHERE mediaItemId = :mediaItemId AND mediaType = :mediaType")
     suspend fun deleteProgress(mediaItemId: String, mediaType: String)
+
+    @Query("DELETE FROM media_progress WHERE mediaItemId = :mediaItemId")
+    suspend fun deleteProgressByItemId(mediaItemId: String)
 
     companion object {
         const val DEFAULT_RECENT_LIMIT = 10

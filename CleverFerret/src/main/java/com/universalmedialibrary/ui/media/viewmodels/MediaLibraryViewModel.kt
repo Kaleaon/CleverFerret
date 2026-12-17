@@ -13,6 +13,7 @@ import com.universalmedialibrary.data.local.entity.MediaItem as DbMediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.RadioStation
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.AudiobookRepository
 import com.universalmedialibrary.data.repository.BookRepository
 import com.universalmedialibrary.data.repository.ComicRepository
@@ -69,7 +70,7 @@ class MediaLibraryViewModel @Inject constructor(
     private val podcastRepository: PodcastRepository,
     private val podcastEpisodeDao: PodcastEpisodeDao,
     private val radioStationDao: RadioStationDao,
-    private val mediaProgressDao: MediaProgressDao,
+    private val unifiedProgressRepository: UnifiedProgressRepository,
     private val metadataDao: MetadataDao,
     private val mediaItemDao: MediaItemDao,
     private val unifiedCollectionRepository: UnifiedCollectionRepository
@@ -408,28 +409,17 @@ class MediaLibraryViewModel @Inject constructor(
         val defaultMediaType = _mediaType.value.name
         selectedIds.mapNotNull { it.toLongOrNull() }.forEach { itemId ->
             val itemIdKey = itemId.toString()
-            val existing = mediaProgressDao.getProgressByItemIdSnapshot(itemIdKey)
+            val existing = unifiedProgressRepository.getProgressByItemIdSnapshot(itemIdKey)
             val targetCompleted = !(existing?.isCompleted ?: false)
-            if (existing != null) {
-                mediaProgressDao.upsertProgress(
-                    existing.copy(
-                        isCompleted = targetCompleted,
-                        percentage = if (targetCompleted) 1f else 0f,
-                        lastUpdated = now
-                    )
-                )
-            } else {
-                val resolvedType = mediaItemDao.getMediaItemById(itemId)?.mediaType ?: defaultMediaType
-                mediaProgressDao.upsertProgress(
-                    MediaProgress(
-                        mediaItemId = itemIdKey,
-                        mediaType = resolvedType,
-                        percentage = 1f,
-                        isCompleted = true,
-                        lastUpdated = now
-                    )
-                )
-            }
+            val resolvedType = existing?.mediaType
+                ?: mediaItemDao.getMediaItemById(itemId)?.mediaType
+                ?: defaultMediaType
+            unifiedProgressRepository.markCompleted(
+                mediaItemId = itemIdKey,
+                mediaType = resolvedType,
+                isCompleted = targetCompleted,
+                lastUpdated = now
+            )
         }
     }
 
@@ -518,7 +508,7 @@ class MediaLibraryViewModel @Inject constructor(
                 musicRepository.albums,
                 musicRepository.tracks,
                 mediaRepository.getMediaItemsByType("MUSIC_TRACK"),
-                mediaProgressDao.getAllProgress()
+                unifiedProgressRepository.getAllProgress()
             ) { albums, tracks, dbTracks, progressList ->
                 val isDbBacked = albums.isEmpty() && tracks.isEmpty()
                 val entries = when {
@@ -564,7 +554,7 @@ class MediaLibraryViewModel @Inject constructor(
         params: Params
     ): Flow<LoadedLibraryItems> = combine(
         itemsFlow,
-        mediaProgressDao.getAllProgress()
+        unifiedProgressRepository.getAllProgress()
     ) { items, progressList ->
         val entries = mapDbEntries(items, progressList, params.mediaType)
         LoadedLibraryItems(
@@ -585,12 +575,20 @@ class MediaLibraryViewModel @Inject constructor(
         if (items.isEmpty()) return emptyList()
 
         val itemIds = items.map { it.itemId }
-        val progressByItem = buildMap<Long, MediaProgress> {
+        val progressByKey = buildMap<Pair<String, String>, MediaProgress> {
             for (progress in progressList) {
-                val id = progress.mediaItemId.toLongOrNull() ?: continue
-                val existing = this[id]
+                val key = progress.mediaItemId to progress.mediaType.uppercase()
+                val existing = this[key]
                 if (existing == null || progress.lastUpdated > existing.lastUpdated) {
-                    this[id] = progress
+                    this[key] = progress
+                }
+            }
+        }
+        val progressByItem = buildMap<String, MediaProgress> {
+            for (progress in progressList) {
+                val existing = this[progress.mediaItemId]
+                if (existing == null || progress.lastUpdated > existing.lastUpdated) {
+                    this[progress.mediaItemId] = progress
                 }
             }
         }
@@ -606,7 +604,8 @@ class MediaLibraryViewModel @Inject constructor(
 
         return items.map { db ->
             val metadata = commonByItem[db.itemId]
-            val progressRow = progressByItem[db.itemId]
+            val itemKey = db.itemId.toString()
+            val progressRow = progressByKey[itemKey to db.mediaType.uppercase()] ?: progressByItem[itemKey]
             val book = booksByItem[db.itemId]
             val movie = moviesByItem[db.itemId]
             val track = tracksByItem[db.itemId]

@@ -6,6 +6,7 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.PodcastEpisodeDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.dao.RadioStationDao
 import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.FanfictionStoryEntity
@@ -21,6 +22,7 @@ import com.universalmedialibrary.data.repository.ComicRepository
 import com.universalmedialibrary.data.repository.MediaRepository
 import com.universalmedialibrary.data.repository.MusicRepository
 import com.universalmedialibrary.data.repository.UnifiedCollectionRepository
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.VideoRepository
 import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
@@ -63,6 +65,8 @@ class MediaLibraryViewModelTest {
     private lateinit var podcastEpisodeDao: PodcastEpisodeDao
     private lateinit var radioStationDao: RadioStationDao
     private lateinit var mediaProgressDao: MediaProgressDao
+    private lateinit var progressSyncJournalDao: ProgressSyncJournalDao
+    private lateinit var unifiedProgressRepository: UnifiedProgressRepository
     private lateinit var metadataDao: MetadataDao
     private lateinit var mediaItemDao: MediaItemDao
     private lateinit var unifiedCollectionRepository: UnifiedCollectionRepository
@@ -81,6 +85,11 @@ class MediaLibraryViewModelTest {
         podcastEpisodeDao = mockk(relaxed = true)
         radioStationDao = mockk(relaxed = true)
         mediaProgressDao = mockk(relaxed = true)
+        progressSyncJournalDao = mockk(relaxed = true)
+        unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = progressSyncJournalDao
+        )
         metadataDao = mockk(relaxed = true)
         mediaItemDao = mockk(relaxed = true)
         unifiedCollectionRepository = mockk(relaxed = true)
@@ -110,6 +119,8 @@ class MediaLibraryViewModelTest {
         coEvery { metadataDao.getMetadataCommonBatch(any()) } returns emptyList()
         coEvery { metadataDao.getCreatorsBatch(any()) } returns emptyList()
         coEvery { mediaProgressDao.getProgressByItemIdSnapshot(any()) } returns null
+        coEvery { mediaProgressDao.getProgressSnapshot(any(), any()) } returns null
+        coEvery { progressSyncJournalDao.getLatestSequenceNumber(any()) } returns null
     }
 
     @After
@@ -129,7 +140,7 @@ class MediaLibraryViewModelTest {
         podcastRepository = podcastRepository,
         podcastEpisodeDao = podcastEpisodeDao,
         radioStationDao = radioStationDao,
-        mediaProgressDao = mediaProgressDao,
+        unifiedProgressRepository = unifiedProgressRepository,
         metadataDao = metadataDao,
         mediaItemDao = mediaItemDao,
         unifiedCollectionRepository = unifiedCollectionRepository
@@ -380,6 +391,7 @@ class MediaLibraryViewModelTest {
         viewModel.bulkMarkCompleted()
         advanceUntilIdle()
         coVerify { mediaProgressDao.upsertProgress(match { it.mediaItemId == "101" && it.isCompleted }) }
+        coVerify { progressSyncJournalDao.insert(match { it.itemId == "101" && it.actionType == UnifiedProgressRepository.ACTION_STOP }) }
 
         viewModel.enterSelectionMode("101")
         viewModel.bulkAddToCollection(10L)

@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.services.exoplayer.ExoPlayerCacheFactory
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -21,15 +23,20 @@ class UniversalMediaPlayerServiceProgressTest {
 
     private fun createService(
         mediaProgressDao: MediaProgressDao,
+        progressSyncJournalDao: ProgressSyncJournalDao = mockk(relaxed = true),
         testDispatcher: TestDispatcher,
         clockProvider: () -> Long
     ): UniversalMediaPlayerService {
+        val unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = progressSyncJournalDao
+        )
         return UniversalMediaPlayerService(
             context = mockk<Context>(relaxed = true),
             mediaSessionManager = mockk<MediaSessionManager>(relaxed = true),
             mediaContentResolver = mockk<MediaContentResolver>(relaxed = true),
             exoPlayerCacheFactory = mockk<ExoPlayerCacheFactory>(relaxed = true),
-            mediaProgressDao = mediaProgressDao
+            unifiedProgressRepository = unifiedProgressRepository
         ).apply {
             ioDispatcher = testDispatcher
             mainDispatcherProvider = { testDispatcher }
@@ -43,10 +50,12 @@ class UniversalMediaPlayerServiceProgressTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var currentTime = 10_000L
         val mediaProgressDao = mockk<MediaProgressDao>(relaxed = true)
+        val progressSyncJournalDao = mockk<ProgressSyncJournalDao>(relaxed = true)
         val captured = mutableListOf<MediaProgress>()
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(any()) } returns null
         coEvery { mediaProgressDao.upsertProgress(capture(captured)) } returns Unit
 
-        val service = createService(mediaProgressDao, dispatcher) { currentTime }
+        val service = createService(mediaProgressDao, progressSyncJournalDao, dispatcher) { currentTime }
         val audiobook = MediaItem(
             itemId = 101L,
             libraryId = 1L,
@@ -84,6 +93,7 @@ class UniversalMediaPlayerServiceProgressTest {
         assertThat(third).isTrue()
 
         coVerify(exactly = 2) { mediaProgressDao.upsertProgress(any()) }
+        coVerify(exactly = 2) { progressSyncJournalDao.insert(any()) }
         assertThat(captured[0].positionMs).isEqualTo(30_000L)
         assertThat(captured[0].percentage).isWithin(0.001f).of(0.25f)
         assertThat(captured[1].positionMs).isEqualTo(35_000L)
@@ -94,10 +104,12 @@ class UniversalMediaPlayerServiceProgressTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var currentTime = 20_000L
         val mediaProgressDao = mockk<MediaProgressDao>(relaxed = true)
+        val progressSyncJournalDao = mockk<ProgressSyncJournalDao>(relaxed = true)
         val captured = mutableListOf<MediaProgress>()
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(any()) } returns null
         coEvery { mediaProgressDao.upsertProgress(capture(captured)) } returns Unit
 
-        val service = createService(mediaProgressDao, dispatcher) { currentTime }
+        val service = createService(mediaProgressDao, progressSyncJournalDao, dispatcher) { currentTime }
         val video = MediaItem(
             itemId = 202L,
             libraryId = 1L,

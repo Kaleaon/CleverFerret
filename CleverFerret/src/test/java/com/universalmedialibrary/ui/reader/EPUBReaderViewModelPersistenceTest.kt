@@ -5,15 +5,17 @@ import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.ReaderSettings
 import com.universalmedialibrary.data.local.entity.ReaderSettingsEntity
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
 import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
@@ -64,14 +66,15 @@ class EPUBReaderViewModelPersistenceTest {
     private lateinit var epubReaderService: EpubReaderService
     private lateinit var annotationService: AnnotationService
     private lateinit var readerSettingsRepository: ReaderSettingsRepository
-    private lateinit var readingProgressDao: ReadingProgressDao
+    private lateinit var mediaProgressDao: MediaProgressDao
+    private lateinit var progressSyncJournalDao: ProgressSyncJournalDao
     private lateinit var bookmarkDao: BookmarkDao
     private lateinit var mediaItemDao: MediaItemDao
     private lateinit var readingProgressRepository: ReadingProgressRepository
     private lateinit var bookmarkRepository: BookmarkRepository
     private lateinit var coordinator: EpubPositionCoordinator
     private lateinit var readerStateFlow: MutableStateFlow<EpubReaderState>
-    private lateinit var progressFlow: MutableStateFlow<ReadingProgress?>
+    private lateinit var progressFlow: MutableStateFlow<MediaProgress?>
     private val storedBookmarks = mutableListOf<Bookmark>()
 
     private val chapters = listOf(
@@ -86,7 +89,8 @@ class EPUBReaderViewModelPersistenceTest {
         epubReaderService = mockk(relaxed = true)
         annotationService = mockk(relaxed = true)
         readerSettingsRepository = mockk(relaxed = true)
-        readingProgressDao = mockk(relaxed = true)
+        mediaProgressDao = mockk(relaxed = true)
+        progressSyncJournalDao = mockk(relaxed = true)
         bookmarkDao = mockk(relaxed = true)
         mediaItemDao = mockk(relaxed = true)
         readerStateFlow = MutableStateFlow(EpubReaderState())
@@ -100,13 +104,24 @@ class EPUBReaderViewModelPersistenceTest {
         )
         every { readerSettingsRepository.getCustomFontsFlow() } returns MutableStateFlow(emptyList())
 
-        every { readingProgressDao.getProgress(LIBRARY_ITEM_ID) } returns progressFlow
-        coEvery { readingProgressDao.upsert(any()) } answers {
+        every { mediaProgressDao.getProgressByItemId(LIBRARY_ITEM_ID.toString()) } returns progressFlow
+        coEvery { mediaProgressDao.getProgressByItemIdSnapshot(LIBRARY_ITEM_ID.toString()) } answers {
+            progressFlow.value
+        }
+        coEvery { mediaProgressDao.getProgressSnapshot(LIBRARY_ITEM_ID.toString(), any()) } answers {
+            progressFlow.value
+        }
+        coEvery { mediaProgressDao.upsertProgress(any()) } answers {
             progressFlow.value = firstArg()
         }
+        coEvery { progressSyncJournalDao.getLatestSequenceNumber(any()) } returns 0L
         configureBookmarkAndReaderMocks()
 
-        readingProgressRepository = ReadingProgressRepository(readingProgressDao)
+        val unifiedProgressRepository = UnifiedProgressRepository(
+            mediaProgressDao = mediaProgressDao,
+            progressSyncJournalDao = progressSyncJournalDao
+        )
+        readingProgressRepository = ReadingProgressRepository(unifiedProgressRepository)
         bookmarkRepository = BookmarkRepository(bookmarkDao)
         val dataStoreFile = File(tempFolder.newFolder("epub_vm_ds"), "positions.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create(
@@ -225,7 +240,7 @@ class EPUBReaderViewModelPersistenceTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isCurrentChapterBookmarked)
-        coVerify(exactly = 0) { readingProgressDao.upsert(any()) }
+        coVerify(exactly = 0) { mediaProgressDao.upsertProgress(any()) }
         coVerify(exactly = 0) { bookmarkDao.insertBookmark(any()) }
 
         // Reopen external URI and confirm fallback store restores chapter, scroll ratio, and bookmark

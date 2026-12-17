@@ -246,6 +246,12 @@ object ServicesModule {
 
     @Provides
     @Singleton
+    fun provideCloudSyncTransport(
+        webDavSyncTransport: com.universalmedialibrary.services.sync.WebDavSyncTransport
+    ): com.universalmedialibrary.services.sync.CloudSyncTransport = webDavSyncTransport
+
+    @Provides
+    @Singleton
     fun provideComprehensiveMetadataService(
         realMetadataService: com.universalmedialibrary.services.metadata.RealMetadataService,
         movieTrailerService: com.universalmedialibrary.services.metadata.MovieTrailerService,
