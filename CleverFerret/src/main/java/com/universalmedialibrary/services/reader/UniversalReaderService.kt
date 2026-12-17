@@ -1,12 +1,9 @@
 package com.universalmedialibrary.services.reader
 
 import android.content.Context
-import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
 import com.universalmedialibrary.data.local.dao.MediaProgressDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.MediaProgress
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.services.epub.EpubChapter
 import com.universalmedialibrary.services.epub.EpubProgress
 import com.universalmedialibrary.services.epub.EpubReaderEngine
@@ -40,7 +37,6 @@ import com.universalmedialibrary.services.reading.ReadingAnalyticsService
 class EnhancedUniversalReaderService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val readerEngineFactory: ReaderEngineFactory,
-    private val readingProgressDao: ReadingProgressDao,
     private val mediaProgressDao: MediaProgressDao,
     private val readingAnalyticsService: ReadingAnalyticsService
 ) {
@@ -244,14 +240,17 @@ class EnhancedUniversalReaderService @Inject constructor(
 
     private suspend fun loadReadingProgress(bookId: Long): Float? {
         try {
-            val progress = readingProgressDao.getProgress(bookId).first()
+            val mediaType = resolveMediaType(currentFormat)
+            val progress = mediaProgressDao.getProgressSnapshot(bookId.toString(), mediaType)
+                ?: mediaProgressDao.getProgressByItemIdSnapshot(bookId.toString())
             progress?.let {
-                // Parse the saved locator and navigate to it
-                val locator = gson.fromJson(it.locator ?: "{}", Locator::class.java)
-                currentEngine?.goTo(locator)
-                return it.percentage
+                if (!it.locator.isNullOrBlank()) {
+                    val locator = gson.fromJson(it.locator, Locator::class.java)
+                    currentEngine?.goTo(locator)
+                }
+                return it.normalizedPercentage()
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Failed to load progress, start from beginning
         }
         return null
@@ -288,26 +287,10 @@ class EnhancedUniversalReaderService @Inject constructor(
                     currentChapter = currentChapter,
                     percentage = progressPercentage,
                     isCompleted = isCompleted,
-                    lastUpdated = timestamp
+                    lastUpdated = timestamp,
+                    locator = locatorJson
                 )
                 mediaProgressDao.upsertProgress(mediaProgress)
-
-                // Keep legacy ReadingProgress table updated for backwards compatibility
-                try {
-                    val progress = ReadingProgress(
-                        itemId = currentBookId,
-                        currentPage = currentPage,
-                        currentChapter = currentChapter.coerceAtLeast(1),
-                        percentage = progressPercentage,
-                        isCompleted = isCompleted,
-                        locator = locatorJson,
-                        lastUpdate = timestamp,
-                        lastModified = timestamp
-                    )
-                    readingProgressDao.upsert(progress)
-                } catch (_: SQLiteConstraintException) {
-                    // Foreign key constraint failed - media item may not exist in media_items
-                }
 
                 progressPercentage
             } catch (_: Exception) {

@@ -3,27 +3,38 @@ package com.universalmedialibrary.ui.media.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.MediaTypeCategory
 import com.universalmedialibrary.data.local.entity.DownloadedStory
 import com.universalmedialibrary.data.local.entity.UnifiedTag
-import com.universalmedialibrary.data.repository.MediaItemWithMetadata
-import com.universalmedialibrary.data.repository.SearchRepository
 import com.universalmedialibrary.data.repository.StoryRepository
 import com.universalmedialibrary.data.repository.TagRepository
 import com.universalmedialibrary.services.search.EngineSearchResult
+import com.universalmedialibrary.services.search.EngineSearchResults
 import com.universalmedialibrary.services.search.UniversalSearchEngine
+import com.universalmedialibrary.services.search.UniversalSearchFacets
+import com.universalmedialibrary.services.search.UniversalSearchFilters
 import com.universalmedialibrary.services.search.UniversalSearchQuery
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import java.net.URLDecoder
 import javax.inject.Inject
 
 data class UniversalSearchAndDiscoveryUiState(
     val query: String = "",
     val selectedTags: Set<String> = emptySet(),
-    val selectedType: String = "ALL",
-    val libraryResults: List<MediaItemWithMetadata> = emptyList(),
+    val selectedType: String = MediaTypeCategory.ALL,
+    val libraryResults: List<EngineSearchResult> = emptyList(),
+    val facets: UniversalSearchFacets? = null,
     val storyResults: List<DownloadedStory> = emptyList(),
     val tagResults: List<UnifiedTag> = emptyList(),
     val popularTags: List<UnifiedTag> = emptyList(),
@@ -35,40 +46,36 @@ data class UniversalSearchAndDiscoveryUiState(
 @HiltViewModel
 class UniversalSearchViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
-    private val searchRepository: SearchRepository,
     private val storyRepository: StoryRepository,
     private val tagRepository: TagRepository,
     private val universalSearchEngine: UniversalSearchEngine
 ) : ViewModel() {
 
-    private val initialQuery: String = savedStateHandle.get<String>("query")?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: ""
-    private val initialTagsRaw: String = savedStateHandle.get<String>("tags")?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: ""
-    private val initialType: String = savedStateHandle.get<String>("type")?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: "ALL"
+    private val initialQuery: String = decodeParam(savedStateHandle.get<String>("query"))
+    private val initialTagsRaw: String = decodeParam(savedStateHandle.get<String>("tags"))
+    private val initialType: String = MediaTypeCategory.normalizeDiscoveryCategory(
+        decodeParam(savedStateHandle.get<String>("type"))
+    )
 
     private val _query = MutableStateFlow(initialQuery)
     val query: StateFlow<String> = _query.asStateFlow()
 
-    private val initialTagSet = initialTagsRaw
-        .split(",")
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .toSet()
+    private val initialTagSet: Set<String> = parseTagRouteParam(initialTagsRaw)
 
     private val _selectedTags = MutableStateFlow<Set<String>>(initialTagSet)
     val selectedTags: StateFlow<Set<String>> = _selectedTags.asStateFlow()
 
-    private val _selectedType = MutableStateFlow<String>(if (initialType.isBlank()) "ALL" else initialType.uppercase())
+    private val _selectedType = MutableStateFlow(initialType)
     val selectedType: StateFlow<String> = _selectedType.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    val popularTags: StateFlow<List<UnifiedTag>> = tagRepository.getPopularTags(20)
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val popularTags: StateFlow<List<UnifiedTag>> = tagRepository.getPopularTags(POPULAR_TAG_LIMIT)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     val uiState: StateFlow<UniversalSearchAndDiscoveryUiState> = combine(
-        _query.debounce(250L).onStart { emit(_query.value) },
+        _query.debounce(DEBOUNCE_MS).onStart { emit(_query.value) },
         _selectedTags,
         _selectedType,
         popularTags
@@ -76,45 +83,16 @@ class UniversalSearchViewModel @Inject constructor(
         _isLoading.value = true
         val startTime = System.currentTimeMillis()
 
-        // Concurrent multi-repository cross-domain search execution
-        val mediaResults = runCatching {
-            searchRepository.searchMedia(
-                query = currentQuery,
-                mediaTypes = if (typeFilter != "ALL" && typeFilter != "WEB_FICTION" && typeFilter != "TAGS") listOf(typeFilter) else emptyList()
-            )
-        }.getOrDefault(emptyList())
+        val engineResponse = runCatching {
+            searchLocalMedia(currentQuery, tags, typeFilter)
+        }.getOrNull()
 
         val stories = runCatching {
-            if (typeFilter == "ALL" || typeFilter == "WEB_FICTION") {
-                val allStories = storyRepository.getAllStories().first()
-                allStories.filter { story ->
-                    val queryMatches = currentQuery.isBlank() ||
-                            story.title.contains(currentQuery, ignoreCase = true) ||
-                            story.author.contains(currentQuery, ignoreCase = true) ||
-                            (story.description?.contains(currentQuery, ignoreCase = true) == true)
-
-                    val tagMatches = tags.isEmpty() || tags.any { tag ->
-                        story.tags.any { it.contains(tag, ignoreCase = true) } ||
-                                (story.fandom?.contains(tag, ignoreCase = true) == true)
-                    }
-
-                    queryMatches && tagMatches
-                }
-            } else {
-                emptyList()
-            }
+            searchWebFictionStories(currentQuery, tags, typeFilter)
         }.getOrDefault(emptyList())
 
         val tagList = runCatching {
-            if (typeFilter == "ALL" || typeFilter == "TAGS") {
-                if (currentQuery.isNotBlank()) {
-                    tagRepository.searchTags(currentQuery).first()
-                } else {
-                    popular
-                }
-            } else {
-                emptyList()
-            }
+            searchMatchingTags(currentQuery, typeFilter, popular)
         }.getOrDefault(emptyList())
 
         val duration = System.currentTimeMillis() - startTime
@@ -124,23 +102,94 @@ class UniversalSearchViewModel @Inject constructor(
             query = currentQuery,
             selectedTags = tags,
             selectedType = typeFilter,
-            libraryResults = mediaResults,
+            libraryResults = engineResponse?.results.orEmpty(),
+            facets = engineResponse?.facets,
             storyResults = stories,
             tagResults = tagList,
             popularTags = popular,
             isLoading = false,
             searchTimeMs = duration
         )
-    }.flowOn(Dispatchers.IO)
-        .stateIn(
+    }.stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             UniversalSearchAndDiscoveryUiState(
                 query = initialQuery,
                 selectedTags = initialTagSet,
-                selectedType = if (initialType.isBlank()) "ALL" else initialType.uppercase()
+                selectedType = initialType
             )
         )
+
+    private suspend fun searchLocalMedia(
+        currentQuery: String,
+        tags: Set<String>,
+        typeFilter: String
+    ): EngineSearchResults? {
+        if (typeFilter == MediaTypeCategory.WEB_FICTION || typeFilter == MediaTypeCategory.TAGS) {
+            return null
+        }
+        val normalizedTagNames = tags.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        val resolvedTagIds = if (normalizedTagNames.isNotEmpty()) {
+            val matchedTags = tagRepository.getTagsByNames(normalizedTagNames)
+            val matchedByLowerName = matchedTags.associateBy { it.name.trim().lowercase() }
+            if (currentQuery.isBlank() && normalizedTagNames.any { it !in matchedByLowerName }) {
+                return null
+            }
+            normalizedTagNames.mapNotNull { matchedByLowerName[it]?.tagId }
+        } else {
+            emptyList()
+        }
+
+        val expandedTypes = MediaTypeCategory.expandCategory(typeFilter)
+        return universalSearchEngine.search(
+            UniversalSearchQuery(
+                textQuery = currentQuery,
+                mediaTypes = expandedTypes,
+                tagIds = resolvedTagIds,
+                filters = UniversalSearchFilters(tags = normalizedTagNames),
+                saveToHistory = false
+            )
+        )
+    }
+
+    private suspend fun searchWebFictionStories(
+        currentQuery: String,
+        tags: Set<String>,
+        typeFilter: String
+    ): List<DownloadedStory> {
+        if (typeFilter != MediaTypeCategory.ALL && typeFilter != MediaTypeCategory.WEB_FICTION) {
+            return emptyList()
+        }
+        val allStories = storyRepository.getAllStories().first()
+        return allStories.filter { story ->
+            val queryMatches = currentQuery.isBlank() ||
+                story.title.contains(currentQuery, ignoreCase = true) ||
+                story.author.contains(currentQuery, ignoreCase = true) ||
+                (story.description?.contains(currentQuery, ignoreCase = true) == true)
+
+            val tagMatches = tags.isEmpty() || tags.all { tag ->
+                story.tags.any { it.contains(tag, ignoreCase = true) } ||
+                    (story.fandom?.contains(tag, ignoreCase = true) == true)
+            }
+
+            queryMatches && tagMatches
+        }
+    }
+
+    private suspend fun searchMatchingTags(
+        currentQuery: String,
+        typeFilter: String,
+        popular: List<UnifiedTag>
+    ): List<UnifiedTag> {
+        if (typeFilter != MediaTypeCategory.ALL && typeFilter != MediaTypeCategory.TAGS) {
+            return emptyList()
+        }
+        return if (currentQuery.isNotBlank()) {
+            tagRepository.searchTags(currentQuery).first()
+        } else {
+            popular
+        }
+    }
 
     fun updateQuery(newQuery: String) {
         _query.value = newQuery
@@ -157,12 +206,30 @@ class UniversalSearchViewModel @Inject constructor(
     }
 
     fun selectType(type: String?) {
-        _selectedType.value = type?.uppercase() ?: "ALL"
+        _selectedType.value = MediaTypeCategory.normalizeDiscoveryCategory(type)
     }
 
     fun clearAll() {
         _query.value = ""
         _selectedTags.value = emptySet()
-        _selectedType.value = "ALL"
+        _selectedType.value = MediaTypeCategory.ALL
+    }
+
+    companion object {
+        private const val DEBOUNCE_MS = 250L
+        private const val STOP_TIMEOUT_MS = 5000L
+        private const val POPULAR_TAG_LIMIT = 20
+
+        internal fun parseTagRouteParam(raw: String): Set<String> {
+            return raw.split(',', '|')
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toSet()
+        }
+
+        private fun decodeParam(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+        }
     }
 }

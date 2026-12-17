@@ -26,6 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.universalmedialibrary.data.local.entity.ReaderSettings
@@ -35,6 +38,7 @@ import com.universalmedialibrary.ui.reader.typography.ReaderFontPicker
 import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerCallbacks
 import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerState
 import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
+import com.universalmedialibrary.ui.reader.typography.WebViewScrollPositionHelper
 import java.util.Locale
 
 private val SEARCH_RESULTS_MAX_HEIGHT = 280.dp
@@ -71,16 +75,43 @@ fun EPUBReaderScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var isBookmarked by remember { mutableStateOf(false) }
+    var isRestoringScroll by remember { mutableStateOf(false) }
+    var targetScrollRatio by remember { mutableFloatStateOf(readerState.pendingScrollRatio) }
 
-    // WebView reference for JavaScript interaction
+    // WebView reference for lifecycle cleanup and native scroll restoration
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Clean up WebView to prevent memory leaks
+    LaunchedEffect(readerState.scrollRestoreVersion) {
+        targetScrollRatio = readerState.pendingScrollRatio
+        webView?.let { view ->
+            WebViewScrollPositionHelper.restoreScrollRatio(
+                webView = view,
+                targetRatio = targetScrollRatio,
+                onRestoreStarted = { isRestoringScroll = true },
+                onRestoreFinished = { isRestoringScroll = false }
+            )
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushReadingProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Clean up WebView to prevent memory leaks and flush reading progress
     DisposableEffect(Unit) {
         onDispose {
             viewModel.closeReader()
             webView?.apply {
+                setOnScrollChangeListener(null)
                 loadUrl("about:blank")
                 clearHistory()
                 clearCache(true)
@@ -134,10 +165,10 @@ fun EPUBReaderScreen(
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                     IconButton(onClick = {
-                        isBookmarked = !isBookmarked
+                        viewModel.toggleBookmark()
                     }) {
                         Icon(
-                            if (isBookmarked) Icons.Default.Bookmark
+                            if (readerState.isCurrentChapterBookmarked) Icons.Default.Bookmark
                             else Icons.Default.BookmarkBorder,
                             contentDescription = "Bookmark"
                         )
@@ -226,7 +257,17 @@ fun EPUBReaderScreen(
                             WebView(ctx).apply {
                                 webViewClient = CustomFontWebViewClient(
                                     context = ctx,
-                                    fontsProvider = { latestCustomFonts }
+                                    fontsProvider = { latestCustomFonts },
+                                    onPageFinishedCallback = { finishedView, _ ->
+                                        finishedView?.let { view ->
+                                            WebViewScrollPositionHelper.restoreScrollRatio(
+                                                webView = view,
+                                                targetRatio = targetScrollRatio,
+                                                onRestoreStarted = { isRestoringScroll = true },
+                                                onRestoreFinished = { isRestoringScroll = false }
+                                            )
+                                        }
+                                    }
                                 )
                                 settings.apply {
                                     // Security hardening - disable JS and file access
@@ -250,6 +291,14 @@ fun EPUBReaderScreen(
                                     mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     safeBrowsingEnabled = true
                                 }
+                                WebViewScrollPositionHelper.attachScrollListener(
+                                    webView = this,
+                                    isRestoring = { isRestoringScroll },
+                                    onScrollRatioChanged = { ratio ->
+                                        targetScrollRatio = ratio
+                                        viewModel.onScrollRatioChanged(ratio)
+                                    }
+                                )
                                 webView = this
                             }
                         },
@@ -261,6 +310,7 @@ fun EPUBReaderScreen(
                                 customFonts = customFonts
                             )
                             if (view.tag != htmlContent) {
+                                isRestoringScroll = true
                                 view.tag = htmlContent
                                 view.loadDataWithBaseURL(
                                     ReaderHtmlBuilder.BASE_URL,
@@ -671,6 +721,9 @@ data class EpubReaderUiState(
     val error: String? = null,
     val currentContent: String = "",
     val chapters: List<String> = emptyList(),
+    val isCurrentChapterBookmarked: Boolean = false,
+    val pendingScrollRatio: Float = 0f,
+    val scrollRestoreVersion: Long = 0L,
     val searchQuery: String = "",
     val searchResults: List<SearchResult> = emptyList(),
     val isSearching: Boolean = false,

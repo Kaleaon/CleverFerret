@@ -30,7 +30,7 @@ import com.universalmedialibrary.ui.media.theme.*
 import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
 import com.universalmedialibrary.ui.reader.typography.ReaderTypefaceCache
 
-@Suppress("FunctionNaming")
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 internal fun ReaderContent(
     content: ReaderContent,
@@ -39,7 +39,10 @@ internal fun ReaderContent(
     customFonts: List<CustomFontEntity> = emptyList(),
     isComic: Boolean,
     currentPage: Int,
-    degradedWarning: String?
+    degradedWarning: String?,
+    pendingScrollRatio: Float = 0f,
+    scrollRestoreVersion: Long = 0L,
+    onScrollRatioChanged: (Float) -> Unit = {}
 ) {
     if (isComic) {
         // Comic/manga page view
@@ -53,7 +56,10 @@ internal fun ReaderContent(
                 htmlContent = content.htmlContent,
                 theme = theme,
                 typography = typography,
-                customFonts = customFonts
+                customFonts = customFonts,
+                pendingScrollRatio = pendingScrollRatio,
+                scrollRestoreVersion = scrollRestoreVersion,
+                onScrollRatioChanged = onScrollRatioChanged
             )
         } else {
             val resolvedFontFamily = remember(typography.fontFamilyKey, customFonts) {

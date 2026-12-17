@@ -1,12 +1,19 @@
 package com.universalmedialibrary.ui.reader
 
+import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.local.entity.CustomFontEntity
 import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.BookmarkRepository
 import com.universalmedialibrary.data.repository.ReaderSettingsRepository
+import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
 import com.universalmedialibrary.services.epub.EpubReaderService
+import com.universalmedialibrary.services.epub.SavedEpubPosition
 import com.universalmedialibrary.services.reader.AnnotationExportFormat
 import com.universalmedialibrary.services.reader.AnnotationService
 import com.universalmedialibrary.services.reader.SearchResult
@@ -17,11 +24,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -37,13 +46,19 @@ private const val MILLIS_PER_MINUTE = 60_000L
 private const val MILLIS_PER_DAY = 86_400_000L
 private const val SEARCH_SNIPPET_PADDING = 50
 private const val SETTINGS_STOP_TIMEOUT_MS = 5_000L
+private const val SCROLL_SAVE_DEBOUNCE_MS = 500L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
+@Suppress("LongParameterList")
 class EPUBReaderViewModel @Inject constructor(
     private val epubReaderService: EpubReaderService,
     private val annotationService: AnnotationService,
-    private val readerSettingsRepository: ReaderSettingsRepository
+    private val readerSettingsRepository: ReaderSettingsRepository,
+    private val readingProgressRepository: ReadingProgressRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val mediaItemDao: MediaItemDao,
+    private val epubPositionCoordinator: EpubPositionCoordinator
 ) : ViewModel() {
 
     internal var ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -88,6 +103,11 @@ class EPUBReaderViewModel @Inject constructor(
         )
 
     private var searchJob: Job? = null
+    private var scrollSaveJob: Job? = null
+    private var currentBookUri: String? = null
+    private var currentScrollRatio: Float = 0f
+    private var scrollRestoreCounter: Long = 0L
+    private var bookmarkedChapters: Set<Int> = emptySet()
 
     internal var currentItemId: Long = 0L
     internal var sessionStartTime: Long = 0L
@@ -106,7 +126,8 @@ class EPUBReaderViewModel @Inject constructor(
                         totalChapters = state.totalChapters,
                         error = state.error,
                         chapters = state.chapters.map { it.title },
-                        currentContent = state.currentContent.ifBlank { current.currentContent }
+                        currentContent = state.currentContent.ifBlank { current.currentContent },
+                        isCurrentChapterBookmarked = state.currentChapter in bookmarkedChapters
                     )
                 }
             }
@@ -114,24 +135,50 @@ class EPUBReaderViewModel @Inject constructor(
     }
 
     fun loadBook(bookUri: String, itemId: Long = 0L) {
-        val numericBookId = itemId.takeIf { it > 0L } ?: bookUri.toLongOrNull()?.takeIf { it > 0L }
-        _persistedMediaId.value = numericBookId
-        if (numericBookId == null) {
+        val initialNumericBookId = itemId.takeIf { it > 0L } ?: bookUri.toLongOrNull()?.takeIf { it > 0L }
+        _persistedMediaId.value = initialNumericBookId
+        if (initialNumericBookId == null) {
             _useBookSpecificSettings.value = false
         }
         viewModelScope.launch {
             closeReader()
-            _uiState.update { it.copy(error = null, isLoaded = false) }
-            val resolvedItemId = if (itemId != 0L) {
-                itemId
-            } else {
-                val code = bookUri.hashCode().toLong()
-                if (code == Long.MIN_VALUE) 0L else abs(code)
+            _uiState.update {
+                it.copy(
+                    error = null,
+                    isLoaded = false,
+                    isCurrentChapterBookmarked = false,
+                    pendingScrollRatio = 0f
+                )
             }
-            currentItemId = resolvedItemId
+            val normalizedUri = Uri.decode(bookUri).trim()
+            currentBookUri = normalizedUri
+
+            val resolvedMediaId = resolveMediaItemId(bookUri, normalizedUri, itemId)
+            _persistedMediaId.value = resolvedMediaId
+            if (resolvedMediaId == null) {
+                _useBookSpecificSettings.value = false
+            }
+
+            currentItemId = resolvedMediaId ?: computeFallbackItemId(bookUri)
+
+            val savedPosition = loadSavedPosition(resolvedMediaId, normalizedUri)
+            val initialChapter = savedPosition?.chapterIndex ?: 0
+            val restoredScrollRatio = savedPosition?.scrollRatio?.coerceIn(0f, 1f) ?: 0f
+
             val uri = parseUri(bookUri)
-            val success = epubReaderService.loadEPUB(uri)
+            val success = epubReaderService.loadEPUB(uri, initialChapter = initialChapter)
             if (success) {
+                currentScrollRatio = restoredScrollRatio
+                bookmarkedChapters = loadBookmarkedChapters(resolvedMediaId, normalizedUri)
+                val activeChapter = epubReaderService.readerState.value.currentChapter
+                val restoreVersion = ++scrollRestoreCounter
+                _uiState.update { state ->
+                    state.copy(
+                        isCurrentChapterBookmarked = activeChapter in bookmarkedChapters,
+                        pendingScrollRatio = restoredScrollRatio,
+                        scrollRestoreVersion = restoreVersion
+                    )
+                }
                 sessionStartTime = System.currentTimeMillis()
                 sessionStartProgress = calculateCurrentProgress()
                 pendingChaptersCompleted = 0
@@ -147,21 +194,80 @@ class EPUBReaderViewModel @Inject constructor(
         if (epubReaderService.nextChapter()) {
             pendingChaptersCompleted++
             recordActiveSession()
-            updateContent()
+            onChapterChanged()
         }
     }
 
     fun previousChapter() {
         if (epubReaderService.previousChapter()) {
             recordActiveSession()
-            updateContent()
+            onChapterChanged()
         }
     }
 
     fun jumpToChapter(index: Int) {
         if (epubReaderService.jumpToChapter(index)) {
             recordActiveSession()
-            updateContent()
+            onChapterChanged()
+        }
+    }
+
+    fun onScrollRatioChanged(ratio: Float) {
+        val clamped = ratio.coerceIn(0f, 1f)
+        currentScrollRatio = clamped
+        scrollSaveJob?.cancel()
+        scrollSaveJob = viewModelScope.launch {
+            delay(SCROLL_SAVE_DEBOUNCE_MS)
+            persistCurrentPosition()
+        }
+    }
+
+    fun flushReadingProgress() {
+        scrollSaveJob?.cancel()
+        scrollSaveJob = null
+        val state = epubReaderService.readerState.value
+        if (!state.isLoaded) return
+        val persistedId = _persistedMediaId.value
+        val fallbackUri = currentBookUri
+        val chapter = state.currentChapter
+        val total = state.totalChapters.coerceAtLeast(1)
+        val ratio = currentScrollRatio
+        ioScope.launch {
+            epubPositionCoordinator.savePosition(
+                itemId = persistedId,
+                fallbackUri = fallbackUri,
+                chapterIndex = chapter,
+                totalChapters = total,
+                scrollRatio = ratio
+            )
+        }
+    }
+
+    fun toggleBookmark() {
+        val state = _uiState.value
+        if (!state.isLoaded && state.totalChapters <= 0) return
+        val chapterIndex = state.currentChapter
+        val chapterTitle = state.chapters.getOrNull(chapterIndex) ?: "Chapter ${chapterIndex + 1}"
+        val persistedId = _persistedMediaId.value
+        val fallbackUri = currentBookUri
+        val ratio = currentScrollRatio
+
+        viewModelScope.launch {
+            val isNowBookmarked = toggleChapterBookmarkInternal(
+                mediaId = persistedId,
+                fallbackUri = fallbackUri,
+                chapterIndex = chapterIndex,
+                chapterTitle = chapterTitle,
+                scrollRatio = ratio
+            )
+            bookmarkedChapters = if (isNowBookmarked) {
+                bookmarkedChapters + chapterIndex
+            } else {
+                bookmarkedChapters - chapterIndex
+            }
+            _uiState.update { current ->
+                current.copy(isCurrentChapterBookmarked = current.currentChapter in bookmarkedChapters)
+            }
         }
     }
 
@@ -262,6 +368,7 @@ class EPUBReaderViewModel @Inject constructor(
     }
 
     fun closeReader() {
+        flushReadingProgress()
         recordActiveSession()
         sessionStartTime = 0L
         pendingChaptersCompleted = 0
@@ -439,9 +546,150 @@ class EPUBReaderViewModel @Inject constructor(
         return matches
     }
 
-    private fun updateContent() {
-        val content = epubReaderService.readerState.value.currentContent
-        _uiState.update { it.copy(currentContent = content) }
+    private fun onChapterChanged() {
+        scrollSaveJob?.cancel()
+        scrollSaveJob = null
+        currentScrollRatio = 0f
+        val state = epubReaderService.readerState.value
+        val restoreVersion = ++scrollRestoreCounter
+        _uiState.update { current ->
+            current.copy(
+                currentChapter = state.currentChapter,
+                currentContent = state.currentContent,
+                isCurrentChapterBookmarked = state.currentChapter in bookmarkedChapters,
+                pendingScrollRatio = 0f,
+                scrollRestoreVersion = restoreVersion
+            )
+        }
+        viewModelScope.launch {
+            persistCurrentPosition()
+        }
+    }
+
+    private suspend fun persistCurrentPosition() {
+        val state = epubReaderService.readerState.value
+        if (!state.isLoaded) return
+        epubPositionCoordinator.savePosition(
+            itemId = _persistedMediaId.value,
+            fallbackUri = currentBookUri,
+            chapterIndex = state.currentChapter,
+            totalChapters = state.totalChapters.coerceAtLeast(1),
+            scrollRatio = currentScrollRatio
+        )
+    }
+
+    private suspend fun loadSavedPosition(
+        mediaId: Long?,
+        fallbackUri: String
+    ): SavedEpubPosition? {
+        if (mediaId != null && mediaId > 0L) {
+            val roomProgress = readingProgressRepository.getProgress(mediaId).firstOrNull()
+            if (roomProgress != null) {
+                return epubPositionCoordinator.decodeProgress(roomProgress)
+            }
+        }
+        return epubPositionCoordinator.loadPosition(itemId = mediaId, fallbackUri = fallbackUri)
+    }
+
+    private suspend fun loadBookmarkedChapters(
+        mediaId: Long?,
+        fallbackUri: String
+    ): Set<Int> {
+        if (mediaId != null && mediaId > 0L) {
+            val roomChapters = bookmarkRepository.getBookmarksForItem(mediaId)
+                .mapNotNull { bookmark -> bookmark.page?.minus(1)?.takeIf { it >= 0 } }
+                .toSet()
+            if (roomChapters.isNotEmpty()) {
+                return roomChapters
+            }
+        }
+        return epubPositionCoordinator.getBookmarkedChapters(itemId = mediaId, fallbackUri = fallbackUri)
+    }
+
+    private suspend fun toggleChapterBookmarkInternal(
+        mediaId: Long?,
+        fallbackUri: String?,
+        chapterIndex: Int,
+        chapterTitle: String,
+        scrollRatio: Float
+    ): Boolean {
+        if (mediaId != null && mediaId > 0L) {
+            return try {
+                toggleRoomBookmark(mediaId, chapterIndex, chapterTitle, scrollRatio)
+            } catch (_: SQLiteConstraintException) {
+                epubPositionCoordinator.toggleChapterBookmark(
+                    itemId = null,
+                    fallbackUri = fallbackUri,
+                    chapterIndex = chapterIndex,
+                    chapterTitle = chapterTitle,
+                    scrollRatio = scrollRatio
+                )
+            }
+        }
+        return epubPositionCoordinator.toggleChapterBookmark(
+            itemId = null,
+            fallbackUri = fallbackUri,
+            chapterIndex = chapterIndex,
+            chapterTitle = chapterTitle,
+            scrollRatio = scrollRatio
+        )
+    }
+
+    private suspend fun toggleRoomBookmark(
+        mediaId: Long,
+        chapterIndex: Int,
+        chapterTitle: String,
+        scrollRatio: Float
+    ): Boolean {
+        val targetPage = chapterIndex + 1
+        val existing = bookmarkRepository.getBookmarksForItem(mediaId)
+            .filter { it.page == targetPage }
+        if (existing.isNotEmpty()) {
+            existing.forEach { bookmarkRepository.deleteBookmark(it.bookmarkId) }
+            return false
+        }
+        bookmarkRepository.insertBookmark(
+            Bookmark(
+                itemId = mediaId,
+                title = chapterTitle,
+                description = "Bookmarked $chapterTitle",
+                position = EpubPositionCoordinator.toBasisPoints(scrollRatio),
+                page = targetPage,
+                chapter = chapterTitle,
+                percentage = scrollRatio,
+                dateCreated = System.currentTimeMillis()
+            )
+        )
+        return true
+    }
+
+    private suspend fun resolveMediaItemId(
+        rawBookUri: String,
+        decodedBookUri: String,
+        explicitItemId: Long
+    ): Long? {
+        val directId = explicitItemId.takeIf { it > 0L }
+            ?: rawBookUri.toLongOrNull()?.takeIf { it > 0L }
+        if (directId != null) return directId
+
+        val parsedUri = Uri.parse(decodedBookUri)
+        val candidates = buildList {
+            if (parsedUri.scheme == "file" && !parsedUri.path.isNullOrBlank()) {
+                add(parsedUri.path!!)
+            }
+            if (decodedBookUri.isNotBlank()) add(decodedBookUri)
+            if (rawBookUri.isNotBlank()) add(rawBookUri)
+        }.distinct()
+
+        return candidates.firstNotNullOfOrNull { candidate ->
+            (mediaItemDao.getMediaItemByFilePath(candidate)
+                ?: mediaItemDao.getMediaItemByPath(candidate))?.itemId
+        }
+    }
+
+    private fun computeFallbackItemId(bookUri: String): Long {
+        val code = bookUri.hashCode().toLong()
+        return if (code == Long.MIN_VALUE) 0L else abs(code)
     }
 
     private fun parseUri(bookUri: String): Uri {

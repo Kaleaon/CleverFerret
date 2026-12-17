@@ -285,4 +285,63 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `scheme`") }).isTrue()
         assertThat(executedSql.any { it.contains("ALTER TABLE `yaacc_servers` ADD COLUMN `basePath`") }).isTrue()
     }
+
+    @Test
+    fun `migration 56_57 creates user_metadata_overrides table and unique index on itemId and field`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_56_57.migrate(database)
+
+        assertThat(executedSql).hasSize(2)
+        assertThat(
+            executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `user_metadata_overrides`") }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("CREATE UNIQUE INDEX IF NOT EXISTS `index_user_metadata_overrides_itemId_field`")
+            }
+        ).isTrue()
+    }
+
+    @Test
+    fun `migration 57_58 adds locator column to media_progress and backfills reading_progress`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_57_58.migrate(database)
+
+        assertThat(executedSql).hasSize(4)
+        assertThat(
+            executedSql.any { it.contains("ALTER TABLE `media_progress` ADD COLUMN `locator` TEXT") }
+        ).isTrue()
+        assertThat(executedSql.any { it.contains("DELETE FROM `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("UPDATE `media_progress`") }).isTrue()
+    }
+
+    @Test
+    fun `migration 58_59 adds causal sync columns to media_progress and backfills reading_progress`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_58_59.migrate(database)
+
+        assertThat(executedSql).hasSize(4)
+        assertThat(
+            executedSql.any {
+                it.contains("ALTER TABLE `media_progress` ADD COLUMN `sequenceNumber` INTEGER NOT NULL DEFAULT 0")
+            }
+        ).isTrue()
+        assertThat(
+            executedSql.any {
+                it.contains("ALTER TABLE `media_progress` ADD COLUMN `vectorClock` TEXT NOT NULL DEFAULT '{}'")
+            }
+        ).isTrue()
+        assertThat(executedSql.any { it.contains("UPDATE `media_progress`") }).isTrue()
+        assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `media_progress`") }).isTrue()
+    }
 }

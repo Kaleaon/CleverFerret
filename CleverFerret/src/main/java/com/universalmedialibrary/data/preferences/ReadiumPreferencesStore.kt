@@ -69,6 +69,11 @@ class ReadiumPreferencesStore @Inject constructor(
         private val COMIC_READING_DIRECTION = stringPreferencesKey("comic_reading_direction")
         private val COMIC_TRANSLATION_ENABLED = booleanPreferencesKey("comic_translation_enabled")
         private val COMIC_TRANSLATION_LANG = stringPreferencesKey("comic_translation_lang")
+        private val COMIC_BORDER_CROP_MODE = stringPreferencesKey("comic_border_crop_mode")
+        private val COMIC_SPREAD_MODE = stringPreferencesKey("comic_spread_mode")
+        private val COMIC_DOUBLE_TAP_ZOOM = stringPreferencesKey("comic_double_tap_zoom")
+        private val COMIC_MAX_ZOOM_SCALE = floatPreferencesKey("comic_max_zoom_scale")
+        private val COMIC_PRE_EXTRACT_NEXT = booleanPreferencesKey("comic_pre_extract_next")
         
         // Global Preferences Keys
         private val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
@@ -138,11 +143,27 @@ class ReadiumPreferencesStore @Inject constructor(
         } catch (_: Exception) {
             ReadingDirection.LEFT_TO_RIGHT
         }
+        val cropMode = prefs[COMIC_BORDER_CROP_MODE]?.let { raw ->
+            runCatching { ComicBorderCropMode.valueOf(raw) }.getOrNull()
+        } ?: ComicBorderCropMode.OFF
+        val spreadMode = prefs[COMIC_SPREAD_MODE]?.let { raw ->
+            runCatching { ComicSpreadMode.valueOf(raw) }.getOrNull()
+        } ?: ComicSpreadMode.SINGLE_PAGE
+        val doubleTapZoom = prefs[COMIC_DOUBLE_TAP_ZOOM]?.let { raw ->
+            runCatching { ComicDoubleTapZoomPreset.valueOf(raw) }.getOrNull()
+        } ?: ComicDoubleTapZoomPreset.DETAIL_2_5X
+        val maxZoom = (prefs[COMIC_MAX_ZOOM_SCALE] ?: DEFAULT_COMIC_MAX_ZOOM_SCALE)
+            .coerceIn(MIN_COMIC_MAX_ZOOM_SCALE, MAX_COMIC_MAX_ZOOM_SCALE)
         ComicPreferences(
             readingMode = mode,
             readingDirection = direction,
             translationEnabled = prefs[COMIC_TRANSLATION_ENABLED] ?: false,
-            translationLanguage = prefs[COMIC_TRANSLATION_LANG] ?: "en"
+            translationLanguage = prefs[COMIC_TRANSLATION_LANG] ?: "en",
+            borderCropMode = cropMode,
+            spreadMode = spreadMode,
+            doubleTapZoomPreset = doubleTapZoom,
+            maxZoomScale = maxZoom,
+            preExtractNextIssue = prefs[COMIC_PRE_EXTRACT_NEXT] ?: true
         )
     }
 
@@ -206,6 +227,11 @@ class ReadiumPreferencesStore @Inject constructor(
             prefs[COMIC_READING_DIRECTION] = preferences.readingDirection.name
             prefs[COMIC_TRANSLATION_ENABLED] = preferences.translationEnabled
             prefs[COMIC_TRANSLATION_LANG] = preferences.translationLanguage
+            prefs[COMIC_BORDER_CROP_MODE] = preferences.borderCropMode.name
+            prefs[COMIC_SPREAD_MODE] = preferences.spreadMode.name
+            prefs[COMIC_DOUBLE_TAP_ZOOM] = preferences.doubleTapZoomPreset.name
+            prefs[COMIC_MAX_ZOOM_SCALE] = preferences.maxZoomScale
+            prefs[COMIC_PRE_EXTRACT_NEXT] = preferences.preExtractNextIssue
         }
     }
 
@@ -351,6 +377,32 @@ data class AudiobookPreferences(
     val sleepTimerMinutes: Int = 0
 )
 
+private const val DEFAULT_COMIC_MAX_ZOOM_SCALE = 8.0f
+private const val MIN_COMIC_MAX_ZOOM_SCALE = 2.0f
+private const val MAX_COMIC_MAX_ZOOM_SCALE = 8.0f
+
+@Serializable
+enum class ComicBorderCropMode {
+    OFF,
+    AUTO,
+    WHITE_ONLY,
+    BLACK_ONLY
+}
+
+@Serializable
+enum class ComicSpreadMode {
+    SINGLE_PAGE,
+    AUTO_LANDSCAPE,
+    ALWAYS_DUAL
+}
+
+@Serializable
+enum class ComicDoubleTapZoomPreset(val scale: Float) {
+    FIT_2X(2.0f),
+    DETAIL_2_5X(2.5f),
+    CLOSEUP_4X(4.0f)
+}
+
 /**
  * Comic Reading Preferences
  */
@@ -359,7 +411,12 @@ data class ComicPreferences(
     val readingMode: ReadingMode = ReadingMode.PAGE_BY_PAGE,
     val readingDirection: ReadingDirection = ReadingDirection.LEFT_TO_RIGHT,
     val translationEnabled: Boolean = false,
-    val translationLanguage: String = "en"
+    val translationLanguage: String = "en",
+    val borderCropMode: ComicBorderCropMode = ComicBorderCropMode.OFF,
+    val spreadMode: ComicSpreadMode = ComicSpreadMode.SINGLE_PAGE,
+    val doubleTapZoomPreset: ComicDoubleTapZoomPreset = ComicDoubleTapZoomPreset.DETAIL_2_5X,
+    val maxZoomScale: Float = DEFAULT_COMIC_MAX_ZOOM_SCALE,
+    val preExtractNextIssue: Boolean = true
 )
 
 /**

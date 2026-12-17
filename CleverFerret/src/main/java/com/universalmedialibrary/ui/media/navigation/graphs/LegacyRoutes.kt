@@ -280,6 +280,7 @@ fun NavGraphBuilder.legacyRoutes(
             onRefresh = { viewModel.refresh() },
             onItemLongClick = { viewModel.enterSelectionMode(it.id) },
             onToggleItemSelection = { viewModel.toggleItemSelection(it.id) },
+            onSelectAll = { viewModel.selectAll() },
             onClearSelection = { viewModel.clearSelection() },
             onBulkFavorite = { viewModel.bulkFavorite() },
             onBulkMarkCompleted = { viewModel.bulkMarkCompleted() },
@@ -311,6 +312,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -355,6 +360,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -457,6 +466,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }
@@ -482,6 +495,10 @@ fun NavGraphBuilder.legacyRoutes(
                 onFontFamilyChange = { viewModel.updateFontFamily(it) },
                 onImportFont = { viewModel.importCustomFont(it) },
                 onScopeChange = { viewModel.setBookSpecificScope(it) }
+            ),
+            scrollCallbacks = ReaderScrollCallbacks(
+                onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                onFlushProgress = { viewModel.flushReadingProgress() }
             )
         )
     }

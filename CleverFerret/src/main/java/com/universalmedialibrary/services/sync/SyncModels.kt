@@ -70,6 +70,7 @@ data class SyncOptions(
     val selectiveSync: Boolean = true,
     val maxBandwidth: Long = 0,
     val syncMediaFiles: Boolean = false,
+    val autoSync: Boolean = true,
     val syncOnlyOnWifi: Boolean = true
 )
 
@@ -98,13 +99,14 @@ typealias EnhancedSyncState = SyncState
  */
 data class SyncConflict(
     val itemId: String,
-    val itemType: String, // "MEDIA_ITEM", "READING_PROGRESS", "BOOKMARK", "settings", etc.
+    val itemType: String, // "MEDIA_ITEM", "MEDIA_PROGRESS", "READING_PROGRESS", "BOOKMARK", "settings", etc.
     val localData: Any,
     val remoteData: Any,
     val localTimestamp: Long,
     val remoteTimestamp: Long,
     val conflictType: ConflictType = ConflictType.OTHER,
-    val resolution: ConflictResolutionStrategy? = null
+    val resolution: ConflictResolutionStrategy? = null,
+    val displayTitle: String? = null
 )
 
 // Backwards compatibility aliases for conflicts

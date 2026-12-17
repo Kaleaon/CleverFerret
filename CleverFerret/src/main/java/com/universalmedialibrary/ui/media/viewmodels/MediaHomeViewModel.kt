@@ -7,9 +7,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.entity.MediaProgress
+import com.universalmedialibrary.data.repository.UnifiedProgressRepository
 import com.universalmedialibrary.data.repository.AudiobookRepository
 import com.universalmedialibrary.data.repository.BookRepository
 import com.universalmedialibrary.data.repository.CollectionRepository
@@ -73,7 +73,7 @@ class MediaHomeViewModel @Inject constructor(
     private val webFictionRepository: WebFictionRepository,
     private val serviceAvailabilityManager: ServiceAvailabilityManager,
     private val settingsRepository: SettingsRepository,
-    private val mediaProgressDao: MediaProgressDao,
+    private val unifiedProgressRepository: UnifiedProgressRepository,
     private val stagedMetadataCandidateDao: StagedMetadataCandidateDao,
     private val errorMapper: UserFriendlyErrorMapper = UserFriendlyErrorMapper()
 ) : ViewModel() {
@@ -121,7 +121,7 @@ class MediaHomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            mediaProgressDao.getInProgressItems()
+            unifiedProgressRepository.getInProgressItems()
                 .drop(1)
                 .distinctUntilChanged()
                 .collect {
@@ -532,7 +532,7 @@ class MediaHomeViewModel @Inject constructor(
     
     private suspend fun loadInProgressRecords(): List<MediaProgress> {
         return try {
-            mediaProgressDao.getInProgressItems().first()
+            unifiedProgressRepository.getInProgressItems().first()
         } catch (_: Exception) {
             emptyList()
         }

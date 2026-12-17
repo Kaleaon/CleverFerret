@@ -29,7 +29,7 @@ class EpubReaderService @Inject constructor(
     private var currentEpub: EpubBook? = null
     private var currentChapters: List<EpubChapter> = emptyList()
 
-    suspend fun loadEPUB(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun loadEPUB(uri: Uri, initialChapter: Int = 0): Boolean = withContext(Dispatchers.IO) {
         try {
             updateReaderState(isLoading = true, error = null)
 
@@ -56,6 +56,11 @@ class EpubReaderService @Inject constructor(
             if (epub != null) {
                 currentEpub = epub
                 currentChapters = epub.chapters
+                val resolvedChapter = if (epub.chapters.isEmpty()) {
+                    0
+                } else {
+                    initialChapter.coerceIn(0, epub.chapters.lastIndex)
+                }
 
                 updateReaderState(
                     isLoading = false,
@@ -64,8 +69,8 @@ class EpubReaderService @Inject constructor(
                     bookAuthor = epub.metadata.authors.joinToString(", "),
                     totalChapters = epub.chapters.size,
                     chapters = epub.chapters,
-                    currentChapter = 0,
-                    currentContent = epub.chapters.firstOrNull()?.content.orEmpty(),
+                    currentChapter = resolvedChapter,
+                    currentContent = epub.chapters.getOrNull(resolvedChapter)?.content.orEmpty(),
                     error = null
                 )
                 true
@@ -80,7 +85,8 @@ class EpubReaderService @Inject constructor(
         }
     }
 
-    suspend fun loadEPUB(file: File): Boolean = loadEPUB(Uri.fromFile(file))
+    suspend fun loadEPUB(file: File, initialChapter: Int = 0): Boolean =
+        loadEPUB(Uri.fromFile(file), initialChapter)
 
     private fun parseEpubFile(file: File): EpubBook? {
         return try {

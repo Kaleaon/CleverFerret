@@ -217,4 +217,66 @@ class UniversalSearchServiceTest {
         assertThat(results.filterIsInstance<UniversalSearchService.SearchResult.FormatResult>()).isNotEmpty()
         assertThat(results.filterIsInstance<UniversalSearchService.SearchResult.MediaResult>()).isEmpty()
     }
+
+    @Test
+    fun searchMedia_withFtsFacade_surfacesExternalMatchesAlongsideLocalAndFiltersByCategory() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val facade = mockk<com.universalmedialibrary.services.search.FtsSearchFacade>()
+        val service = UniversalSearchService(
+            formatRegistry = formatRegistry,
+            tagRegistry = tagRegistry,
+            mediaRepository = null,
+            ioDispatcher = dispatcher,
+            forTesting = true,
+            ftsSearchFacade = facade
+        )
+
+        val localBook = MediaItem(
+            itemId = 1L,
+            filePath = "/books/dune.epub",
+            fileName = "dune.epub",
+            fileExtension = "epub",
+            mediaType = "BOOK"
+        )
+        val localMatch = com.universalmedialibrary.services.search.FtsSearchFacade.HydratedFtsMatch(
+            mediaItem = localBook,
+            ftsResult = null,
+            metadata = MetadataCommon(itemId = 1L, title = "Dune", isVerified = true),
+            creator = "Frank Herbert",
+            genres = listOf("Sci-Fi"),
+            durationMs = null,
+            pageCount = 412,
+            series = "Dune",
+            tags = "desert"
+        )
+        val externalMovie = com.universalmedialibrary.data.local.dao.FtsSearchResult(
+            rowid = 1_000_000_001L,
+            title = "Dune: Part Two",
+            creator = "Denis Villeneuve",
+            series = "Dune",
+            tags = "desert,sci-fi",
+            summary = "Paul Atreides unites with the Fremen.",
+            mediaType = "MOVIE",
+            itemId = 77L,
+            itemSource = "PLEX"
+        )
+
+        coEvery {
+            facade.search(query = "dune", limit = UniversalSearchService.DEFAULT_MEDIA_SEARCH_LIMIT)
+        } returns com.universalmedialibrary.services.search.FtsSearchFacade.FtsFacadeResult(
+            localMatches = listOf(localMatch),
+            externalMatches = listOf(externalMovie)
+        )
+
+        val allHits = service.searchMedia("dune").first()
+        assertThat(allHits).hasSize(2)
+        assertThat(allHits.map { it.itemSource }).containsExactly("LOCAL", "PLEX")
+        val plexHit = allHits.first { it.itemSource == "PLEX" }
+        assertThat(plexHit.metadata?.title).isEqualTo("Dune: Part Two")
+        assertThat(plexHit.creator).isEqualTo("Denis Villeneuve")
+
+        val videoHits = service.searchMedia("dune", category = FormatRegistry.FormatCategory.VIDEO).first()
+        assertThat(videoHits).hasSize(1)
+        assertThat(videoHits.first().itemSource).isEqualTo("PLEX")
+    }
 }

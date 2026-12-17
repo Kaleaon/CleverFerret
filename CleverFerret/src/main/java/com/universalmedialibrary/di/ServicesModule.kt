@@ -233,9 +233,22 @@ object ServicesModule {
     @Singleton
     fun provideMetadataApiService(
         apiKeyRepository: APIKeyRepository,
-        tvMazeService: com.universalmedialibrary.services.metadata.TVMazeService
+        tvMazeService: com.universalmedialibrary.services.metadata.TVMazeService,
+        centralizedApiClient: com.universalmedialibrary.services.metadata.CentralizedMetadataApiClient,
+        metadataNetworkPolicy: com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
     ): com.universalmedialibrary.services.metadata.MetadataApiService =
-        com.universalmedialibrary.services.metadata.MetadataApiService(apiKeyRepository, tvMazeService)
+        com.universalmedialibrary.services.metadata.MetadataApiService(
+            apiKeyRepository,
+            tvMazeService,
+            centralizedApiClient,
+            metadataNetworkPolicy
+        )
+
+    @Provides
+    @Singleton
+    fun provideCloudSyncTransport(
+        webDavSyncTransport: com.universalmedialibrary.services.sync.WebDavSyncTransport
+    ): com.universalmedialibrary.services.sync.CloudSyncTransport = webDavSyncTransport
 
     @Provides
     @Singleton

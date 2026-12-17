@@ -2,6 +2,8 @@ package com.universalmedialibrary.services.plex
 
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -243,7 +245,7 @@ class PlexEventListener internal constructor(
     private val plexSyncService: PlexSyncService,
     private val okHttpClient: OkHttpClient,
     dispatcher: CoroutineDispatcher
-) {
+) : DefaultLifecycleObserver {
 
     @Inject
     constructor(
@@ -275,6 +277,17 @@ class PlexEventListener internal constructor(
 
     fun unregisterListener(hook: PlexEventHook) {
         hooks.remove(hook)
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        scope.launch {
+            runCatching { connectAllActiveServers() }
+                .onFailure { Log.w(TAG, "Failed to connect Plex event listeners on foreground: ${it.message}") }
+        }
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        disconnectAll()
     }
 
     /**
@@ -393,8 +406,10 @@ class PlexEventListener internal constructor(
     }
 
     internal fun buildWebSocketUrl(server: PlexServer): String {
-        val scheme = if (server.port == HTTPS_PORT) "wss" else "ws"
-        return "$scheme://${server.host}:${server.port}/:/websockets/notifications?X-Plex-Token=${server.token}"
+        val wsScheme = if (server.useHttps || server.port == HTTPS_PORT) "wss" else "ws"
+        val baseUrl = server.url.trimEnd('/')
+        val authorityAndPath = baseUrl.substringAfter("://")
+        return "$wsScheme://$authorityAndPath/:/websockets/notifications"
     }
 
     companion object {

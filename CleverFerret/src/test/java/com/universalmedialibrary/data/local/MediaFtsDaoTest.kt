@@ -456,4 +456,88 @@ class MediaFtsDaoTest {
         assertThat(coreTrackHits).hasSize(1)
         assertThat(coreTrackHits.first().durationMs).isEqualTo(222_000L)
     }
+
+    private suspend fun seedArrakisFixture(): Long {
+        val libId = database.libraryDao().insertLibrary(Library(name = "Main", type = "GENERAL", path = "/main"))
+        val bookId = mediaItemDao.insertMediaItem(
+            MediaItem(
+                libraryId = libId, filePath = "/books/arrakis.epub", fileName = "Arrakis.epub",
+                fileExtension = "epub", fileSize = 2048, mediaType = "BOOK"
+            )
+        )
+        database.metadataDao().insertMetadataCommon(
+            MetadataCommon(
+                itemId = bookId, title = "Arrakis Chronicles", summary = "Desert survival handbook.",
+                year = 1965, rating = 4.8f, isVerified = true
+            )
+        )
+        database.metadataDao().insertMetadataBook(
+            MetadataBook(itemId = bookId, pageCount = 412, series = "Arrakis Saga", additionalAuthors = "Frank Herbert")
+        )
+        val genreId = database.metadataDao().insertGenre(
+            com.universalmedialibrary.data.local.entity.Genre(name = "Sci-Fi")
+        )
+        database.metadataDao().insertItemGenre(
+            com.universalmedialibrary.data.local.entity.ItemGenre(itemId = bookId, genreId = genreId)
+        )
+        val tagId = database.unifiedTagDao().insertTag(
+            com.universalmedialibrary.data.local.entity.UnifiedTag(
+                name = "desert", type = com.universalmedialibrary.data.local.entity.TagType.USER_DEFINED
+            )
+        )
+        database.unifiedTagDao().addTagToItem(
+            com.universalmedialibrary.data.local.entity.ItemTag(itemId = bookId, tagId = tagId)
+        )
+        database.externalMediaEntityDao().insertEntity(
+            com.universalmedialibrary.data.local.entity.ExternalMediaEntity(
+                providerId = "plex", externalId = "plex-arrakis-movie", mediaType = "MOVIE",
+                title = "Arrakis Movie", creator = "Denis Villeneuve", series = "Arrakis Saga",
+                tags = "desert,imax", summary = "Cinematic adaptation of Arrakis."
+            )
+        )
+        MIGRATION_53_54.migrate(database.openHelper.writableDatabase)
+        return tagId
+    }
+
+    @Test
+    fun `universal search engine and core service surface external FTS matches and compute real facets`(): Unit = runBlocking {
+        val tagId = seedArrakisFixture()
+        val facade = FtsSearchFacade(mediaFtsDao, mediaItemDao, database.metadataDao())
+        val searchEngine = UniversalSearchEngine(
+            mediaItemDao = mediaItemDao,
+            metadataDao = database.metadataDao(),
+            tagRepository = TagRepository(database.unifiedTagDao()),
+            tagHierarchyDao = database.tagHierarchyDao(),
+            searchHistoryDao = database.searchHistoryDao(),
+            ftsSearchFacade = facade
+        )
+
+        val engineResults = searchEngine.search(
+            UniversalSearchQuery(textQuery = "Arrakis", tagIds = listOf(tagId))
+        )
+
+        assertThat(engineResults.results).hasSize(2)
+        assertThat(engineResults.results.map { it.itemSource }).containsExactly("LOCAL", "PLEX")
+        assertThat(engineResults.facets.mediaTypes["BOOK"]).isEqualTo(1)
+        assertThat(engineResults.facets.mediaTypes["MOVIE"]).isEqualTo(1)
+        assertThat(engineResults.facets.years["1965"]).isEqualTo(1)
+        assertThat(engineResults.facets.creators["Frank Herbert"]).isEqualTo(1)
+        assertThat(engineResults.facets.creators["Denis Villeneuve"]).isEqualTo(1)
+        assertThat(engineResults.facets.genres["Sci-Fi"]).isEqualTo(1)
+        assertThat(engineResults.facets.tags["desert"]).isEqualTo(2)
+        assertThat(engineResults.facets.ratings["5"]).isEqualTo(1)
+
+        val coreService = com.universalmedialibrary.core.UniversalSearchService(
+            formatRegistry = com.universalmedialibrary.core.FormatRegistry(),
+            tagRegistry = mockk(relaxed = true),
+            mediaRepository = null,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            forTesting = true,
+            ftsSearchFacade = facade
+        )
+        val coreHits = coreService.searchMedia("Arrakis").first()
+        assertThat(coreHits).hasSize(2)
+        assertThat(coreHits.map { it.itemSource }).containsExactly("LOCAL", "PLEX")
+        Unit
+    }
 }

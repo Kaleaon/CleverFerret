@@ -793,7 +793,7 @@ android {
         applicationId = "com.universalmedialibrary"
         minSdk = 26  // Android 8.0+ for broad device compatibility
         targetSdk = 36  // Android 15 (latest)
-        versionCode = 126
+        versionCode = 127
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -807,9 +807,13 @@ android {
     }
 
     sourceSets {
-        getByName("main") {
+        getByName("debug") {
             java.srcDir(layout.buildDirectory.dir("generated/ksp/debug/java"))
             java.srcDir(layout.buildDirectory.dir("generated/ksp/debug/kotlin"))
+        }
+        getByName("release") {
+            java.srcDir(layout.buildDirectory.dir("generated/ksp/release/java"))
+            java.srcDir(layout.buildDirectory.dir("generated/ksp/release/kotlin"))
         }
     }
 
@@ -997,6 +1001,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.livedata.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.process)
 
     // Room database
     implementation(libs.androidx.room.runtime)
@@ -1084,6 +1089,9 @@ dependencies {
     // Google Cast SDK
     implementation(libs.google.cast.framework)
     implementation(libs.androidx.media3.cast)
+
+    // Google Play Billing
+    implementation(libs.google.play.billing.ktx)
 
     // Barcode scanning
     implementation(libs.journeyapps.zxing.android.embedded)
