@@ -1,5 +1,6 @@
 package com.universalmedialibrary.data.local.entity
 
+import com.universalmedialibrary.services.metadata.aggregation.MetadataField
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -19,19 +20,23 @@ data class StagedMediaPayload(
     val book: StagedBookPayload? = null,
     val movie: StagedMoviePayload? = null,
     val music: StagedMusicPayload? = null,
-    val extendedProperties: Map<String, String> = emptyMap()
+    val extendedProperties: Map<String, String> = emptyMap(),
+    val fieldProvenance: Map<MetadataField, StagedFieldProvenance> = emptyMap(),
+    val fieldAlternatives: Map<MetadataField, List<StagedFieldAlternative>> = emptyMap()
 ) {
     fun hasContent(): Boolean {
         return book?.hasContent() == true ||
             movie?.hasContent() == true ||
             music?.hasContent() == true ||
-            extendedProperties.isNotEmpty()
+            extendedProperties.isNotEmpty() ||
+            fieldProvenance.isNotEmpty() ||
+            fieldAlternatives.isNotEmpty()
     }
 
     fun toJson(): String = payloadJson.encodeToString(this)
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
 
         @OptIn(ExperimentalSerializationApi::class)
         private val payloadJson = Json {
@@ -52,6 +57,28 @@ data class StagedMediaPayload(
         }
     }
 }
+
+/**
+ * Serializable provenance metadata for a winning field value in [StagedMediaPayload].
+ */
+@Serializable
+data class StagedFieldProvenance(
+    val source: String,
+    val confidence: Double,
+    val fetchedAtEpochMs: Long
+)
+
+/**
+ * Serializable competing provider value preserved in [StagedMediaPayload] for inline review.
+ */
+@Serializable
+data class StagedFieldAlternative(
+    val value: String,
+    val source: String,
+    val confidence: Double,
+    val fetchedAtEpochMs: Long,
+    val rawScore: Double = confidence
+)
 
 @Serializable
 data class StagedBookPayload(

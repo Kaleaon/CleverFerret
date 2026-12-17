@@ -9,6 +9,7 @@ import androidx.work.workDataOf
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.services.cache.MediaCacheManager
+import com.universalmedialibrary.services.cache.RemoteDownloadAuthHeaderResolver
 import com.universalmedialibrary.services.plex.PlexUrlUtils
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -27,7 +28,8 @@ class MediaDownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val mediaCacheManager: MediaCacheManager,
     private val mediaItemDao: MediaItemDao,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val authHeaderResolver: RemoteDownloadAuthHeaderResolver
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -82,67 +84,83 @@ class MediaDownloadWorker @AssistedInject constructor(
             return Result.failure()
         }
 
+        val targetFile = File(localPath)
+        val tempFile = File("${localPath}.tmp")
+
         // Proactive pre-download capacity and LRU eviction check
         if (!mediaCacheManager.ensureCapacityForDownload(estimatedBytes)) {
             Log.w(TAG, INSUFFICIENT_CAPACITY_ERROR)
-            return failDownload(itemId, INSUFFICIENT_CAPACITY_ERROR)
+            return failDownload(itemId, INSUFFICIENT_CAPACITY_ERROR, tempFile)
         }
 
         mediaCacheManager.updateDownloadState(itemId, DownloadState.DOWNLOADING)
 
-        val targetFile = File(localPath)
         targetFile.parentFile?.mkdirs()
-        val tempFile = File("${localPath}.tmp")
 
         return try {
-            val request = Request.Builder()
-                .url(downloadUrl)
-                .build()
+            val cleanUrl = PlexUrlUtils.stripAuthQueryParams(downloadUrl)
+            val authHeaders = authHeaderResolver.resolveHeadersForRemoteUri(remoteUri)
+            val requestBuilder = Request.Builder().url(cleanUrl)
+            authHeaders.forEach { (name, value) ->
+                requestBuilder.header(name, value)
+            }
+            val request = requestBuilder.build()
 
             val streamFailure = okHttpClient.newCall(request).execute().use { response ->
-                processDownloadResponse(itemId, downloadUrl, response, tempFile)
+                processDownloadResponse(itemId, cleanUrl, response, tempFile)
             }
             if (streamFailure != null) {
                 return streamFailure
             }
 
-            if (tempFile.exists()) {
-                if (isNonMediaPayload(tempFile)) {
-                    tempFile.delete()
-                    val errorMsg = "Download rejected: payload contains non-media XML/HTML signature"
-                    Log.e(TAG, errorMsg)
-                    return failDownload(itemId, errorMsg)
-                }
-
-                if (targetFile.exists()) {
-                    targetFile.delete()
-                }
-                tempFile.renameTo(targetFile)
-            }
-
-            val finalLength = targetFile.length()
-            mediaCacheManager.updateDownloadProgress(
-                itemId = itemId,
-                downloadedBytes = finalLength,
-                fileSize = finalLength,
-                state = DownloadState.CACHED
-            )
-
-            // Transition MediaItem to available status
-            mediaItemDao.updateAvailableStatus(itemId, true)
-
-            // Trigger post-download LRU cache eviction safety net
-            mediaCacheManager.enforceStorageLimits()
-
-            Log.i(TAG, "Successfully downloaded item $itemId to ${targetFile.absolutePath}")
-            Result.success(workDataOf("localPath" to targetFile.absolutePath))
+            finalizeDownloadedFile(itemId, tempFile, targetFile)
         } catch (e: Exception) {
             val sanitizedMsg = PlexUrlUtils.sanitizeUrl(e.message ?: "Unknown download error")
             Log.e(TAG, "Error downloading media item $itemId: $sanitizedMsg", Exception(sanitizedMsg))
-            if (tempFile.exists()) {
-                tempFile.delete()
-            }
-            failDownload(itemId, sanitizedMsg)
+            failDownload(itemId, sanitizedMsg, tempFile)
+        }
+    }
+
+    private suspend fun finalizeDownloadedFile(
+        itemId: Long,
+        tempFile: File,
+        targetFile: File
+    ): Result {
+        val finalizationError = validateAndMoveTempFile(tempFile, targetFile)
+        if (finalizationError != null) {
+            Log.e(TAG, finalizationError)
+            return failDownload(itemId, finalizationError, tempFile)
+        }
+
+        val finalLength = targetFile.length()
+        mediaCacheManager.updateDownloadProgress(
+            itemId = itemId,
+            downloadedBytes = finalLength,
+            fileSize = finalLength,
+            state = DownloadState.CACHED
+        )
+
+        // Transition MediaItem to available status
+        mediaItemDao.updateAvailableStatus(itemId, true)
+
+        // Trigger post-download LRU cache eviction safety net
+        mediaCacheManager.enforceStorageLimits()
+
+        Log.i(TAG, "Successfully downloaded item $itemId to ${targetFile.absolutePath}")
+        return Result.success(workDataOf("localPath" to targetFile.absolutePath))
+    }
+
+    private fun validateAndMoveTempFile(tempFile: File, targetFile: File): String? {
+        return when {
+            !tempFile.exists() ->
+                "Download failed: temporary file missing before finalization (${tempFile.absolutePath})"
+            isNonMediaPayload(tempFile) ->
+                "Download rejected: payload contains non-media XML/HTML signature"
+            targetFile.exists() && !targetFile.delete() ->
+                "Download failed: unable to replace existing target file (${targetFile.absolutePath})"
+            !tempFile.renameTo(targetFile) ->
+                "Download failed: unable to move temporary file to ${targetFile.absolutePath}"
+            else -> null
         }
     }
 
@@ -155,7 +173,7 @@ class MediaDownloadWorker @AssistedInject constructor(
         val headerError = validateDownloadResponseHeaders(response)
         if (headerError != null) {
             Log.e(TAG, headerError)
-            return failDownload(itemId, headerError)
+            return failDownload(itemId, headerError, tempFile)
         }
 
         val sanitizedUrl = PlexUrlUtils.sanitizeUrl(downloadUrl)
@@ -165,7 +183,7 @@ class MediaDownloadWorker @AssistedInject constructor(
         // Confirm capacity with exact Content-Length before writing any bytes to disk
         if (contentLength > 0L && !mediaCacheManager.ensureCapacityForDownload(contentLength)) {
             Log.w(TAG, INSUFFICIENT_CAPACITY_ERROR)
-            return failDownload(itemId, INSUFFICIENT_CAPACITY_ERROR)
+            return failDownload(itemId, INSUFFICIENT_CAPACITY_ERROR, tempFile)
         }
 
         return writeResponseToTempFile(itemId, body, contentLength, tempFile)
@@ -189,10 +207,13 @@ class MediaDownloadWorker @AssistedInject constructor(
         contentLength: Long,
         tempFile: File
     ): Result? {
-        return body.byteStream().use { input ->
+        val streamError = body.byteStream().use { input ->
             FileOutputStream(tempFile).use { output ->
-                copyStreamToOutput(itemId, input, output, contentLength, tempFile)
+                copyStreamToOutput(itemId, input, output, contentLength)
             }
+        }
+        return streamError?.let { errorMsg ->
+            failDownload(itemId, errorMsg, tempFile)
         }
     }
 
@@ -200,9 +221,8 @@ class MediaDownloadWorker @AssistedInject constructor(
         itemId: Long,
         input: java.io.InputStream,
         output: FileOutputStream,
-        contentLength: Long,
-        tempFile: File
-    ): Result? {
+        contentLength: Long
+    ): String? {
         val buffer = ByteArray(STREAM_BUFFER_SIZE)
         var bytesRead: Int
         var totalRead = 0L
@@ -212,9 +232,7 @@ class MediaDownloadWorker @AssistedInject constructor(
             totalRead += bytesRead
 
             if (!hasCapacityDuringStream(contentLength, totalRead)) {
-                tempFile.delete()
-                val errorMsg = "Download aborted: Disk space dropped below 500 MB safety limit"
-                return failDownload(itemId, errorMsg)
+                return "Download aborted: Disk space dropped below 500 MB safety limit"
             }
 
             mediaCacheManager.updateDownloadProgress(
@@ -235,7 +253,14 @@ class MediaDownloadWorker @AssistedInject constructor(
         return mediaCacheManager.ensureCapacityForDownload(remainingBytes)
     }
 
-    private suspend fun failDownload(itemId: Long, errorMsg: String): Result {
+    private fun cleanupTempFile(tempFile: File?) {
+        if (tempFile != null && tempFile.exists()) {
+            tempFile.delete()
+        }
+    }
+
+    private suspend fun failDownload(itemId: Long, errorMsg: String, tempFile: File? = null): Result {
+        cleanupTempFile(tempFile)
         mediaCacheManager.updateDownloadState(itemId, DownloadState.FAILED, errorMsg)
         return Result.failure(workDataOf("error" to errorMsg))
     }

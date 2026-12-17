@@ -6,6 +6,7 @@ import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexMediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexSyncDao
+import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
@@ -30,7 +31,8 @@ internal class PlexMetadataIngestor(
     private val plexSyncDao: PlexSyncDao,
     private val mediaItemDao: MediaItemDao,
     private val plexVirtualUriResolver: PlexVirtualUriResolver? = null,
-    private val downloadScheduler: MediaDownloadScheduler? = null
+    private val downloadScheduler: MediaDownloadScheduler? = null,
+    private val progressSyncJournalDao: ProgressSyncJournalDao? = database.progressSyncJournalDao()
 ) {
 
     internal data class SectionContext(
@@ -328,6 +330,7 @@ internal class PlexMetadataIngestor(
 
         // 1. Reconcile playback progress bidirectionally
         val existingProgress = plexSyncDao.getProgressByItemId(plexItem.id)
+        val hasPendingJournal = hasPendingJournalEntries(plexItem, localMediaItemId)
         val progressResult = PlexProgressReconciler.reconcileProgress(
             existing = existingProgress,
             remote = RemoteProgressSnapshot(
@@ -340,14 +343,21 @@ internal class PlexMetadataIngestor(
         )
         val resolvedProgress = progressResult.progress
         if (resolvedProgress != null && progressResult.decision != ReconciliationDecision.NO_CHANGE) {
-            persistPlexProgress(existingProgress, resolvedProgress)
-            if (progressResult.decision == ReconciliationDecision.APPLY_REMOTE) {
-                syncUnifiedProgress(
-                    localMediaItemId = localMediaItemId,
-                    mediaType = mapPlexTypeToMediaType(metadata.type),
-                    progress = resolvedProgress,
-                    durationMs = metadata.duration ?: plexItem.duration ?: 0L
+            if (hasPendingJournal && progressResult.decision == ReconciliationDecision.APPLY_REMOTE) {
+                Log.d(
+                    TAG,
+                    "Skipping APPLY_REMOTE for Plex item ${plexItem.plexRatingKey} due to pending journal entries"
                 )
+            } else {
+                persistPlexProgress(existingProgress, resolvedProgress)
+                if (progressResult.decision == ReconciliationDecision.APPLY_REMOTE) {
+                    syncUnifiedProgress(
+                        localMediaItemId = localMediaItemId,
+                        mediaType = mapPlexTypeToMediaType(metadata.type),
+                        progress = resolvedProgress,
+                        durationMs = metadata.duration ?: plexItem.duration ?: 0L
+                    )
+                }
             }
         }
 
@@ -378,6 +388,19 @@ internal class PlexMetadataIngestor(
 
         // 4. Sync remote genres, directors, writers, and actors into PlexTag / PlexMediaTag
         ingestTagsForItem(server.serverId, plexItem.id, metadata, now)
+    }
+
+    private suspend fun hasPendingJournalEntries(
+        plexItem: PlexMediaItem,
+        localMediaItemId: Long?
+    ): Boolean {
+        val journalDao = progressSyncJournalDao ?: return false
+        if (journalDao.getPendingEventsForItem(plexItem.plexRatingKey).isNotEmpty()) {
+            return true
+        }
+        val effectiveLocalId = localMediaItemId ?: plexItem.localMediaItemId
+        return effectiveLocalId != null &&
+            journalDao.getPendingEventsForItem(effectiveLocalId.toString()).isNotEmpty()
     }
 
     private suspend fun persistPlexProgress(existing: PlexProgress?, resolved: PlexProgress) {

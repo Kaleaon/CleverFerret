@@ -1,10 +1,12 @@
 package com.universalmedialibrary.services.metadata.aggregation
 
 import com.universalmedialibrary.services.metadata.MetadataSource
+import kotlinx.serialization.Serializable
 
 /**
  * Canonical metadata fields evaluated by [MetadataAggregator].
  */
+@Serializable
 enum class MetadataField {
     TITLE,
     AUTHOR,

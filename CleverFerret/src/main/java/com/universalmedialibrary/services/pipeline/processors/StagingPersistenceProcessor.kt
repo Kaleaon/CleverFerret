@@ -10,6 +10,7 @@ import com.universalmedialibrary.data.local.entity.StagedBookPayload
 import com.universalmedialibrary.data.local.entity.StagedMediaPayload
 import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
+import com.universalmedialibrary.data.local.entity.StagedProvenanceMapper
 import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
@@ -207,7 +208,9 @@ class StagingPersistenceProcessor : MetadataPipelineProcessor {
             book = buildBookPayload(context, normalizedType, genres),
             movie = buildMoviePayload(context, normalizedType, genres),
             music = buildMusicPayload(context, normalizedType, genres),
-            extendedProperties = extendedProps
+            extendedProperties = extendedProps,
+            fieldProvenance = StagedProvenanceMapper.extractProvenance(context.aggregatedMetadata),
+            fieldAlternatives = StagedProvenanceMapper.extractAlternatives(context.aggregatedMetadata)
         )
         return payload.takeIf { it.hasContent() }
     }
@@ -220,18 +223,19 @@ class StagingPersistenceProcessor : MetadataPipelineProcessor {
         if (normalizedType !in BOOK_LIKE_TYPES && context.bookMetadata == null) return null
         val book = context.bookMetadata
         val raw = context.rawMetadata
+        val aggregated = context.aggregatedMetadata
         return StagedBookPayload(
             subtitle = book?.subtitle,
-            authors = raw?.creators.orEmpty(),
+            authors = aggregated?.author?.value ?: raw?.creators.orEmpty(),
             publisher = book?.publisher ?: raw?.publisher,
             isbn = book?.isbn ?: raw?.isbn,
-            isbn13 = book?.isbn13,
+            isbn13 = book?.isbn13 ?: aggregated?.identifiers?.value?.isbn13,
             asin = book?.asin,
             pageCount = book?.pageCount,
             wordCount = book?.wordCount,
             chapterCount = book?.chapterCount,
-            series = book?.series,
-            seriesIndex = book?.seriesIndex,
+            series = book?.series ?: aggregated?.series?.value?.name,
+            seriesIndex = book?.seriesIndex ?: aggregated?.series?.value?.index?.toFloat(),
             format = book?.format ?: raw?.format,
             edition = book?.edition,
             genres = genres

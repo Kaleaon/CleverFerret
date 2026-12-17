@@ -191,8 +191,9 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         SmartCollectionCache::class,
         DismissedSuggestion::class,
 
-        // Staged Metadata Candidates
+        // Staged Metadata Candidates & User Metadata Overrides
         StagedMetadataCandidate::class,
+        UserMetadataOverrideEntity::class,
 
         // FTS Virtual Table
         MediaFtsEntity::class,
@@ -225,7 +226,7 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ScanMutationJournal::class
 
     ],
-    version = 56,
+    version = 59,
     exportSchema = false
 )
 @TypeConverters(
@@ -250,6 +251,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun externalMediaEntityDao(): ExternalMediaEntityDao
     abstract fun metadataDao(): MetadataDao
     abstract fun stagedMetadataCandidateDao(): StagedMetadataCandidateDao
+    abstract fun userMetadataOverrideDao(): UserMetadataOverrideDao
     abstract fun extendedMetadataDao(): ExtendedMetadataDao
     abstract fun listenHistoryDao(): ListenHistoryDao
     abstract fun bookmarkDao(): BookmarkDao
@@ -411,7 +413,10 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_52_53,
                         AppDatabaseMigrations.MIGRATION_53_54,
                         AppDatabaseMigrations.MIGRATION_54_55,
-                        AppDatabaseMigrations.MIGRATION_55_56
+                        AppDatabaseMigrations.MIGRATION_55_56,
+                        AppDatabaseMigrations.MIGRATION_56_57,
+                        AppDatabaseMigrations.MIGRATION_57_58,
+                        AppDatabaseMigrations.MIGRATION_58_59
                     )
                     .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only

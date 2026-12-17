@@ -1,6 +1,8 @@
 package com.universalmedialibrary.services.billing
 
 import com.universalmedialibrary.services.billing.entitlements.CloudEntitlementHandler
+import com.universalmedialibrary.services.billing.entitlements.EntitlementSnapshot
+import com.universalmedialibrary.services.billing.entitlements.InMemoryEntitlementPersistence
 import com.universalmedialibrary.services.billing.entitlements.ScannerEntitlementHandler
 import com.universalmedialibrary.services.billing.entitlements.ThemeEntitlementHandler
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -21,18 +24,20 @@ class BillingServiceTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
+    private lateinit var persistence: InMemoryEntitlementPersistence
     private lateinit var themeHandler: ThemeEntitlementHandler
     private lateinit var scannerHandler: ScannerEntitlementHandler
     private lateinit var cloudHandler: CloudEntitlementHandler
-    private lateinit var adapter: GooglePlayBillingAdapter
+    private lateinit var adapter: FakeBillingAdapter
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        themeHandler = ThemeEntitlementHandler()
-        scannerHandler = ScannerEntitlementHandler()
-        cloudHandler = CloudEntitlementHandler()
-        adapter = GooglePlayBillingAdapter(themeHandler, scannerHandler, cloudHandler)
+        persistence = InMemoryEntitlementPersistence()
+        themeHandler = ThemeEntitlementHandler(persistence, Dispatchers.Unconfined)
+        scannerHandler = ScannerEntitlementHandler(persistence, Dispatchers.Unconfined)
+        cloudHandler = CloudEntitlementHandler(persistence, Dispatchers.Unconfined)
+        adapter = FakeBillingAdapter(themeHandler, scannerHandler, cloudHandler)
     }
 
     @After
@@ -49,11 +54,17 @@ class BillingServiceTest {
     }
 
     @Test
-    fun purchaseThemeProduct_unlocksAllThemes() = runTest {
+    fun purchaseThemeProduct_unlocksAllThemesAndPersistsAcrossRestart() = runTest {
         val result = adapter.launchBillingFlow(null, "theme_pro_monthly")
         assertTrue(result is PurchaseResult.Success)
         assertTrue(themeHandler.isThemeProUnlocked.value)
+        assertEquals("theme_pro_monthly", themeHandler.activeProductId.value)
         assertTrue(themeHandler.isThemeUnlocked("BURGUNDY_ROSE_GOLD"))
+
+        // Simulate cold restart with same persistence store
+        val restartedHandler = ThemeEntitlementHandler(persistence, Dispatchers.Unconfined)
+        assertTrue(restartedHandler.isThemeProUnlocked.value)
+        assertEquals("theme_pro_monthly", restartedHandler.activeProductId.value)
     }
 
     @Test
@@ -73,6 +84,16 @@ class BillingServiceTest {
     }
 
     @Test
+    fun pendingPurchase_doesNotUnlockEntitlementPrematurely() = runTest {
+        adapter.setPendingPurchase("theme_pro_annual", true)
+        val result = adapter.launchBillingFlow(null, "theme_pro_annual")
+
+        assertTrue(result is PurchaseResult.Pending)
+        assertFalse(themeHandler.isThemeProUnlocked.value)
+        assertNull(themeHandler.activeProductId.value)
+    }
+
+    @Test
     fun offlineSimulation_returnsOfflineStateAndEmptyProducts() = runTest {
         adapter.setOfflineSimulated(true)
         assertEquals(BillingState.Offline, adapter.billingState.value)
@@ -83,7 +104,6 @@ class BillingServiceTest {
         val purchaseResult = adapter.launchBillingFlow(null, "theme_pro_monthly")
         assertTrue(purchaseResult is PurchaseResult.Error)
 
-        // Retry restores connection when offline mode disabled
         adapter.setOfflineSimulated(false)
         adapter.retryConnection()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -114,22 +134,28 @@ class BillingServiceTest {
     }
 
     @Test
-    fun restorePurchases_whenOffline_returnsOfflineError() = runTest {
-        adapter.addActivePurchase("theme_pro_monthly")
-        adapter.setOfflineSimulated(true)
+    fun restorePurchases_whenOffline_returnsOfflineErrorAndPreservesCachedEntitlement() = runTest {
+        val cachedPersistence = InMemoryEntitlementPersistence(
+            mapOf(ThemeEntitlementHandler.DOMAIN_KEY to EntitlementSnapshot(true, "theme_pro_annual"))
+        )
+        val cachedThemeHandler = ThemeEntitlementHandler(cachedPersistence, Dispatchers.Unconfined)
+        val offlineAdapter = FakeBillingAdapter(cachedThemeHandler, scannerHandler, cloudHandler)
+        offlineAdapter.setOfflineSimulated(true)
 
-        val result = adapter.restorePurchases()
+        val result = offlineAdapter.restorePurchases()
         assertTrue(result is PurchaseResult.Error)
         assertEquals("Service unavailable. Device is offline.", (result as PurchaseResult.Error).message)
-        assertFalse(themeHandler.isThemeProUnlocked.value)
+        assertTrue(cachedThemeHandler.isThemeProUnlocked.value)
     }
 
     @Test
-    fun refreshEntitlements_withActivePurchases_syncsDomainEntitlements() = runTest {
-        adapter.addActivePurchase("scanner_pro_monthly")
-        assertFalse(scannerHandler.isScannerProUnlocked.value)
-
-        adapter.refreshEntitlements()
+    fun refreshEntitlements_revokesAccessWhenStoreReportsNoActivePurchases() = runTest {
+        adapter.launchBillingFlow(null, "scanner_pro_monthly")
         assertTrue(scannerHandler.isScannerProUnlocked.value)
+
+        adapter.clearActivePurchases()
+        adapter.refreshEntitlements()
+        assertFalse(scannerHandler.isScannerProUnlocked.value)
+        assertNull(scannerHandler.activeProductId.value)
     }
 }

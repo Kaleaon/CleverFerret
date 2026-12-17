@@ -11,10 +11,23 @@ import com.universalmedialibrary.data.local.entity.MetadataBook
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.MetadataMovie
 import com.universalmedialibrary.data.local.entity.MetadataMusicTrack
+import com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
+import com.universalmedialibrary.services.metadata.MetadataSource
+import com.universalmedialibrary.services.metadata.aggregation.AggregatedMetadata
+import com.universalmedialibrary.services.metadata.aggregation.CoverAsset
+import com.universalmedialibrary.services.metadata.aggregation.IdentifierSet
+import com.universalmedialibrary.services.metadata.aggregation.MetadataAggregator
+import com.universalmedialibrary.services.metadata.aggregation.MetadataCandidateBundle
+import com.universalmedialibrary.services.metadata.aggregation.MetadataSourceResolver
+import com.universalmedialibrary.services.metadata.aggregation.SeriesInfo as AggregatedSeriesInfo
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineContext
 import com.universalmedialibrary.services.pipeline.MetadataPipelineProcessor
 import com.universalmedialibrary.services.pipeline.PipelineStage
 import com.universalmedialibrary.services.pipeline.PipelineTagNormalizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,16 +35,41 @@ import javax.inject.Singleton
 /**
  * Stage 3 Processor: Remote Provider Enrichment
  *
- * Integrates with [PluginRegistry] to query enabled metadata provider plugins for missing
- * metadata fields, descriptions, cover art URLs, and external identifiers across books,
- * comics, music tracks, and movies. Enforces a strict 5-second per-provider timeout limit,
- * falls back across matching providers when details fail or leave core fields blank, and
- * caps total provider attempts per item to prevent scan stalls.
+ * Integrates with [PluginRegistry] to query enabled matching metadata provider plugins
+ * concurrently (capped at [MAX_PROVIDER_ATTEMPTS] and bounded by a strict 5-second per-provider
+ * timeout budget), enriches book, comic, music, and movie metadata fields, and reconciles
+ * local and remote candidates through [MetadataAggregator] while honoring [MetadataNetworkPolicy].
  */
 @Singleton
 class RemoteEnrichmentProcessor @Inject constructor(
-    private val pluginRegistry: PluginRegistry
+    private val pluginRegistry: PluginRegistry,
+    private val metadataAggregator: MetadataAggregator,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) : MetadataPipelineProcessor {
+
+    constructor(pluginRegistry: PluginRegistry) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = MetadataAggregator(),
+        metadataNetworkPolicy = MetadataNetworkPolicy.permissive()
+    )
+
+    constructor(
+        pluginRegistry: PluginRegistry,
+        metadataAggregator: MetadataAggregator
+    ) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = metadataAggregator,
+        metadataNetworkPolicy = MetadataNetworkPolicy.permissive()
+    )
+
+    constructor(
+        pluginRegistry: PluginRegistry,
+        metadataNetworkPolicy: MetadataNetworkPolicy
+    ) : this(
+        pluginRegistry = pluginRegistry,
+        metadataAggregator = MetadataAggregator(),
+        metadataNetworkPolicy = metadataNetworkPolicy
+    )
 
     override val stage: PipelineStage = PipelineStage.REMOTE_ENRICHMENT
     override val name: String = "RemoteEnrichmentProcessor"
@@ -39,49 +77,54 @@ class RemoteEnrichmentProcessor @Inject constructor(
     companion object {
         const val PROVIDER_TIMEOUT_MS = 5000L
         const val MAX_PROVIDER_ATTEMPTS = 3
-        private const val ENRICHMENT_CONFIDENCE_BOOST = 0.15f
         private const val SEARCH_LIMIT = 5
         private const val YEAR_CHARS_COUNT = 4
+        private const val ISBN13_LENGTH = 13
         private const val MS_PER_SECOND = 1000L
         private const val SECONDS_PER_MINUTE = 60L
+        private const val ENRICHMENT_CONFIDENCE_BOOST = 0.05f
     }
 
+    private data class ProviderHit(
+        val provider: MetadataProviderPlugin,
+        val searchResult: MetadataSearchResult,
+        val details: MediaMetadata?,
+        val fetchedAtEpochMs: Long
+    )
+
     override suspend fun process(context: CatalogingPipelineContext): CatalogingPipelineContext {
-        val common = context.normalizedCommon ?: return context
-        val targetMediaType = mapToPluginMediaType(context.mediaType)
-
-        val providers = getMatchingProviders(targetMediaType)
-        if (providers.isEmpty()) return context
-
-        val query = buildQuery(common, context, targetMediaType)
-        val state = EnrichmentAccumulator(context, common)
-
-        for (provider in providers.take(MAX_PROVIDER_ATTEMPTS)) {
-            val gotDetails = queryAndMergeProvider(provider, query, targetMediaType, state)
-            if (gotDetails && hasCompleteCoreFields(targetMediaType, state)) {
-                break
-            }
+        val common = context.normalizedCommon
+        if (common == null || !metadataNetworkPolicy.canAutoFetchRemoteMetadata()) {
+            return context
         }
 
-        val updatedConfidence = (context.confidenceScore + state.confidenceBoost).coerceIn(0f, 1.0f)
+        val targetMediaType = mapToPluginMediaType(context.mediaType)
+        val providers = getMatchingProviders(targetMediaType).take(MAX_PROVIDER_ATTEMPTS)
+        val hits = if (providers.isEmpty()) {
+            emptyList()
+        } else {
+            val query = buildQuery(context, common, targetMediaType)
+            queryProvidersConcurrently(providers, query, targetMediaType)
+        }
+        if (hits.isEmpty()) return context
 
-        return context.copy(
-            normalizedCommon = state.common,
-            bookMetadata = state.book,
-            musicTrackMetadata = state.music,
-            movieMetadata = state.movie,
-            normalizedTags = state.normalizedTags,
-            pluginEnrichments = state.enrichments.toMap(),
-            tags = state.tags,
-            genres = state.genres,
-            confidenceScore = updatedConfidence,
-            metadataSource = state.metadataSource
+        val now = System.currentTimeMillis()
+        val bundles = buildList {
+            add(buildLocalCandidateBundle(context, common, now))
+            hits.forEach { add(buildRemoteCandidateBundle(it)) }
+        }
+        val aggregated = metadataAggregator.aggregate(
+            candidates = bundles,
+            itemId = context.mediaItem?.itemId?.toString(),
+            nowEpochMs = now
         )
+
+        return applyEnrichments(context, common, targetMediaType, hits, aggregated)
     }
 
     private fun buildQuery(
-        common: MetadataCommon,
         context: CatalogingPipelineContext,
+        common: MetadataCommon,
         targetMediaType: PluginMediaType
     ): MetadataQuery {
         val primaryCreator = context.rawMetadata?.creators?.firstOrNull()
@@ -95,49 +138,92 @@ class RemoteEnrichmentProcessor @Inject constructor(
         )
     }
 
+    private suspend fun queryProvidersConcurrently(
+        providers: List<MetadataProviderPlugin>,
+        query: MetadataQuery,
+        targetMediaType: PluginMediaType
+    ): List<ProviderHit> = coroutineScope {
+        providers.map { provider ->
+            async { querySingleProvider(provider, query, targetMediaType) }
+        }.awaitAll().filterNotNull()
+    }
+
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun queryAndMergeProvider(
+    private suspend fun querySingleProvider(
         provider: MetadataProviderPlugin,
         query: MetadataQuery,
-        targetMediaType: PluginMediaType,
-        state: EnrichmentAccumulator
-    ): Boolean {
+        targetMediaType: PluginMediaType
+    ): ProviderHit? {
         return try {
-            val searchResult = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
-                provider.search(query).getOrNull()?.firstOrNull()
-            } ?: return false
-
-            val details = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
-                provider.fetchDetails(searchResult.id, targetMediaType).getOrNull()
+            withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                val searchResult = provider.search(query).getOrNull()?.firstOrNull()
+                    ?: return@withTimeoutOrNull null
+                val details = provider.fetchDetails(searchResult.id, targetMediaType).getOrNull()
+                ProviderHit(
+                    provider = provider,
+                    searchResult = searchResult,
+                    details = details,
+                    fetchedAtEpochMs = System.currentTimeMillis()
+                )
             }
-
-            mergeProviderPayload(provider, searchResult, details, targetMediaType, state)
-            details != null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
-    private fun mergeProviderPayload(
-        provider: MetadataProviderPlugin,
-        searchResult: MetadataSearchResult,
-        details: MediaMetadata?,
+    private fun applyEnrichments(
+        context: CatalogingPipelineContext,
+        common: MetadataCommon,
         targetMediaType: PluginMediaType,
-        state: EnrichmentAccumulator
-    ) {
-        val previousCommon = state.common
-        state.common = applyCommonEnrichment(state.common, searchResult, details)
-        applyFormatEnrichment(targetMediaType, searchResult, details, state)
-        state.normalizedTags = applyNormalizedTagEnrichment(state.normalizedTags, details)
-        val (mergedTags, mergedGenres) = applyTagEnrichment(state.tags, state.genres, details)
-        state.tags = mergedTags
-        state.genres = mergedGenres
+        hits: List<ProviderHit>,
+        aggregated: AggregatedMetadata
+    ): CatalogingPipelineContext {
+        val state = EnrichmentAccumulator(context, common)
 
-        if (details != null || state.common != previousCommon) {
-            state.enrichments[provider.id] = searchResult.id
-            state.metadataSource = "${state.metadataSource} + ${provider.name}"
-            state.confidenceBoost += ENRICHMENT_CONFIDENCE_BOOST
+        hits.forEach { hit ->
+            state.common = applyCommonEnrichment(state.common, hit.searchResult, hit.details)
+            applyFormatEnrichment(targetMediaType, hit.searchResult, hit.details, state)
+            state.normalizedTags = applyNormalizedTagEnrichment(state.normalizedTags, hit.details)
+            val (mergedTags, mergedGenres) = applyTagEnrichment(state.tags, state.genres, hit.details)
+            state.tags = mergedTags
+            state.genres = mergedGenres
+            state.enrichments[hit.provider.id] = hit.searchResult.id
         }
+
+        state.common = applyAggregatedCommon(state.common, aggregated)
+        state.book = applyAggregatedBook(state.book, aggregated)
+
+        val providerNames = hits.map { it.provider.name }.distinct().joinToString(", ")
+        val updatedSource = if (providerNames.isBlank()) {
+            context.metadataSource
+        } else {
+            "${context.metadataSource} + $providerNames"
+        }
+        val aggregatedConfidence = aggregated.aggregateConfidence
+            .toFloat()
+            .takeIf { it > 0f }
+            ?.coerceIn(0f, 1.0f)
+        val minimumEnrichedConfidence = (context.confidenceScore + ENRICHMENT_CONFIDENCE_BOOST).coerceAtMost(1.0f)
+        val updatedConfidence = when {
+            aggregatedConfidence != null -> maxOf(aggregatedConfidence, minimumEnrichedConfidence)
+            else -> minimumEnrichedConfidence
+        }
+
+        return context.copy(
+            normalizedCommon = state.common,
+            bookMetadata = state.book,
+            musicTrackMetadata = state.music,
+            movieMetadata = state.movie,
+            normalizedTags = state.normalizedTags,
+            pluginEnrichments = state.enrichments.toMap(),
+            tags = state.tags,
+            genres = state.genres,
+            confidenceScore = updatedConfidence,
+            metadataSource = updatedSource,
+            aggregatedMetadata = aggregated
+        )
     }
 
     private fun applyFormatEnrichment(
@@ -183,31 +269,109 @@ class RemoteEnrichmentProcessor @Inject constructor(
         }
     }
 
-    private fun hasCompleteCoreFields(
-        targetMediaType: PluginMediaType,
-        state: EnrichmentAccumulator
-    ): Boolean {
-        val hasCommonCore = !state.common.summary.isNullOrBlank() &&
-            !state.common.coverImagePath.isNullOrBlank() &&
-            state.common.year != null
-        if (!hasCommonCore) return false
+    private fun buildLocalCandidateBundle(
+        context: CatalogingPipelineContext,
+        common: MetadataCommon,
+        fetchedAtEpochMs: Long
+    ): MetadataCandidateBundle {
+        val localSource = resolveLocalSource(context.metadataSource)
+        val localIdentifiers = IdentifierSet(
+            isbn13 = context.bookMetadata?.isbn13
+                ?: context.bookMetadata?.isbn?.takeIf { it.filter(Char::isDigit).length == ISBN13_LENGTH },
+            isbn10 = context.bookMetadata?.isbn?.takeIf { it.filter(Char::isDigit).length != ISBN13_LENGTH },
+            imdbId = context.movieMetadata?.imdbId,
+            tmdbId = context.movieMetadata?.tmdbId,
+            mbid = context.musicTrackMetadata?.musicBrainzTrackId
+        ).takeUnless { it.isEmpty() }
 
-        return when (targetMediaType) {
-            PluginMediaType.BOOK -> {
-                !state.book?.isbn.isNullOrBlank() && !state.book?.publisher.isNullOrBlank()
-            }
-            PluginMediaType.COMIC -> {
-                !state.book?.publisher.isNullOrBlank() && !state.book?.series.isNullOrBlank()
-            }
-            PluginMediaType.MUSIC_TRACK, PluginMediaType.AUDIOBOOK -> {
-                !state.music?.artist.isNullOrBlank() && !state.music?.album.isNullOrBlank()
-            }
-            PluginMediaType.MOVIE -> {
-                state.movie?.runtime != null &&
-                    (!state.movie?.imdbId.isNullOrBlank() || !state.movie?.tmdbId.isNullOrBlank())
-            }
-            else -> true
+        return MetadataCandidateBundle(
+            source = localSource,
+            fetchedAtEpochMs = fetchedAtEpochMs,
+            title = common.title.takeIf { it.isNotBlank() },
+            authors = context.rawMetadata?.creators?.takeIf { it.isNotEmpty() }
+                ?: context.musicTrackMetadata?.artist?.let { listOf(it) },
+            cover = common.coverImagePath?.takeIf { it.isNotBlank() }?.let { CoverAsset(url = it, isEmbedded = true) },
+            series = context.bookMetadata?.series?.takeIf { it.isNotBlank() }?.let {
+                AggregatedSeriesInfo(name = it, index = context.bookMetadata.seriesIndex?.toDouble())
+            },
+            description = common.summary?.takeIf { it.isNotBlank() },
+            identifiers = localIdentifiers
+        )
+    }
+
+    private fun buildRemoteCandidateBundle(hit: ProviderHit): MetadataCandidateBundle {
+        val details = hit.details
+        val extra = details?.additionalMetadata.orEmpty()
+        val coverUrl = details?.coverUrls?.get(CoverSize.LARGE)
+            ?: details?.coverUrls?.get(CoverSize.MEDIUM)
+            ?: hit.searchResult.coverUrl
+        val isbn13 = details?.isbn13
+            ?: details?.isbn?.takeIf { it.filter(Char::isDigit).length == ISBN13_LENGTH }
+        val isbn10 = details?.isbn?.takeIf { it.filter(Char::isDigit).length != ISBN13_LENGTH }
+        val identifiers = IdentifierSet(
+            isbn13 = isbn13,
+            isbn10 = isbn10,
+            imdbId = extra.stringValue("imdbId") ?: details?.externalLinks?.get("imdb"),
+            tmdbId = extra.stringValue("tmdbId") ?: details?.externalLinks?.get("tmdb"),
+            mbid = extra.stringValue("musicBrainzTrackId") ?: details?.externalLinks?.get("musicbrainz_track")
+        ).takeUnless { it.isEmpty() }
+
+        return MetadataCandidateBundle(
+            source = resolveProviderSource(hit.provider),
+            fetchedAtEpochMs = hit.fetchedAtEpochMs,
+            title = details?.title?.takeIf { it.isNotBlank() } ?: hit.searchResult.title.takeIf { it.isNotBlank() },
+            authors = details?.authors?.map { it.name }?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() },
+            cover = coverUrl?.takeIf { it.isNotBlank() }?.let { CoverAsset(url = it) },
+            series = details?.series?.let { AggregatedSeriesInfo(name = it.name, index = it.position?.toDouble()) },
+            description = details?.description?.takeIf { it.isNotBlank() },
+            identifiers = identifiers
+        )
+    }
+
+    private fun resolveLocalSource(rawSource: String): MetadataSource {
+        val upper = rawSource.uppercase()
+        return when {
+            upper.contains("EMBEDDED") || upper.contains("EPUB") || upper.contains("PDF") -> MetadataSource.EMBEDDED_FILE
+            upper.contains("FILENAME") -> MetadataSource.FILENAME_INFERRED
+            else -> MetadataSource.LOCAL_TAG
         }
+    }
+
+    private fun resolveProviderSource(provider: MetadataProviderPlugin): MetadataSource {
+        val candidates = listOf(
+            provider.name,
+            provider.id,
+            provider.name.replace("plugin", "", ignoreCase = true).trim(),
+            provider.id.replace("_plugin", "", ignoreCase = true).replace("plugin", "", ignoreCase = true).trim()
+        )
+        return candidates
+            .map { MetadataSourceResolver.fromProviderName(it) }
+            .firstOrNull { it != MetadataSource.UNKNOWN }
+            ?: MetadataSource.UNKNOWN
+    }
+
+    private fun applyAggregatedCommon(
+        common: MetadataCommon,
+        aggregated: AggregatedMetadata
+    ): MetadataCommon = common.copy(
+        title = aggregated.title?.value ?: common.title,
+        summary = aggregated.description?.value ?: common.summary,
+        coverImagePath = aggregated.cover?.value?.url ?: common.coverImagePath
+    )
+
+    private fun applyAggregatedBook(
+        book: MetadataBook?,
+        aggregated: AggregatedMetadata
+    ): MetadataBook? {
+        if (book == null) return null
+        val ids = aggregated.identifiers?.value
+        val series = aggregated.series?.value
+        return book.copy(
+            isbn = ids?.isbn10 ?: ids?.isbn13 ?: book.isbn,
+            isbn13 = ids?.isbn13 ?: book.isbn13,
+            series = series?.name ?: book.series,
+            seriesIndex = series?.index?.toFloat() ?: book.seriesIndex
+        )
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -305,34 +469,17 @@ class RemoteEnrichmentProcessor @Inject constructor(
             trackNumber = base.trackNumber ?: extra.intValue("trackNumber") ?: details?.series?.position?.toInt(),
             totalTracks = base.totalTracks ?: extra.intValue("totalTracks") ?: details?.series?.totalBooks,
             duration = base.duration ?: details?.duration?.let { it * MS_PER_SECOND },
-            musicBrainzTrackId = resolveExternalId(base.musicBrainzTrackId, extra, details, "musicBrainzTrackId", "musicbrainz_track"),
-            musicBrainzAlbumId = resolveExternalId(base.musicBrainzAlbumId, extra, details, "musicBrainzAlbumId", "musicbrainz_album"),
-            musicBrainzArtistId = resolveExternalId(base.musicBrainzArtistId, extra, details, "musicBrainzArtistId", "musicbrainz_artist")
+            musicBrainzTrackId = resolveExternalId(
+                base.musicBrainzTrackId, extra, details, "musicBrainzTrackId", "musicbrainz_track"
+            ),
+            musicBrainzAlbumId = resolveExternalId(
+                base.musicBrainzAlbumId, extra, details, "musicBrainzAlbumId", "musicbrainz_album"
+            ),
+            musicBrainzArtistId = resolveExternalId(
+                base.musicBrainzArtistId, extra, details, "musicBrainzArtistId", "musicbrainz_artist"
+            )
         )
     }
-
-    private fun resolveMusicArtist(
-        details: MediaMetadata?,
-        searchResult: MetadataSearchResult,
-        extra: Map<String, Any>
-    ): String? = details?.authors?.firstOrNull()?.name
-        ?: searchResult.authors.firstOrNull()
-        ?: extra.stringValue("artist")
-
-    private fun resolveMusicComposer(
-        details: MediaMetadata?,
-        extra: Map<String, Any>
-    ): String? = details?.authors
-        ?.firstOrNull { it.role.equals("composer", ignoreCase = true) }?.name
-        ?: extra.stringValue("composer")
-
-    private fun resolveExternalId(
-        current: String?,
-        extra: Map<String, Any>,
-        details: MediaMetadata?,
-        extraKey: String,
-        linkKey: String
-    ): String? = current.orIfBlank(extra.stringValue(extraKey) ?: details?.externalLinks?.get(linkKey))
 
     private fun applyMovieEnrichment(
         existing: MetadataMovie?,
@@ -378,18 +525,6 @@ class RemoteEnrichmentProcessor @Inject constructor(
         }
     }
 
-    private fun String?.orIfBlank(fallback: String?): String? =
-        if (!this.isNullOrBlank()) this else fallback?.takeIf { it.isNotBlank() }
-
-    private fun Map<String, Any>.stringValue(key: String): String? =
-        this[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun Map<String, Any>.intValue(key: String): Int? =
-        (this[key] as? Number)?.toInt() ?: this[key]?.toString()?.trim()?.toIntOrNull()
-
-    private fun Map<String, Any>.floatValue(key: String): Float? =
-        (this[key] as? Number)?.toFloat() ?: this[key]?.toString()?.trim()?.toFloatOrNull()
-
     private class EnrichmentAccumulator(
         context: CatalogingPipelineContext,
         var common: MetadataCommon
@@ -401,7 +536,40 @@ class RemoteEnrichmentProcessor @Inject constructor(
         var tags: List<String> = context.tags
         var genres: List<String> = context.genres
         val enrichments: MutableMap<String, String> = context.pluginEnrichments.toMutableMap()
-        var metadataSource: String = context.metadataSource
-        var confidenceBoost: Float = 0f
     }
 }
+
+private fun resolveMusicArtist(
+    details: MediaMetadata?,
+    searchResult: MetadataSearchResult,
+    extra: Map<String, Any>
+): String? = details?.authors?.firstOrNull()?.name
+    ?: searchResult.authors.firstOrNull()
+    ?: extra.stringValue("artist")
+
+private fun resolveMusicComposer(
+    details: MediaMetadata?,
+    extra: Map<String, Any>
+): String? = details?.authors
+    ?.firstOrNull { it.role.equals("composer", ignoreCase = true) }?.name
+    ?: extra.stringValue("composer")
+
+private fun resolveExternalId(
+    current: String?,
+    extra: Map<String, Any>,
+    details: MediaMetadata?,
+    extraKey: String,
+    linkKey: String
+): String? = current.orIfBlank(extra.stringValue(extraKey) ?: details?.externalLinks?.get(linkKey))
+
+private fun String?.orIfBlank(fallback: String?): String? =
+    if (!this.isNullOrBlank()) this else fallback?.takeIf { it.isNotBlank() }
+
+private fun Map<String, Any>.stringValue(key: String): String? =
+    this[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun Map<String, Any>.intValue(key: String): Int? =
+    (this[key] as? Number)?.toInt() ?: this[key]?.toString()?.trim()?.toIntOrNull()
+
+private fun Map<String, Any>.floatValue(key: String): Float? =
+    (this[key] as? Number)?.toFloat() ?: this[key]?.toString()?.trim()?.toFloatOrNull()

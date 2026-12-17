@@ -29,8 +29,10 @@ import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
 import com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService
 import com.universalmedialibrary.services.integration.emby.EmbyIntegrationService
+import com.universalmedialibrary.services.integration.emby.EmbySyncService
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinApi
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinIntegrationService
+import com.universalmedialibrary.services.integration.jellyfin.JellyfinSyncService
 import com.universalmedialibrary.services.plex.PlexAuthService
 import com.universalmedialibrary.services.plex.PlexSyncAdapter
 import com.universalmedialibrary.services.plex.PlexSyncService
@@ -246,6 +248,46 @@ class PeriodicRemoteSyncTest {
     }
 
     @Test
+    fun `doWork skips redundant full Plex sync on periodic schedule because PlexSyncWorker handles it`() = runBlocking {
+        val mutationDao = mockk<RemoteSyncMutationDao>(relaxed = true)
+        coEvery { mutationDao.getPendingMutations() } returns emptyList()
+        val plexSyncService = mockk<PlexSyncService>()
+        coEvery { plexSyncService.syncAllServers() } returns Result.success(Unit)
+        val jellyfinSyncService = mockk<JellyfinSyncService>()
+        coEvery { jellyfinSyncService.syncAllServers() } returns Result.success(Unit)
+        val embySyncService = mockk<EmbySyncService>()
+        coEvery { embySyncService.syncAllServers() } returns Result.success(Unit)
+
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        every { workerParams.id } returns UUID.randomUUID()
+        every { workerParams.runAttemptCount } returns 0
+        every { workerParams.tags } returns setOf(
+            RemoteSyncWorker.TAG_REMOTE_SYNC,
+            RemoteSyncWorker.TAG_PERIODIC_REMOTE_SYNC
+        )
+
+        val worker = RemoteSyncWorker(
+            appContext = context,
+            params = workerParams,
+            database = mockk(relaxed = true),
+            remoteSyncMutationDao = mutationDao,
+            credentialManager = mockk(relaxed = true),
+            jellyfinIntegrationService = mockk(relaxed = true),
+            embyIntegrationService = mockk(relaxed = true),
+            calibreIntegrationService = mockk(relaxed = true),
+            plexSyncService = plexSyncService,
+            jellyfinSyncService = jellyfinSyncService,
+            embySyncService = embySyncService
+        )
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 0) { plexSyncService.syncAllServers() }
+        coVerify(exactly = 1) { jellyfinSyncService.syncAllServers() }
+        coVerify(exactly = 1) { embySyncService.syncAllServers() }
+    }
+
+    @Test
     fun `syncAllServers emits sanitized warning for unreachable server while accessible server completes`() = runBlocking {
         val unreachableServer = PlexServer(
             serverId = 1L, name = "OfflinePlex", host = "offline.local",
@@ -306,12 +348,19 @@ class PeriodicRemoteSyncTest {
         assertTrue(sanitized.contains("[REDACTED]"))
     }
 
+    @Suppress("LongParameterList")
     private fun buildWorker(
         database: AppDatabase = mockk(relaxed = true),
         mutationDao: RemoteSyncMutationDao = mockk(relaxed = true),
         credentialManager: ServerCredentialManager = mockk(relaxed = true),
         jellyfinIntegration: JellyfinIntegrationService = mockk(relaxed = true),
-        plexSyncService: PlexSyncService = mockk(relaxed = true)
+        plexSyncService: PlexSyncService = mockk(relaxed = true),
+        jellyfinSyncService: JellyfinSyncService = mockk(relaxed = true) {
+            coEvery { syncAllServers() } returns Result.success(Unit)
+        },
+        embySyncService: EmbySyncService = mockk(relaxed = true) {
+            coEvery { syncAllServers() } returns Result.success(Unit)
+        }
     ): RemoteSyncWorker {
         val workerParams = mockk<WorkerParameters>(relaxed = true)
         every { workerParams.id } returns UUID.randomUUID()
@@ -325,7 +374,9 @@ class PeriodicRemoteSyncTest {
             jellyfinIntegrationService = jellyfinIntegration,
             embyIntegrationService = mockk<EmbyIntegrationService>(relaxed = true),
             calibreIntegrationService = mockk<CalibreIntegrationService>(relaxed = true),
-            plexSyncService = plexSyncService
+            plexSyncService = plexSyncService,
+            jellyfinSyncService = jellyfinSyncService,
+            embySyncService = embySyncService
         )
     }
 

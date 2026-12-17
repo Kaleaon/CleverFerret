@@ -25,6 +25,12 @@ import com.universalmedialibrary.data.local.entity.StagedMoviePayload
 import com.universalmedialibrary.data.local.entity.StagedMusicPayload
 import com.universalmedialibrary.data.local.entity.TagType
 import com.universalmedialibrary.services.integration.calibre.CalibreSqliteBridge
+import com.universalmedialibrary.services.metadata.aggregation.CoverAsset
+import com.universalmedialibrary.services.metadata.aggregation.IdentifierSet
+import com.universalmedialibrary.services.metadata.aggregation.MetadataField
+import com.universalmedialibrary.services.metadata.aggregation.OverridePolicy
+import com.universalmedialibrary.services.metadata.aggregation.SeriesInfo
+import com.universalmedialibrary.services.metadata.aggregation.UserMetadataOverride
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +51,7 @@ class MetadataStagingRepository {
     private val externalMediaEntityDao: ExternalMediaEntityDao?
     private val calibreSqliteBridge: CalibreSqliteBridge?
     private val appDatabase: AppDatabase?
+    private val userMetadataOverrideRepository: RoomUserMetadataOverrideRepository?
 
     @Inject
     constructor(
@@ -55,7 +62,8 @@ class MetadataStagingRepository {
         ioDispatcher: CoroutineDispatcher,
         externalMediaEntityDao: ExternalMediaEntityDao,
         calibreSqliteBridge: CalibreSqliteBridge,
-        appDatabase: AppDatabase
+        appDatabase: AppDatabase,
+        userMetadataOverrideRepository: RoomUserMetadataOverrideRepository
     ) {
         this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
         this.metadataDao = metadataDao
@@ -65,6 +73,7 @@ class MetadataStagingRepository {
         this.externalMediaEntityDao = externalMediaEntityDao
         this.calibreSqliteBridge = calibreSqliteBridge
         this.appDatabase = appDatabase
+        this.userMetadataOverrideRepository = userMetadataOverrideRepository
     }
 
     constructor(
@@ -84,6 +93,7 @@ class MetadataStagingRepository {
         this.externalMediaEntityDao = externalMediaEntityDao
         this.calibreSqliteBridge = calibreSqliteBridge
         this.appDatabase = null
+        this.userMetadataOverrideRepository = null
     }
 
     constructor(
@@ -92,7 +102,8 @@ class MetadataStagingRepository {
         mediaItemDao: MediaItemDao,
         unifiedTagDao: UnifiedTagDao,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-        appDatabase: AppDatabase? = null
+        appDatabase: AppDatabase? = null,
+        userMetadataOverrideRepository: RoomUserMetadataOverrideRepository? = null
     ) {
         this.stagedMetadataCandidateDao = stagedMetadataCandidateDao
         this.metadataDao = metadataDao
@@ -102,6 +113,7 @@ class MetadataStagingRepository {
         this.externalMediaEntityDao = null
         this.calibreSqliteBridge = null
         this.appDatabase = appDatabase
+        this.userMetadataOverrideRepository = userMetadataOverrideRepository
     }
 
     /**
@@ -216,7 +228,20 @@ class MetadataStagingRepository {
      * (MetadataBook, MetadataMovie, MetadataMusicTrack, People, ItemPersonRole, Genre, ItemGenre,
      * and UnifiedTagDao tags), updates media item status, and deletes the staged candidate entry.
      */
-    suspend fun approveCandidate(candidateId: Long): Boolean = withContext(ioDispatcher) {
+    suspend fun approveCandidate(candidateId: Long): Boolean =
+        approveCandidateInternal(candidateId, lockedFields = emptySet(), unlockedFields = emptySet())
+
+    suspend fun approveCandidate(
+        candidateId: Long,
+        lockedFields: Set<MetadataField>,
+        unlockedFields: Set<MetadataField> = emptySet()
+    ): Boolean = approveCandidateInternal(candidateId, lockedFields, unlockedFields)
+
+    private suspend fun approveCandidateInternal(
+        candidateId: Long,
+        lockedFields: Set<MetadataField>,
+        unlockedFields: Set<MetadataField>
+    ): Boolean = withContext(ioDispatcher) {
         val commitResult = runInDatabaseTransaction {
             val candidate = stagedMetadataCandidateDao.getCandidateById(candidateId)
                 ?: return@runInDatabaseTransaction null
@@ -241,6 +266,13 @@ class MetadataStagingRepository {
             }
 
             val parsedTags = persistCandidateTags(candidate.itemId, candidate.tags)
+            persistFieldLocks(
+                itemId = candidate.itemId,
+                updatedMetadata = updatedMetadata,
+                payload = payload,
+                lockedFields = lockedFields,
+                unlockedFields = unlockedFields
+            )
             stagedMetadataCandidateDao.deleteCandidate(candidateId)
 
             ApprovalCommitResult(
@@ -258,6 +290,67 @@ class MetadataStagingRepository {
             approvedCandidateTags = commitResult.approvedCandidateTags
         )
         true
+    }
+
+    private suspend fun persistFieldLocks(
+        itemId: Long,
+        updatedMetadata: MetadataCommon,
+        payload: StagedMediaPayload?,
+        lockedFields: Set<MetadataField>,
+        unlockedFields: Set<MetadataField>
+    ) {
+        val overrideRepo = userMetadataOverrideRepository ?: return
+        val itemKey = itemId.toString()
+        unlockedFields.forEach { field ->
+            overrideRepo.removeOverride(itemKey, field)
+        }
+        if (lockedFields.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        val overrides = lockedFields.mapNotNull { field ->
+            extractLockValue(field, updatedMetadata, payload)?.let { value ->
+                UserMetadataOverride(
+                    field = field,
+                    value = value,
+                    policy = OverridePolicy.LOCKED,
+                    updatedAtEpochMs = now
+                )
+            }
+        }
+        overrideRepo.saveOverrides(itemKey, overrides)
+    }
+
+    private fun extractLockValue(
+        field: MetadataField,
+        metadata: MetadataCommon,
+        payload: StagedMediaPayload?
+    ): Any? = when (field) {
+        MetadataField.TITLE -> metadata.title.takeIf { it.isNotBlank() }
+        MetadataField.DESCRIPTION -> metadata.summary?.takeIf { it.isNotBlank() }
+        MetadataField.COVER -> metadata.coverImagePath?.takeIf { it.isNotBlank() }?.let { CoverAsset(url = it) }
+        MetadataField.AUTHOR -> extractAuthorList(payload)?.takeIf { it.isNotEmpty() }
+        MetadataField.SERIES -> payload?.book?.series?.takeIf { it.isNotBlank() }?.let {
+            SeriesInfo(name = it, index = payload.book.seriesIndex?.toDouble())
+        }
+        MetadataField.IDENTIFIERS -> IdentifierSet(
+            isbn13 = payload?.book?.isbn13,
+            isbn10 = payload?.book?.isbn,
+            imdbId = payload?.movie?.imdbId,
+            tmdbId = payload?.movie?.tmdbId,
+            mbid = payload?.music?.musicBrainzTrackId
+        ).takeUnless { it.isEmpty() }
+    }
+
+    private fun extractAuthorList(payload: StagedMediaPayload?): List<String>? {
+        val bookAuthors = payload?.book?.authors.orEmpty().filter { it.isNotBlank() }
+        if (bookAuthors.isNotEmpty()) return bookAuthors
+        val movieDirectors = payload?.movie?.director
+            ?.split(',', ';')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        if (movieDirectors.isNotEmpty()) return movieDirectors
+        return payload?.music?.artist?.takeIf { it.isNotBlank() }?.let { listOf(it) }
     }
 
     private suspend fun <T> runInDatabaseTransaction(block: suspend () -> T): T {
@@ -525,6 +618,18 @@ class MetadataStagingRepository {
     suspend fun editAndApproveCandidate(candidate: StagedMetadataCandidate): Boolean = withContext(ioDispatcher) {
         stagedMetadataCandidateDao.updateCandidate(candidate)
         approveCandidate(candidate.candidateId)
+    }
+
+    /**
+     * Edit candidate proposed values, approve, and persist per-field LOCKED overrides.
+     */
+    suspend fun editAndApproveCandidate(
+        candidate: StagedMetadataCandidate,
+        lockedFields: Set<MetadataField>,
+        unlockedFields: Set<MetadataField> = emptySet()
+    ): Boolean = withContext(ioDispatcher) {
+        stagedMetadataCandidateDao.updateCandidate(candidate)
+        approveCandidateInternal(candidate.candidateId, lockedFields, unlockedFields)
     }
 
     /**

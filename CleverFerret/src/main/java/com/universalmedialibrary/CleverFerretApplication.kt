@@ -1,9 +1,12 @@
 package com.universalmedialibrary
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.ExistingPeriodicWorkPolicy
 import cat.ereza.customactivityoncrash.config.CaocConfig
+import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.migration.AppUpgradeManager
 import com.universalmedialibrary.data.migration.BackupRestorationManager
 import com.universalmedialibrary.data.migration.UpgradeStatus
@@ -11,6 +14,8 @@ import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.debug.DebugReportingService
 import com.universalmedialibrary.jobs.WorkScheduler
 import com.universalmedialibrary.services.ambient.ThemedCollections
+import com.universalmedialibrary.services.billing.BillingService
+import com.universalmedialibrary.services.plex.PlexEventListener
 import com.universalmedialibrary.utils.CrashReporter
 import com.universalmedialibrary.utils.CrashActivity
 import com.universalmedialibrary.utils.ErrorLogger
@@ -58,6 +63,15 @@ class CleverFerretApplication : Application() {
     @Inject
     lateinit var settingsRepository: SettingsRepository
 
+    @Inject
+    lateinit var plexServerDao: PlexServerDao
+
+    @Inject
+    lateinit var plexEventListener: PlexEventListener
+
+    @Inject
+    lateinit var billingService: BillingService
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -76,29 +90,36 @@ class CleverFerretApplication : Application() {
         initializeDebugReporting()
         ErrorLogger.initialize(crashReporter)
 
+        // Bind real-time Plex event listener to app foreground/background transitions
+        ProcessLifecycleOwner.get().lifecycle.addObserver(plexEventListener)
+
         // CRITICAL: Check for app upgrades and protect user data
         applicationScope.launch {
             handleAppUpgrade()
             initializePeriodicRemoteSync()
+            initializeSmartCollectionRefresh()
+            runCatching { billingService.refreshEntitlements() }
+                .onFailure { Log.w(TAG, "Deferred billing entitlement refresh failed", it) }
         }
     }
 
-    private suspend fun initializePeriodicRemoteSync() {
+    private fun initializeSmartCollectionRefresh() {
         try {
-            val enabled = settingsRepository.remoteSyncEnabledFlow.first()
-            if (enabled) {
-                val intervalMinutes = settingsRepository.remoteSyncIntervalMinutesFlow.first()
-                val wifiOnly = settingsRepository.remoteSyncWifiOnlyFlow.first()
-                WorkScheduler.schedulePeriodicRemoteSync(
-                    context = this,
-                    intervalMinutes = intervalMinutes,
-                    wifiOnly = wifiOnly,
-                    policy = ExistingPeriodicWorkPolicy.KEEP
-                )
-            }
+            WorkScheduler.scheduleSmartCollectionRefresh(
+                context = this,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize periodic remote server sync", e)
+            Log.e(TAG, "Failed to initialize periodic smart collection refresh", e)
         }
+    }
+
+    internal suspend fun initializePeriodicRemoteSync() {
+        initializePeriodicRemoteSyncWork(
+            context = this,
+            settingsRepository = settingsRepository,
+            plexServerDao = plexServerDao
+        )
     }
     
     /**
@@ -183,5 +204,41 @@ class CleverFerretApplication : Application() {
 
     companion object {
         private const val TAG = "CleverFerret"
+    }
+}
+
+internal suspend fun initializePeriodicRemoteSyncWork(
+    context: Context,
+    settingsRepository: SettingsRepository,
+    plexServerDao: PlexServerDao
+) {
+    try {
+        val enabled = settingsRepository.remoteSyncEnabledFlow.first()
+        if (enabled) {
+            val intervalMinutes = settingsRepository.remoteSyncIntervalMinutesFlow.first()
+            val wifiOnly = settingsRepository.remoteSyncWifiOnlyFlow.first()
+            WorkScheduler.schedulePeriodicRemoteSync(
+                context = context,
+                intervalMinutes = intervalMinutes,
+                wifiOnly = wifiOnly,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
+            val activePlexServers = plexServerDao.getActiveServers().first()
+            if (activePlexServers.isNotEmpty()) {
+                WorkScheduler.schedulePeriodicPlexSync(
+                    context = context,
+                    intervalMinutes = intervalMinutes,
+                    wifiOnly = wifiOnly,
+                    policy = ExistingPeriodicWorkPolicy.KEEP
+                )
+            } else {
+                WorkScheduler.cancelPeriodicPlexSync(context)
+            }
+        } else {
+            WorkScheduler.cancelPeriodicRemoteSync(context)
+            WorkScheduler.cancelPeriodicPlexSync(context)
+        }
+    } catch (e: Exception) {
+        Log.e("CleverFerret", "Failed to initialize periodic remote server sync", e)
     }
 }

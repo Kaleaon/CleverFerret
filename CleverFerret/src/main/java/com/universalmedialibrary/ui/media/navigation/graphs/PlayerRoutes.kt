@@ -71,25 +71,37 @@ fun NavGraphBuilder.playerRoutes(
             boundaryName = "ReaderBoundary",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
         ) {
-            MediaReaderScreen(
-                state = state,
-                onPageChange = { viewModel.goToPage(it) },
-                onChapterChange = { viewModel.goToChapter(it) },
-                onBookmarkToggle = { viewModel.toggleBookmark() },
-                onTocOpen = { /* Handled by sheet in screen */ },
-                onSettingsOpen = { /* Handled by sheet in screen */ },
-                onSearch = { /* Show search dialog */ },
-                onClose = { navController.popBackStack() },
-                onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
-                onTtsToggle = { viewModel.toggleTts() },
-                settingsCallbacks = ReaderSettingsCallbacks(
-                    onThemeChange = { viewModel.updateTheme(it) },
-                    onTypographyChange = { viewModel.updateTypography(it) },
-                    onFontFamilyChange = { viewModel.updateFontFamily(it) },
-                    onImportFont = { viewModel.importCustomFont(it) },
-                    onScopeChange = { viewModel.setBookSpecificScope(it) }
+            val pdfPath = resolvePdfRoutePath(state)
+            if (pdfPath != null) {
+                EnhancedPDFReaderScreen(
+                    pdfFilePath = pdfPath,
+                    onBack = { navController.popBackStack() }
                 )
-            )
+            } else {
+                MediaReaderScreen(
+                    state = state,
+                    onPageChange = { viewModel.goToPage(it) },
+                    onChapterChange = { viewModel.goToChapter(it) },
+                    onBookmarkToggle = { viewModel.toggleBookmark() },
+                    onTocOpen = { /* Handled by sheet in screen */ },
+                    onSettingsOpen = { /* Handled by sheet in screen */ },
+                    onSearch = { /* Show search dialog */ },
+                    onClose = { navController.popBackStack() },
+                    onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
+                    onTtsToggle = { viewModel.toggleTts() },
+                    settingsCallbacks = ReaderSettingsCallbacks(
+                        onThemeChange = { viewModel.updateTheme(it) },
+                        onTypographyChange = { viewModel.updateTypography(it) },
+                        onFontFamilyChange = { viewModel.updateFontFamily(it) },
+                        onImportFont = { viewModel.importCustomFont(it) },
+                        onScopeChange = { viewModel.setBookSpecificScope(it) }
+                    ),
+                    scrollCallbacks = ReaderScrollCallbacks(
+                        onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                        onFlushProgress = { viewModel.flushReadingProgress() }
+                    )
+                )
+            }
         }
     }
     
@@ -213,6 +225,10 @@ fun NavGraphBuilder.playerRoutes(
     }
 
     // =====================================================================
+}
+
+internal fun resolvePdfRoutePath(state: ReaderState): String? {
+    return state.pdfFilePath?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 internal fun isPdfDocumentRoute(uriString: String, fileName: String): Boolean {

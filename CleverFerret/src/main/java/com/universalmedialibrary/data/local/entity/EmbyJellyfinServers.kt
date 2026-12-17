@@ -18,10 +18,11 @@ data class EmbyServer(
     val userId: String? = null,
     val lastSynced: Long = 0,
     val isActive: Boolean = true,
-    val scheme: String = "http",
+    val scheme: String = "https",
     val basePath: String = ""
 ) {
     val serverId: Long get() = id
+    val useHttps: Boolean get() = scheme.equals("https", ignoreCase = true)
     val url: String get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
     val accessToken: String? get() = apiKey
 }
@@ -40,10 +41,11 @@ data class JellyfinServer(
     val userId: String? = null,
     val lastSynced: Long = 0,
     val isActive: Boolean = true,
-    val scheme: String = "http",
+    val scheme: String = "https",
     val basePath: String = ""
 ) {
     val serverId: Long get() = id
+    val useHttps: Boolean get() = scheme.equals("https", ignoreCase = true)
     val url: String get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
     val accessToken: String? get() = apiKey
 }

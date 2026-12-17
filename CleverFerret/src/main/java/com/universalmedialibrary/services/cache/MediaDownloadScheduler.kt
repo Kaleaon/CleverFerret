@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.universalmedialibrary.data.local.entity.DownloadPriority
+import com.universalmedialibrary.services.plex.PlexUrlUtils
 import com.universalmedialibrary.workers.MediaDownloadWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -36,6 +37,7 @@ class MediaDownloadScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mediaCacheManager: MediaCacheManager
 ) {
+    internal var workManagerProvider: () -> WorkManager = { WorkManager.getInstance(context) }
     companion object {
         private const val TAG = "MediaDownloadScheduler"
     }
@@ -78,10 +80,11 @@ class MediaDownloadScheduler @Inject constructor(
             return false
         }
 
+        val tokenFreeDownloadUrl = PlexUrlUtils.stripAuthQueryParams(request.downloadUrl)
         val cacheItem = mediaCacheManager.registerDownloadRequest(
             itemId = request.itemId,
             remoteUri = request.remoteUri,
-            downloadUrl = request.downloadUrl,
+            downloadUrl = tokenFreeDownloadUrl,
             fileName = request.fileName,
             fileExtension = request.fileExtension,
             priority = request.priority
@@ -110,7 +113,7 @@ class MediaDownloadScheduler @Inject constructor(
             .setInputData(inputData)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        workManagerProvider().enqueueUniqueWork(
             workName,
             ExistingWorkPolicy.REPLACE,
             workRequest
