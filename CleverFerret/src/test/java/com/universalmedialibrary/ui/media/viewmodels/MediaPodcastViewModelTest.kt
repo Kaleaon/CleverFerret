@@ -6,7 +6,10 @@ import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.PodcastEpisode as DomainPodcastEpisode
+import com.universalmedialibrary.services.podcast.PodcastPlaybackController
+import com.universalmedialibrary.services.podcast.PodcastPlaybackControllerState
 import com.universalmedialibrary.services.podcast.PodcastService
+import com.universalmedialibrary.ui.media.screens.PodcastEpisode as UiPodcastEpisode
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -47,6 +50,10 @@ class MediaPodcastViewModelTest {
     @MockK
     lateinit var podcastService: PodcastService
 
+    @MockK
+    lateinit var playbackController: PodcastPlaybackController
+
+    private val playbackControllerState = MutableStateFlow(PodcastPlaybackControllerState())
     private val dispatcher = StandardTestDispatcher()
     private lateinit var viewModel: PodcastViewModel
 
@@ -55,17 +62,20 @@ class MediaPodcastViewModelTest {
         MockKAnnotations.init(this, relaxUnitFun = true)
         Dispatchers.setMain(dispatcher)
 
+        playbackControllerState.value = PodcastPlaybackControllerState()
         every { podcastRepository.getSubscribedPodcasts() } returns flowOf(emptyList())
         every { podcastRepository.getNewEpisodes() } returns flowOf(emptyList())
         every { podcastRepository.getQueuedEpisodes() } returns flowOf(emptyList())
         every { podcastRepository.getDownloadedEpisodes() } returns flowOf(emptyList())
         every { downloadManager.downloadProgress } returns MutableStateFlow(emptyMap())
+        every { playbackController.state } returns playbackControllerState
 
         viewModel = PodcastViewModel(
             podcastRepository = podcastRepository,
             episodeDao = episodeDao,
             downloadManager = downloadManager,
-            podcastService = podcastService
+            podcastService = podcastService,
+            playbackController = playbackController
         )
     }
 
@@ -179,7 +189,8 @@ class MediaPodcastViewModelTest {
             podcastRepository = podcastRepository,
             episodeDao = episodeDao,
             downloadManager = downloadManager,
-            podcastService = podcastService
+            podcastService = podcastService,
+            playbackController = playbackController
         )
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -229,7 +240,8 @@ class MediaPodcastViewModelTest {
             podcastRepository = podcastRepository,
             episodeDao = episodeDao,
             downloadManager = downloadManager,
-            podcastService = podcastService
+            podcastService = podcastService,
+            playbackController = playbackController
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.uiState.collect {}
@@ -271,7 +283,8 @@ class MediaPodcastViewModelTest {
             podcastRepository = podcastRepository,
             episodeDao = episodeDao,
             downloadManager = downloadManager,
-            podcastService = podcastService
+            podcastService = podcastService,
+            playbackController = playbackController
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.uiState.collect {}
@@ -285,5 +298,74 @@ class MediaPodcastViewModelTest {
         coVerify(exactly = 1) {
             episodeDao.updateQueuePositionsAtomically(listOf(2L, 1L))
         }
+    }
+
+    @Test
+    fun playbackControls_delegateToPodcastPlaybackController() {
+        val episode = UiPodcastEpisode(
+            id = "42",
+            showId = "7",
+            showTitle = "Tech Unpacked Weekly",
+            showArtworkUrl = null,
+            title = "Ep. 42",
+            description = "Description",
+            publishedDate = "Oct 24, 2026",
+            duration = "48:00"
+        )
+
+        viewModel.playEpisode(episode)
+        viewModel.togglePlayPause()
+        viewModel.seekForward()
+        viewModel.seekBackward()
+
+        verify(exactly = 1) { playbackController.playEpisode(42L) }
+        verify(exactly = 1) { playbackController.togglePlayPause() }
+        verify(exactly = 1) { playbackController.skipForward() }
+        verify(exactly = 1) { playbackController.skipBackward() }
+    }
+
+    @Test
+    fun nowPlaying_synchronizesLiveStateFromPodcastPlaybackController() = runTest {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        val show = Podcast(
+            id = 7L,
+            title = "Tech Unpacked Weekly",
+            feedUrl = "https://example.com/feed.xml",
+            imageUrl = "https://example.com/art.png",
+            playbackSpeed = 1.4f
+        )
+        val domainEpisode = DomainPodcastEpisode(
+            id = 42L,
+            podcastId = 7L,
+            guid = "g-42",
+            title = "Ep. 42: Local AI",
+            audioUrl = "https://example.com/42.mp3",
+            duration = 200_000L,
+            publishDate = 1_000L
+        )
+
+        playbackControllerState.value = PodcastPlaybackControllerState(
+            episode = domainEpisode,
+            podcast = show,
+            isPlaying = true,
+            currentPosition = 50_000L,
+            duration = 200_000L,
+            playbackSpeed = 1.4f
+        )
+        advanceUntilIdle()
+
+        val nowPlaying = viewModel.uiState.value.nowPlaying
+        assertThat(nowPlaying).isNotNull()
+        assertThat(nowPlaying?.id).isEqualTo("42")
+        assertThat(nowPlaying?.showTitle).isEqualTo("Tech Unpacked Weekly")
+        assertThat(nowPlaying?.isPlaying).isTrue()
+        assertThat(nowPlaying?.playbackSpeed).isEqualTo(1.4f)
+        assertThat(nowPlaying?.progress).isWithin(0.01f).of(0.25f)
+
+        playbackControllerState.value = playbackControllerState.value.copy(isPlaying = false)
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.nowPlaying?.isPlaying).isFalse()
     }
 }

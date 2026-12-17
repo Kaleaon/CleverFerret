@@ -106,6 +106,23 @@ fun NavGraphBuilder.playerRoutes(
     }
     
     composable(
+        route = MediaRoutes.PODCAST_PLAYER,
+        arguments = listOf(navArgument("episodeId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val episodeId = backStackEntry.arguments?.getString("episodeId")?.toLongOrNull() ?: -1L
+        UiErrorBoundary(
+            boundaryName = "PodcastPlayerBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.podcast.PodcastPlayerScreen(
+                episodeId = episodeId,
+                onBack = { navController.popBackStack() },
+                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) }
+            )
+        }
+    }
+
+    composable(
         route = MediaRoutes.AUDIO_PLAYER,
         arguments = listOf(navArgument("playerType") { type = NavType.StringType })
     ) { backStackEntry ->

@@ -213,10 +213,10 @@ fun NavGraphBuilder.libraryRoutes(
         PodcastScreen(
             state = state,
             onShowClick = { show ->
-                navController.navigate(MediaRoutes.mediaDetailRoute("podcast", show.id))
+                navController.navigate(MediaRoutes.podcastDetailRoute(show.id))
             },
             onEpisodeClick = { episode ->
-                navController.navigate(MediaRoutes.mediaDetailRoute("episode", episode.id))
+                navController.navigate(MediaRoutes.podcastPlayerRoute(episode.id))
             },
             onPlayEpisode = { episode -> viewModel.playEpisode(episode) },
             onDownloadEpisode = { episode -> viewModel.downloadEpisode(episode) },
@@ -225,6 +225,14 @@ fun NavGraphBuilder.libraryRoutes(
             onExportOPML = { exportLauncher.launch("podcasts.opml") },
             onBackClick = { navController.popBackStack() },
             onSearchClick = { navController.navigate(MediaRoutes.SEARCH) },
+            onOpenNowPlaying = {
+                state.nowPlaying?.id?.let { episodeId ->
+                    navController.navigate(MediaRoutes.podcastPlayerRoute(episodeId))
+                }
+            },
+            onPlayPause = { viewModel.togglePlayPause() },
+            onSeekForward = { viewModel.seekForward() },
+            onSeekBackward = { viewModel.seekBackward() },
             onReorderQueue = { from, to -> viewModel.reorderQueue(from, to) },
             onPlayNextEpisode = { episode -> viewModel.playNext(episode) },
             onAddToQueue = { episode -> viewModel.addToQueue(episode) },

@@ -7,6 +7,7 @@ import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.PodcastEpisode
+import com.universalmedialibrary.services.podcast.PodcastPlaybackController
 import com.universalmedialibrary.services.podcast.PodcastShowSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,11 +18,26 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class PodcastDetailViewModel @Inject constructor(
+class PodcastDetailViewModel private constructor(
     private val repository: PodcastRepository,
     private val downloadManager: PodcastDownloadManager,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val playbackController: PodcastPlaybackController?
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        repository: PodcastRepository,
+        downloadManager: PodcastDownloadManager,
+        playbackController: PodcastPlaybackController,
+        savedStateHandle: SavedStateHandle
+    ) : this(repository, downloadManager, savedStateHandle, playbackController)
+
+    internal constructor(
+        repository: PodcastRepository,
+        downloadManager: PodcastDownloadManager,
+        savedStateHandle: SavedStateHandle
+    ) : this(repository, downloadManager, savedStateHandle, null)
 
     private val podcastId: Long = savedStateHandle.get<Any>("podcastId")?.toString()?.toLongOrNull() ?: -1L
 
@@ -68,6 +84,10 @@ class PodcastDetailViewModel @Inject constructor(
             repository.refreshPodcast(podcastId)
              _uiState.value = _uiState.value.copy(isLoading = false)
         }
+    }
+
+    fun playEpisode(episode: PodcastEpisode) {
+        playbackController?.playEpisode(episode.id)
     }
 
     fun downloadEpisode(episode: PodcastEpisode) {
