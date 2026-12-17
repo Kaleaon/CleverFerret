@@ -191,6 +191,8 @@ data class ScanCursorCheckpoint(
     companion object {
         const val CURSOR_TYPE_FILE_PATH = "FILE_PATH"
         const val CURSOR_TYPE_INCREMENTAL_TOKEN = "INCREMENTAL_TOKEN"
+        const val CURSOR_TYPE_SOURCE_HEALTH = "SOURCE_HEALTH"
+        const val CURSOR_TYPE_PIPELINE_FAILURE = "PIPELINE_FAILURE"
     }
 }
 
@@ -220,5 +222,7 @@ data class ScanMutationJournal(
     companion object {
         const val MUTATION_UPSERT_MEDIA_ITEM = "UPSERT_MEDIA_ITEM"
         const val MUTATION_SKIP_EXISTING = "SKIP_EXISTING"
+        const val MUTATION_CATALOG_RETRYABLE_FAILURE = "CATALOG_RETRYABLE_FAILURE"
+        const val MUTATION_CATALOG_DEAD_LETTER = "CATALOG_DEAD_LETTER"
     }
 }

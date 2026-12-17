@@ -53,6 +53,20 @@ interface PipelineStageInterceptor {
         context: CatalogingPipelineContext
     ): CatalogingPipelineContext = context
 
+    /**
+     * Invoked when a stage processor or interceptor fails or throws a non-cancellation error.
+     *
+     * @param stage The pipeline stage where the error occurred.
+     * @param context The failed cataloging pipeline context containing collected errors.
+     * @param error Optional exception thrown by the stage, if any.
+     * @return The updated (or unmodified) cataloging pipeline context.
+     */
+    suspend fun onStageError(
+        stage: PipelineStage,
+        context: CatalogingPipelineContext,
+        error: Throwable? = null
+    ): CatalogingPipelineContext = context
+
     companion object {
         const val DEFAULT_PRIORITY: Int = 0
     }
