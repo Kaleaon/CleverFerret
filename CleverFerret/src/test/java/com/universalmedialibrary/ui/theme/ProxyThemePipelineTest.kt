@@ -1,12 +1,29 @@
 package com.universalmedialibrary.ui.theme
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.cleverferret.core.designsystem.theme.LocalProxyTheme
 import com.cleverferret.core.designsystem.theme.ProxyTheme
 import com.cleverferret.core.designsystem.theme.SnapshotThemeProxy
 import com.cleverferret.core.designsystem.theme.drawThemeColor
 import com.cleverferret.core.designsystem.theme.drawWithTheme
+import com.cleverferret.core.designsystem.theme.drawWithThemeCache
+import com.cleverferret.core.designsystem.theme.drawWithThemeContent
+import com.cleverferret.core.designsystem.theme.themeGraphicsLayer
 import com.cleverferret.core.designsystem.theme.themeProxyTint
 import com.cleverferret.core.designsystem.theme.themeTint
 import com.universalmedialibrary.ui.modern.theme.CFThemes
@@ -15,9 +32,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [34])
 class ProxyThemePipelineTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
     fun testLocalCFTokensIsDynamicCompositionLocal() {
@@ -116,5 +143,124 @@ class ProxyThemePipelineTest {
         assertEquals(0, layoutPhaseReadCount)
         assertEquals(2, drawPhaseReadCount)
         assertEquals(roseGoldScheme.primary, updatedRenderedColor)
+    }
+
+    private fun performDrawPass(hostViewProvider: () -> View?, canvas: Canvas) {
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            hostViewProvider()?.draw(canvas)
+        }
+    }
+
+    @Test
+    fun testDrawWithThemeCacheReusesBrushAcrossDrawsAndRebuildsOnThemeUpdateWithoutRecomposition() {
+        val navyGoldScheme = CFThemes.byId("navy-gold").scheme
+        val roseGoldScheme = CFThemes.byId("rose-gold").scheme
+        val proxy = SnapshotThemeProxy(initialColorScheme = navyGoldScheme)
+
+        var recompositionCount = 0
+        var cacheBuildCount = 0
+        var drawPassCount = 0
+        var lastBuiltPrimary: Color? = null
+        var drawTrigger by mutableIntStateOf(0)
+        var hostView: View? = null
+
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            CompositionLocalProvider(LocalProxyTheme provides proxy.proxyTheme) {
+                recompositionCount++
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .drawWithThemeCache { currentTheme ->
+                            cacheBuildCount++
+                            val primaryColor = currentTheme.primary()
+                            lastBuiltPrimary = primaryColor
+                            val cachedBrush = Brush.verticalGradient(listOf(Color.Transparent, primaryColor))
+                            onDrawBehind {
+                                if (drawTrigger >= 0) {
+                                    drawPassCount++
+                                    drawRect(brush = cachedBrush)
+                                }
+                            }
+                        }
+                )
+            }
+        }
+
+        val canvas = Canvas(Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888))
+        performDrawPass({ hostView }, canvas)
+        assertEquals("Initial composition should run once", 1, recompositionCount)
+        assertEquals("Initial draw cache should build once", 1, cacheBuildCount)
+        assertEquals(navyGoldScheme.primary, lastBuiltPrimary)
+        val initialDrawCount = drawPassCount
+        assertTrue("Expected at least one draw pass", initialDrawCount >= 1)
+
+        repeat(3) {
+            composeTestRule.runOnIdle { drawTrigger++ }
+            performDrawPass({ hostView }, canvas)
+        }
+        assertEquals("Repeated draw passes must not recompose", 1, recompositionCount)
+        assertEquals("Cached brush must be reused across repeated draw passes", 1, cacheBuildCount)
+        assertTrue("Draw pass count should increase across draw invalidations", drawPassCount >= initialDrawCount + 3)
+
+        composeTestRule.runOnIdle { proxy.update(newColorScheme = roseGoldScheme) }
+        performDrawPass({ hostView }, canvas)
+        assertEquals("Theme switch must not trigger recomposition", 1, recompositionCount)
+        assertEquals("Theme switch must rebuild draw cache exactly once", 2, cacheBuildCount)
+        assertEquals(roseGoldScheme.primary, lastBuiltPrimary)
+    }
+
+    @Test
+    fun testModifierNodeThemeModifiersBypassCompositionOnThemeSwitch() {
+        val navyGoldScheme = CFThemes.byId("navy-gold").scheme
+        val roseGoldScheme = CFThemes.byId("rose-gold").scheme
+        val proxy = SnapshotThemeProxy(initialColorScheme = navyGoldScheme)
+
+        var recompositionCount = 0
+        var lastDrawWithThemeColor: Color? = null
+        var lastDrawThemeColor: Color? = null
+        var lastContentDrawColor: Color? = null
+        var lastLayerColor: Color? = null
+        var lastTintColor: Color? = null
+        var hostView: View? = null
+
+        val modifierChain = Modifier
+            .drawWithTheme { theme -> lastDrawWithThemeColor = theme.primary(); drawRect(theme.primary()) }
+            .drawThemeColor { theme -> theme.surface().also { lastDrawThemeColor = it } }
+            .drawWithThemeContent { theme -> lastContentDrawColor = theme.background(); drawContent() }
+            .themeGraphicsLayer { theme -> lastLayerColor = theme.secondary(); ambientShadowColor = theme.secondary() }
+            .themeProxyTint(colorGetter = { theme -> theme.tertiary().also { lastTintColor = it } })
+
+        assertTrue(
+            "All chained theme modifiers must be ModifierNodeElement instances",
+            modifierChain.all { it is ModifierNodeElement<*> }
+        )
+
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            CompositionLocalProvider(LocalProxyTheme provides proxy.proxyTheme) {
+                recompositionCount++
+                Box(modifier = Modifier.size(64.dp).then(modifierChain))
+            }
+        }
+
+        val canvas = Canvas(Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888))
+        performDrawPass({ hostView }, canvas)
+        assertEquals(1, recompositionCount)
+        assertEquals(navyGoldScheme.primary, lastDrawWithThemeColor)
+        assertEquals(navyGoldScheme.surface, lastDrawThemeColor)
+        assertEquals(navyGoldScheme.background, lastContentDrawColor)
+        assertEquals(navyGoldScheme.secondary, lastLayerColor)
+        assertEquals(navyGoldScheme.tertiary, lastTintColor)
+
+        composeTestRule.runOnIdle { proxy.update(newColorScheme = roseGoldScheme) }
+        performDrawPass({ hostView }, canvas)
+        assertEquals("Theme switch must not recompose Modifier.Node consumers", 1, recompositionCount)
+        assertEquals(roseGoldScheme.primary, lastDrawWithThemeColor)
+        assertEquals(roseGoldScheme.surface, lastDrawThemeColor)
+        assertEquals(roseGoldScheme.background, lastContentDrawColor)
+        assertEquals(roseGoldScheme.secondary, lastLayerColor)
+        assertEquals(roseGoldScheme.tertiary, lastTintColor)
     }
 }
