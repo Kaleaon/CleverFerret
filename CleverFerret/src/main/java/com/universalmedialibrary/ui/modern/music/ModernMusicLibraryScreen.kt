@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.ui.modern.components.CFTopBar
 import com.universalmedialibrary.ui.modern.theme.CFSpacing
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.cleverferret.core.designsystem.minScalableHeight
 
 enum class MusicTab(val label: String) {
     Songs("Songs"), Albums("Albums"), Artists("Artists"),
@@ -167,6 +169,7 @@ private fun SongList(songs: List<UiSong>, onPlaySong: (UiSong) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
@@ -209,6 +212,7 @@ private fun AlbumGrid(albums: List<UiAlbum>, onOpen: (UiAlbum) -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -288,7 +292,7 @@ private fun PlaylistGrid(playlists: List<UiPlaylist>, onOpen: (UiPlaylist) -> Un
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                     "${p.trackCount} tracks",
@@ -313,7 +317,8 @@ private fun GenreGrid(genres: List<UiGenre>, onOpen: (UiGenre) -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
+                    .minScalableHeight(80.dp)
+                    .height(IntrinsicSize.Min)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Brush.linearGradient(listOf(g.hue, g.hue.copy(alpha = 0.4f))))
                     .clickable { onOpen(g) }

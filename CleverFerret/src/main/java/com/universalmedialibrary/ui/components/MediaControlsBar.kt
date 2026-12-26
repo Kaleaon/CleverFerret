@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import com.cleverferret.core.designsystem.minScalableHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.FilledIconButton
@@ -86,20 +88,23 @@ fun MediaControlsBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp),
+                .minScalableHeight(72.dp),
             color = Color.Transparent,
             tonalElevation = 0.dp,
             shadowElevation = 8.dp
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
             ) {
-                MediaControlsBackdrop(
-                    mode = backgroundMode,
-                    albumArtUrl = albumArtUrl,
-                    isPlaying = isPlaying
-                )
+                Box(modifier = Modifier.matchParentSize()) {
+                    MediaControlsBackdrop(
+                        mode = backgroundMode,
+                        albumArtUrl = albumArtUrl,
+                        isPlaying = isPlaying
+                    )
+                }
 
                 val overlayBrush = when (backgroundMode) {
                     MiniPlayerBackgroundMode.THEME -> Brush.verticalGradient(
@@ -118,13 +123,13 @@ fun MediaControlsBar(
 
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(overlayBrush)
                 )
 
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
                         .clickable(onClick = onClick)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically

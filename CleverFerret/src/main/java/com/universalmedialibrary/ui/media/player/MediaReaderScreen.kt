@@ -40,6 +40,7 @@ import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
 import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
 import com.universalmedialibrary.ui.reader.typography.ReaderHtmlStyle
 import com.universalmedialibrary.ui.reader.typography.WebViewScrollPositionHelper
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * Clean Media-Centric Reader Screen
@@ -482,7 +483,7 @@ internal fun ThemeButton(
 ) {
     Surface(
         modifier = modifier
-            .height(56.dp)
+            .minScalableHeight(56.dp)
             .clip(RoundedCornerShape(MediaCorners.MD))
             .clickable(onClick = onClick)
             .border(

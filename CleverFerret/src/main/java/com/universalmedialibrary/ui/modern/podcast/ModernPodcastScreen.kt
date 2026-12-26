@@ -5,6 +5,8 @@
 
 package com.universalmedialibrary.ui.modern.podcast
 
+import com.cleverferret.core.designsystem.EllipsizedText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -156,7 +158,13 @@ private fun ShowTile(show: UiPodcastShow, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(CFSpacing.xs))
         Text(show.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(show.publisher, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+        Text(
+            show.publisher,
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -181,18 +189,13 @@ private fun EpisodeRow(episode: UiPodcastEpisode, onPlay: () -> Unit, onDownload
                 .background(Brush.linearGradient(listOf(episode.hue, episode.hue.copy(alpha = 0.4f)))),
         )
         Column(Modifier.weight(1f)) {
-            Text(
+            EllipsizedText(
                 episode.showTitle.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.primary,
                 maxLines = 1,
             )
-            Text(
-                episode.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            EllipsizedText(episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
             Text(
                 "${episode.publishedLabel} · ${episode.durationLabel}",
                 style = MaterialTheme.typography.bodySmall,

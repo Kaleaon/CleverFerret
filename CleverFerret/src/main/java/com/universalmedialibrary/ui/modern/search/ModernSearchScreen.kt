@@ -242,6 +242,7 @@ private fun ResultRow(item: MediaItem, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = cs.onSurfaceVariant)

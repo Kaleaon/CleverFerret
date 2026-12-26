@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.filepicker
 
+import com.cleverferret.core.designsystem.minScalableHeight
+
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -114,7 +116,7 @@ internal fun BreadcrumbNavigation(
                 item {
                     TextButton(
                         onClick = { onPathClick("/") },
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.minScalableHeight(32.dp)
                     ) {
                         Icon(Icons.Default.Home, null, modifier = Modifier.size(16.dp))
                     }
@@ -124,7 +126,7 @@ internal fun BreadcrumbNavigation(
                     val path = "/" + pathParts.take(index + 1).joinToString("/")
                     TextButton(
                         onClick = { onPathClick(path) },
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.minScalableHeight(32.dp)
                     ) {
                         Text(
                             text = pathParts[index],

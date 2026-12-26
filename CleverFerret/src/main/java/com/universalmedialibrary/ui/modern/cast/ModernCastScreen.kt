@@ -163,6 +163,7 @@ private fun DeviceRow(device: UiCastDevice, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         SignalDots(bars = device.signalBars)
@@ -212,7 +213,13 @@ private fun NowPlayingPanel(
             ),
         )
         Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(np.subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
+        Text(
+            np.subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Slider(value = np.progress.coerceIn(0f, 1f), onValueChange = onSeek)
         Row {
             Text(np.positionLabel, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)

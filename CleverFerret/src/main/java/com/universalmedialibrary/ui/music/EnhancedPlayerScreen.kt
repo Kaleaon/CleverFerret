@@ -38,6 +38,7 @@ import com.cleverferret.core.designsystem.slider.AccessibleMediaSlider
 import com.universalmedialibrary.services.music.Lyrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Enhanced music player with stunning visual effects
@@ -329,7 +330,8 @@ private fun AnimatedTrackInfo(track: Track?) {
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = currentTrack?.displayArtist ?: "",

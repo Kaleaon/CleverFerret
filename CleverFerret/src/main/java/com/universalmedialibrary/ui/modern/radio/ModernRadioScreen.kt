@@ -168,6 +168,7 @@ private fun StationRow(station: UiStation, onPlay: () -> Unit, onToggleFavorite:
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         IconButton(onClick = onToggleFavorite) {

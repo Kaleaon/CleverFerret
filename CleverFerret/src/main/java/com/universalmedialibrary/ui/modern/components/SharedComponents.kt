@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.EllipsizedText
 import com.universalmedialibrary.ui.modern.domain.MediaItem
 import com.universalmedialibrary.ui.modern.domain.MediaKind
 import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
@@ -42,8 +43,8 @@ fun CFCover(
         contentAlignment = Alignment.Center,
     ) {
         if (showLabel) {
-            Text(
-                item.title,
+            EllipsizedText(
+                text = item.title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -95,7 +96,7 @@ fun MiniPlayer(
         ) {
             CFCover(item, width = 44.dp, height = 44.dp, showLabel = false)
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                EllipsizedText(text = item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
                     item.subtitle,
                     style = MaterialTheme.typography.labelSmall,

@@ -101,6 +101,7 @@ fun ModernPodcastDetailScreen(
                                     fontWeight = FontWeight.Black,
                                 ),
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(state.show.publisher, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant)
                             Spacer(Modifier.height(CFSpacing.sm))

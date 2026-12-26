@@ -160,10 +160,23 @@ private fun StoryRow(story: UiAuthorStory, onOpen: () -> Unit, onEdit: () -> Uni
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(story.accent))
-            Text(story.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Black)
+            Text(
+                story.title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Black,
+            )
             CFTagChip(text = story.state.label(), selected = story.state == StoryPublishState.Posted)
         }
-        Text(story.fandom, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+        Text(
+            story.fandom,
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             buildString {
                 append("${story.chaptersDone}")

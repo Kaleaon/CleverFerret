@@ -5,6 +5,8 @@
 
 package com.universalmedialibrary.ui.modern.opds
 
+import com.cleverferret.core.designsystem.EllipsizedText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -258,12 +260,12 @@ private fun EntryRow(entry: UiOpdsEntry, onOpen: () -> Unit, onDownload: () -> U
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EllipsizedText(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
             entry.author?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                EllipsizedText(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
             }
             entry.summary?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                EllipsizedText(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2)
             }
         }
         if (entry.downloadable) {

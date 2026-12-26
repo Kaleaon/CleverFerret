@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.cleverferret.core.designsystem.minScalableHeight
 import com.universalmedialibrary.ui.modern.components.CFCover
 import com.universalmedialibrary.ui.modern.domain.MediaItem
 import com.universalmedialibrary.ui.modern.domain.MediaKind
@@ -253,7 +255,8 @@ private fun FormatTile(kind: MediaKind, count: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
         Modifier
-            .height(64.dp)
+            .minScalableHeight(64.dp)
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(10.dp))
             .background(Brush.linearGradient(listOf(cs.surfaceVariant, cs.surface)))
             .border(1.dp, cs.outline.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
@@ -312,6 +315,7 @@ private fun ContinueCard(item: MediaItem, onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Column {

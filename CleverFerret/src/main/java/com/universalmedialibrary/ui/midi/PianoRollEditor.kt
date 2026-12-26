@@ -114,7 +114,7 @@ private fun PianoKeyboard(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(20.dp)
+                    .height(20.dp) // text-clip-allow: fixed pitch-row height aligns with MIDI piano-roll canvas grid
                     .background(
                         if (isBlackKey) Color.Black
                         else Color.White

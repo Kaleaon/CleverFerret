@@ -163,6 +163,7 @@ fun ModernAboutScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(lic.licenseId, style = MaterialTheme.typography.labelSmall, color = cs.primary)

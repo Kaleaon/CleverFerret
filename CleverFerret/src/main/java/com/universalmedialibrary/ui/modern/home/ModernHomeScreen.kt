@@ -32,6 +32,7 @@ import com.universalmedialibrary.ui.modern.domain.MediaItem
 import com.universalmedialibrary.ui.modern.domain.MediaKind
 import com.universalmedialibrary.ui.modern.theme.CFSpacing
 import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
+import com.cleverferret.core.designsystem.minScalableHeight
 
 data class HomeQuickAction(
     val id: String,
@@ -231,7 +232,7 @@ private fun QuickActionTile(action: HomeQuickAction, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
         Modifier
-            .height(80.dp)
+            .minScalableHeight(80.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(cs.surface)
             .border(1.dp, cs.outline.copy(alpha = 0.3f), RoundedCornerShape(12.dp))

@@ -110,8 +110,20 @@ fun ModernMultiRoomAudioScreen(
                             )
                             Spacer(Modifier.width(CFSpacing.md))
                             Column(Modifier.weight(1f)) {
-                                Text(state.nowPlayingTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(state.nowPlayingSubtitle ?: "", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                                Text(
+                                    state.nowPlayingTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    state.nowPlayingSubtitle ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Box(
                                 Modifier
@@ -170,12 +182,19 @@ private fun RoomCard(
                     .background(Brush.linearGradient(listOf(room.accent, room.accent.copy(alpha = 0.5f)))),
             )
             Column(Modifier.weight(1f)) {
-                Text(room.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    room.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     if (room.online) room.deviceLabel else "${room.deviceLabel} · offline",
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Switch(checked = grouped, onCheckedChange = { onToggleGroup() }, enabled = room.online)

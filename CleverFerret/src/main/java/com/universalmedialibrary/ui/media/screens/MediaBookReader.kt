@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Clean Media-Centric Comprehensive Book Reader
@@ -428,7 +429,8 @@ internal fun SearchResultItem(
             result.excerpt,
             style = MediaTypography.BodySmall,
             color = MediaColors.TextSecondary,
-            maxLines = 2
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

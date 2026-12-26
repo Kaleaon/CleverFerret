@@ -30,6 +30,7 @@ import com.universalmedialibrary.ui.modern.components.CFSectionHeader
 import com.universalmedialibrary.ui.modern.components.CFTopBar
 import com.universalmedialibrary.ui.modern.theme.CFSpacing
 import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
+import com.cleverferret.core.designsystem.minScalableHeight
 
 data class UiHivefyMood(val id: String, val label: String, val accent: Color)
 data class UiHivefyRoom(val id: String, val title: String, val host: String, val listeners: Int, val accent: Color)
@@ -154,7 +155,7 @@ private fun RoomTile(room: UiHivefyRoom, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(86.dp)
+                .minScalableHeight(86.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Brush.linearGradient(listOf(room.accent, room.accent.copy(alpha = 0.4f)))),
             contentAlignment = Alignment.TopEnd,
@@ -171,7 +172,13 @@ private fun RoomTile(room: UiHivefyRoom, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(CFSpacing.xs))
         Text(room.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("Hosted by ${room.host}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            "Hosted by ${room.host}",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -197,7 +204,13 @@ private fun TrendRow(trend: UiHivefyTrend, onPlay: () -> Unit) {
         )
         Column(Modifier.weight(1f)) {
             Text(trend.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(trend.artist, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+            Text(
+                trend.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Text("${trend.plays} plays", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
         IconButton(onClick = onPlay) { Icon(Icons.Default.PlayCircle, contentDescription = "Play", tint = cs.primary) }

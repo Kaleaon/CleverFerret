@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.cleverferret.core.designsystem.EllipsizedText
 import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 import com.universalmedialibrary.ui.theme.*
 
@@ -36,15 +37,15 @@ internal fun TrackListItem(track: Track, compact: Boolean = false, onClick: () -
     val interactionSource = remember { MutableInteractionSource() }
 
     ListItem(
-        headlineContent = { Text(track.title ?: "Unknown", maxLines = 1) },
+        headlineContent = { EllipsizedText(text = track.title ?: "Unknown", maxLines = 1) },
         supportingContent = {
             if (compact) {
-                Text("${track.displayArtist} • ${track.displayDuration}", maxLines = 1)
+                EllipsizedText(text = "${track.displayArtist} • ${track.displayDuration}", maxLines = 1)
             } else {
                 Column {
-                    Text(track.displayArtist, maxLines = 1)
-                    Text(
-                        "${track.displayAlbum} • ${track.displayDuration}${if (track.year != null) " • ${track.year}" else ""}",
+                    EllipsizedText(text = track.displayArtist, maxLines = 1)
+                    EllipsizedText(
+                        text = "${track.displayAlbum} • ${track.displayDuration}${if (track.year != null) " • ${track.year}" else ""}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
