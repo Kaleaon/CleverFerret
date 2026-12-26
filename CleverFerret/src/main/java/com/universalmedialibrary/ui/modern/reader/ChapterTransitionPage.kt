@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -47,13 +48,17 @@ fun ChapterTransitionPageContent(
     onReturnToPreviousPage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val backgroundBrush = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = TRANSITION_GLOW_ALPHA),
-            MaterialTheme.colorScheme.surface
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceContainerLowColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val backgroundBrush = remember(surfaceColor, surfaceContainerLowColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                surfaceColor,
+                surfaceContainerLowColor.copy(alpha = TRANSITION_GLOW_ALPHA),
+                surfaceColor
+            )
         )
-    )
+    }
 
     val metadataLabel = buildString {
         slot.nextIssuePageCount?.let { count ->

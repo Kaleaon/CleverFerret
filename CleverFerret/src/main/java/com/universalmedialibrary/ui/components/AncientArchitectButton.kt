@@ -9,7 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,18 +51,25 @@ fun AncientArchitectButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val metallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.linearGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     Button(
         onClick = onClick,
         modifier = modifier
             .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        ancientColors.metal.primaryLight,
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                ),
+                brush = metallicBrush,
                 shape = shape
             ),
         enabled = enabled,
@@ -95,21 +102,22 @@ fun AncientArchitectPrimaryButton(
     Button(
         onClick = onClick,
         modifier = modifier
-            .drawBehind {
-                // Metallic gradient background
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            ancientColors.metal.primaryLight,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryDark,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryLight
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, size.height)
-                    )
+            .drawWithCache {
+                val metallicBrush = Brush.linearGradient(
+                    colors = listOf(
+                        ancientColors.metal.primaryLight,
+                        ancientColors.metal.primary,
+                        ancientColors.metal.primaryDark,
+                        ancientColors.metal.primary,
+                        ancientColors.metal.primaryLight
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
                 )
+                onDrawBehind {
+                    // Metallic gradient background
+                    drawRect(brush = metallicBrush)
+                }
             }
             .border(
                 width = 1.dp,
@@ -142,18 +150,24 @@ fun AncientArchitectSecondaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val borderBrush = remember(
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.linearGradient(
+            colors = listOf(
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .border(
                 width = 2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                ),
+                brush = borderBrush,
                 shape = AncientArchitectShapes.beveledMedium
             ),
         enabled = enabled,
@@ -183,21 +197,26 @@ fun AncientArchitectIconButton(
     val resolvedContentColor = remember(ancientColors.metal.primary, colorScheme) {
         resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
     }
+    val radialMetallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.radialGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     IconButton(
         onClick = onClick,
         modifier = modifier
             .size(48.dp)
             .clip(AncientArchitectShapes.hexagon)
-            .background(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ancientColors.metal.primaryLight,
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                )
-            )
+            .background(brush = radialMetallicBrush)
             .border(
                 width = 1.dp,
                 color = ancientColors.metal.primaryLight.copy(alpha = 0.6f),
@@ -231,6 +250,19 @@ fun AncientArchitectFloatingActionButton(
     val defaultContentColor = remember(ancientColors.metal.primary, colorScheme) {
         resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
     }
+    val fabMetallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.radialGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     Box(
         modifier = modifier
@@ -246,15 +278,7 @@ fun AncientArchitectFloatingActionButton(
             modifier = Modifier
                 .size(56.dp)
                 .clip(shape)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ancientColors.metal.primaryLight,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryDark
-                        )
-                    )
-                )
+                .background(brush = fabMetallicBrush)
                 .border(
                     width = 2.dp,
                     color = ancientColors.crystal.primary.copy(alpha = 0.6f),

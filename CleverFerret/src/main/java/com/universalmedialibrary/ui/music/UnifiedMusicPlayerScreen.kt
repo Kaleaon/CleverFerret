@@ -258,18 +258,21 @@ fun UnifiedMusicPlayerScreen(
         }
     ) { paddingValues ->
         if (currentTrack != null) {
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+            val backgroundBrush = remember(surfaceColor, surfaceVariantColor) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        surfaceColor,
+                        surfaceVariantColor.copy(alpha = 0.3f)
+                    )
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            )
-                        )
-                    )
+                    .background(brush = backgroundBrush)
             ) {
                 val isTimedSleepTimerActive = sleepTimerState.isActive && !sleepTimerState.isEndOfChapter
                 val showShakeToExtendPill = isTimedSleepTimerActive &&

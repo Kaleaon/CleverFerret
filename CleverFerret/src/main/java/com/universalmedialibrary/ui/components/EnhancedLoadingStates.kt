@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -105,6 +106,45 @@ fun EnhancedLoadingState(
     }
 }
 
+@Composable
+private fun rememberShimmerAlphaState(reduceMotion: Boolean): State<Float> {
+    if (reduceMotion) {
+        return remember { mutableFloatStateOf(1f) }
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
+    return infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 0.7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmerAlpha"
+    )
+}
+
+@Composable
+private fun rememberShimmerBrush(
+    baseColor: Color,
+    reduceMotion: Boolean,
+    vertical: Boolean = false
+): Brush = remember(baseColor, reduceMotion, vertical) {
+    val colors = if (reduceMotion) {
+        listOf(baseColor, baseColor)
+    } else {
+        listOf(
+            baseColor,
+            baseColor.copy(alpha = baseColor.alpha * 0.5f),
+            baseColor
+        )
+    }
+    if (vertical) {
+        Brush.verticalGradient(colors)
+    } else {
+        Brush.horizontalGradient(colors)
+    }
+}
+
 /**
  * Shimmer loading effect for list items
  */
@@ -113,28 +153,11 @@ fun ShimmerListItem(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = com.universalmedialibrary.ui.theme.LocalReduceMotion.current
-    val shimmerColors = if (reduceMotion) {
-        listOf(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.surfaceVariant
-        )
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
-        val shimmerAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 0.7f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "shimmerAlpha"
-        )
-        listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha * 0.5f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha)
-        )
-    }
+    val shimmerAlphaState = rememberShimmerAlphaState(reduceMotion)
+    val horizontalBrush = rememberShimmerBrush(
+        baseColor = MaterialTheme.colorScheme.surfaceVariant,
+        reduceMotion = reduceMotion
+    )
 
     Card(
         modifier = modifier
@@ -155,9 +178,9 @@ fun ShimmerListItem(
                 modifier = Modifier
                     .size(88.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        brush = Brush.horizontalGradient(shimmerColors)
-                    )
+                    .drawBehind {
+                        drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                    }
             )
             
             Column(
@@ -170,9 +193,9 @@ fun ShimmerListItem(
                         .fillMaxWidth(0.7f)
                         .height(20.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(shimmerColors)
-                        )
+                        .drawBehind {
+                            drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                        }
                 )
                 
                 // Subtitle placeholder
@@ -181,9 +204,9 @@ fun ShimmerListItem(
                         .fillMaxWidth(0.5f)
                         .height(16.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(shimmerColors)
-                        )
+                        .drawBehind {
+                            drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                        }
                 )
                 
                 Spacer(modifier = Modifier.weight(1f))
@@ -194,9 +217,9 @@ fun ShimmerListItem(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(shimmerColors)
-                        )
+                        .drawBehind {
+                            drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                        }
                 )
             }
         }
@@ -211,28 +234,18 @@ fun ShimmerGridItem(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = com.universalmedialibrary.ui.theme.LocalReduceMotion.current
-    val shimmerColors = if (reduceMotion) {
-        listOf(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.surfaceVariant
-        )
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
-        val shimmerAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 0.7f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "shimmerAlpha"
-        )
-        listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha * 0.5f),
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha)
-        )
-    }
+    val shimmerAlphaState = rememberShimmerAlphaState(reduceMotion)
+    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
+    val verticalBrush = rememberShimmerBrush(
+        baseColor = surfaceVariant,
+        reduceMotion = reduceMotion,
+        vertical = true
+    )
+    val horizontalBrush = rememberShimmerBrush(
+        baseColor = surfaceVariant,
+        reduceMotion = reduceMotion,
+        vertical = false
+    )
 
     Card(
         modifier = modifier
@@ -248,9 +261,9 @@ fun ShimmerGridItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
-                    .background(
-                        brush = Brush.verticalGradient(shimmerColors)
-                    )
+                    .drawBehind {
+                        drawRect(brush = verticalBrush, alpha = shimmerAlphaState.value)
+                    }
             )
             
             Column(
@@ -263,9 +276,9 @@ fun ShimmerGridItem(
                         .fillMaxWidth(0.8f)
                         .height(16.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(shimmerColors)
-                        )
+                        .drawBehind {
+                            drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                        }
                 )
                 
                 // Subtitle placeholder
@@ -274,9 +287,9 @@ fun ShimmerGridItem(
                         .fillMaxWidth(0.6f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(shimmerColors)
-                        )
+                        .drawBehind {
+                            drawRect(brush = horizontalBrush, alpha = shimmerAlphaState.value)
+                        }
                 )
             }
         }

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cleverferret.core.designsystem.theme.LocalProxyTheme
 import com.cleverferret.core.designsystem.theme.drawWithTheme
+import com.cleverferret.core.designsystem.theme.drawWithThemeCache
 import com.cleverferret.core.designsystem.theme.themeTint
 import com.universalmedialibrary.ui.components.accessibleClickable
 import com.universalmedialibrary.ui.media.theme.MediaColors
@@ -223,15 +224,16 @@ private fun PosterLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithTheme { currentTheme ->
-                            drawRect(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        item.mediaType.color.copy(alpha = 0.3f),
-                                        currentTheme.surfaceVariant()
-                                    )
+                        .drawWithThemeCache { currentTheme ->
+                            val placeholderBrush = Brush.linearGradient(
+                                colors = listOf(
+                                    item.mediaType.color.copy(alpha = 0.3f),
+                                    currentTheme.surfaceVariant()
                                 )
                             )
+                            onDrawBehind {
+                                drawRect(placeholderBrush)
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -472,16 +474,17 @@ private fun WideLayout(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithTheme { currentTheme ->
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                currentTheme.scrim().copy(alpha = 0.8f)
-                            ),
-                            startY = 0.3f
-                        )
+                .drawWithThemeCache { currentTheme ->
+                    val scrimBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            currentTheme.scrim().copy(alpha = 0.8f)
+                        ),
+                        startY = 0.3f
                     )
+                    onDrawBehind {
+                        drawRect(brush = scrimBrush)
+                    }
                 }
         )
 
@@ -572,15 +575,16 @@ private fun HeroLayout(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithTheme { currentTheme ->
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                currentTheme.background()
-                            )
+                .drawWithThemeCache { currentTheme ->
+                    val heroScrimBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            currentTheme.background()
                         )
                     )
+                    onDrawBehind {
+                        drawRect(brush = heroScrimBrush)
+                    }
                 }
         )
 
