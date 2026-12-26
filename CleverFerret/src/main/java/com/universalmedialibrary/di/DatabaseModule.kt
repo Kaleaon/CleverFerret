@@ -466,6 +466,22 @@ object DatabaseModule {
     }
 
     /**
+     * Provides the DAO for per-server sync cursors.
+     */
+    @Provides
+    fun provideRemoteSyncCursorDao(database: AppDatabase): RemoteSyncCursorDao {
+        return database.remoteSyncCursorDao()
+    }
+
+    /**
+     * Provides the DAO for local-to-remote media item mappings.
+     */
+    @Provides
+    fun provideRemoteItemMappingDao(database: AppDatabase): RemoteItemMappingDao {
+        return database.remoteItemMappingDao()
+    }
+
+    /**
      * Provides the DAO for persistent scan checkpoint store tables.
      */
     @Provides

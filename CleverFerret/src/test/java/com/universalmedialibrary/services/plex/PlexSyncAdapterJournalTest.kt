@@ -27,6 +27,8 @@ class PlexSyncAdapterJournalTest {
     private val ingestionPipeline = mockk<IngestionPipeline>(relaxed = true)
     private val downloadScheduler = mockk<MediaDownloadScheduler>(relaxed = true)
     private val progressJournalDao = mockk<ProgressSyncJournalDao>(relaxed = true)
+    private val remoteSyncCursorDao = mockk<RemoteSyncCursorDao>(relaxed = true)
+    private val remoteItemMappingDao = mockk<RemoteItemMappingDao>(relaxed = true)
     private val api = mockk<PlexApi>(relaxed = true)
 
     private lateinit var syncAdapter: PlexSyncAdapter
@@ -53,6 +55,11 @@ class PlexSyncAdapterJournalTest {
 
     @Before
     fun setUp() {
+        every { database.remoteSyncCursorDao() } returns remoteSyncCursorDao
+        every { database.remoteItemMappingDao() } returns remoteItemMappingDao
+        coEvery { remoteSyncCursorDao.getLastProcessedJournalId(any(), any()) } returns null
+        coEvery { remoteItemMappingDao.getMapping(any(), any(), any()) } returns null
+
         syncAdapter = PlexSyncAdapter(
             context = context,
             database = database,
@@ -64,7 +71,9 @@ class PlexSyncAdapterJournalTest {
             authService = authService,
             ingestionPipeline = ingestionPipeline,
             downloadScheduler = downloadScheduler,
-            progressSyncJournalDao = progressJournalDao
+            progressSyncJournalDao = progressJournalDao,
+            remoteSyncCursorDao = remoteSyncCursorDao,
+            remoteItemMappingDao = remoteItemMappingDao
         )
 
         coEvery { plexMediaItemDao.getMediaItemByRatingKey("9999") } returns plexMediaItem
@@ -85,7 +94,7 @@ class PlexSyncAdapterJournalTest {
             isProcessed = false
         )
 
-        coEvery { progressJournalDao.getPendingEvents() } returns listOf(rewindEntry)
+        coEvery { progressJournalDao.getEventsAfterId(0L) } returns listOf(rewindEntry)
         coEvery {
             api.updateProgress(
                 token = server.token,
@@ -113,12 +122,13 @@ class PlexSyncAdapterJournalTest {
             )
         }
         coVerify(exactly = 1) {
-            progressJournalDao.markProcessed(101L, any())
+            remoteSyncCursorDao.upsert(match { it.serverType == "PLEX" && it.serverId == server.serverId && it.lastProcessedJournalId == 101L })
         }
+        coVerify(exactly = 0) { progressJournalDao.markProcessed(any<Long>(), any()) }
     }
 
     @Test
-    fun `processPendingJournal does not mark entry as processed when Plex response is non-200`() = runBlocking {
+    fun `processPendingJournal does not advance cursor when Plex response is non-200`() = runBlocking {
         val entry = ProgressSyncJournal(
             id = 102L,
             itemId = "9999",
@@ -130,7 +140,7 @@ class PlexSyncAdapterJournalTest {
             isProcessed = false
         )
 
-        coEvery { progressJournalDao.getPendingEvents() } returns listOf(entry)
+        coEvery { progressJournalDao.getEventsAfterId(0L) } returns listOf(entry)
         coEvery {
             api.updateProgress(any(), any(), any(), any(), any(), any())
         } returns Response.error(500, "Internal Server Error".toResponseBody())
@@ -140,9 +150,9 @@ class PlexSyncAdapterJournalTest {
         assertTrue(result.isSuccess)
         assertEquals(0, result.getOrNull())
 
-        // Verify markProcessed was NOT called
+        // Verify cursor was NOT advanced
         coVerify(exactly = 0) {
-            progressJournalDao.markProcessed(102L, any())
+            remoteSyncCursorDao.upsert(any())
         }
     }
 
@@ -164,7 +174,7 @@ class PlexSyncAdapterJournalTest {
         )
 
         // Return out of order from query to test sorting
-        coEvery { progressJournalDao.getPendingEvents() } returns listOf(entry2, entry1)
+        coEvery { progressJournalDao.getEventsAfterId(0L) } returns listOf(entry2, entry1)
 
         val executionOrder = mutableListOf<Long>()
         coEvery {
@@ -183,7 +193,8 @@ class PlexSyncAdapterJournalTest {
 
         // First was 10000L (seq 1), then 5000L (seq 2)
         assertEquals(listOf(10000L, 5000L), executionOrder)
-        coVerify(exactly = 1) { progressJournalDao.markProcessed(1L, any()) }
-        coVerify(exactly = 1) { progressJournalDao.markProcessed(2L, any()) }
+        coVerify(exactly = 1) {
+            remoteSyncCursorDao.upsert(match { it.serverType == "PLEX" && it.serverId == server.serverId && it.lastProcessedJournalId == 2L })
+        }
     }
 }

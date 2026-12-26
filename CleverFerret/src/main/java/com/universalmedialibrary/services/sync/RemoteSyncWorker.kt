@@ -68,6 +68,7 @@ class RemoteSyncWorker @AssistedInject constructor(
         private const val SERVER_TYPE_CALIBRE = "CALIBRE"
         private const val MUTATION_TYPE_PROGRESS = "PROGRESS"
         private const val MUTATION_TYPE_RATING = "RATING"
+        private const val MUTATION_TYPE_STOPPED = "STOPPED"
         private const val STATUS_COMPLETED = "COMPLETED"
         private const val STATUS_FAILED = "FAILED"
         private const val STATUS_PENDING = "PENDING"
@@ -145,6 +146,8 @@ class RemoteSyncWorker @AssistedInject constructor(
 
             // Phase 2: Inbound synchronization from active remote servers
             val inboundResult = syncAllRemoteProviders(jobId)
+            runCatching { database.progressSyncJournalDao().pruneSyncedEntries() }
+                .onFailure { Log.w(TAG, "Journal pruning failed: ${sanitizeForLogs(it.message)}") }
             resolveSyncOutcome(jobId, drainSummary, inboundResult)
         } catch (e: Exception) {
             val sanitizedError = sanitizeForLogs(e.message)
@@ -446,13 +449,22 @@ class RemoteSyncWorker @AssistedInject constructor(
                 )
                 response.isSuccessful
             }
-            "RATING" -> {
+            MUTATION_TYPE_RATING -> {
                 val rating = parseJsonFloat(mutation.payloadJson, "rating")
                 val response = api.updateRating(
                     userId = userId,
                     itemId = mutation.targetItemId,
                     token = token,
                     rating = rating.toDouble()
+                )
+                response.isSuccessful
+            }
+            MUTATION_TYPE_STOPPED -> {
+                val positionTicks = parseJsonLongOrNull(mutation.payloadJson, "positionTicks")
+                val response = api.reportPlaybackStopped(
+                    token = token,
+                    itemId = mutation.targetItemId,
+                    positionTicks = positionTicks
                 )
                 response.isSuccessful
             }
@@ -476,7 +488,7 @@ class RemoteSyncWorker @AssistedInject constructor(
         val userId = getEmbyUserId(credentials.serverId)
 
         return when (mutation.mutationType.uppercase()) {
-            "PROGRESS" -> {
+            MUTATION_TYPE_PROGRESS -> {
                 val positionTicks = parseJsonLong(mutation.payloadJson, "positionTicks")
                 val response = api.updateProgress(
                     userId = userId,
@@ -486,13 +498,22 @@ class RemoteSyncWorker @AssistedInject constructor(
                 )
                 response.isSuccessful
             }
-            "RATING" -> {
+            MUTATION_TYPE_RATING -> {
                 val rating = parseJsonFloat(mutation.payloadJson, "rating")
                 val response = api.updateRating(
                     userId = userId,
                     itemId = mutation.targetItemId,
                     token = token,
                     rating = rating.toDouble()
+                )
+                response.isSuccessful
+            }
+            MUTATION_TYPE_STOPPED -> {
+                val positionTicks = parseJsonLongOrNull(mutation.payloadJson, "positionTicks")
+                val response = api.reportPlaybackStopped(
+                    token = token,
+                    itemId = mutation.targetItemId,
+                    positionTicks = positionTicks
                 )
                 response.isSuccessful
             }
@@ -629,11 +650,15 @@ class RemoteSyncWorker @AssistedInject constructor(
     }
 
     private fun parseJsonLong(json: String, key: String): Long {
+        return parseJsonLongOrNull(json, key) ?: 0L
+    }
+
+    private fun parseJsonLongOrNull(json: String, key: String): Long? {
         return try {
             val regex = "\"$key\":\\s*(\\d+)".toRegex()
-            regex.find(json)?.groupValues?.get(1)?.toLong() ?: 0L
+            regex.find(json)?.groupValues?.get(1)?.toLongOrNull()
         } catch (_: Exception) {
-            0L
+            null
         }
     }
 

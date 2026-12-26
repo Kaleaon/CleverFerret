@@ -9,6 +9,8 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexMediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.dao.PlexSyncDao
+import com.universalmedialibrary.data.local.dao.RemoteItemMappingDao
+import com.universalmedialibrary.data.local.dao.RemoteSyncCursorDao
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
@@ -19,9 +21,11 @@ import com.universalmedialibrary.data.local.entity.PlexProgress
 import com.universalmedialibrary.data.local.entity.PlexRating
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.ProgressSyncJournal
+import com.universalmedialibrary.data.local.entity.RemoteSyncCursor
 import com.universalmedialibrary.services.plex.PlexLibrary
 import com.universalmedialibrary.services.plex.PlexMetadata
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
+import com.universalmedialibrary.services.sync.SyncCursorSupport
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +55,9 @@ open class PlexSyncAdapter @Inject constructor(
     private val downloadScheduler: com.universalmedialibrary.services.cache.MediaDownloadScheduler? = null,
     private val remoteSyncMutationDao: com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao? = null,
     private val credentialManager: com.universalmedialibrary.services.sync.ServerCredentialManager? = null,
-    private val progressSyncJournalDao: com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao = database.progressSyncJournalDao()
+    private val progressSyncJournalDao: com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao = database.progressSyncJournalDao(),
+    private val remoteSyncCursorDao: RemoteSyncCursorDao = database.remoteSyncCursorDao(),
+    private val remoteItemMappingDao: RemoteItemMappingDao = database.remoteItemMappingDao()
 ) {
 
     companion object {
@@ -73,7 +79,9 @@ open class PlexSyncAdapter @Inject constructor(
             mediaItemDao = mediaItemDao,
             plexVirtualUriResolver = plexVirtualUriResolver,
             downloadScheduler = downloadScheduler,
-            progressSyncJournalDao = progressSyncJournalDao
+            progressSyncJournalDao = progressSyncJournalDao,
+            remoteSyncCursorDao = remoteSyncCursorDao,
+            remoteItemMappingDao = remoteItemMappingDao
         )
     }
 
@@ -481,21 +489,43 @@ open class PlexSyncAdapter @Inject constructor(
     }
 
     /**
-     * Consumes pending progress journal entries sequentially per media item and reports them to Plex.
+     * Consumes pending progress journal entries after this Plex server's cursor sequentially per media item.
      * Reconciles against remote timestamps, persists HTTP 200 pushed offsets to both PlexProgress
-     * and MediaProgress, and marks non-Plex entries processed so they do not stay pending indefinitely.
+     * and MediaProgress, and advances only this server's cursor without mutating shared journal rows.
      */
     suspend fun processPendingJournal(server: PlexServer, api: PlexApi): Result<Int> {
-        val pendingEvents = progressSyncJournalDao.getPendingEvents()
+        val currentCursor = remoteSyncCursorDao.getLastProcessedJournalId(
+            SyncCursorSupport.SERVER_TYPE_PLEX,
+            server.serverId
+        ) ?: 0L
+        val pendingEvents = progressSyncJournalDao.getEventsAfterId(currentCursor)
         if (pendingEvents.isEmpty()) return Result.success(0)
 
         var processedCount = 0
+        val failedEntryIds = mutableSetOf<Long>()
 
         // Guardrail 3: Execute sequentially per media item to guarantee strict ordered replay
         val groupedByItem = pendingEvents.groupBy { it.itemId }
 
         for ((itemId, events) in groupedByItem) {
-            processedCount += processPendingJournalForItem(server, api, itemId, events.sortedBy { it.sequenceNumber })
+            val sortedEvents = events.sortedWith(compareBy<ProgressSyncJournal> { it.sequenceNumber }.thenBy { it.id })
+            processedCount += processPendingJournalForItem(server, api, itemId, sortedEvents, failedEntryIds)
+        }
+
+        val nextCursor = SyncCursorSupport.computeNextCursorWatermark(
+            currentCursor = currentCursor,
+            eventsAfterCursor = pendingEvents,
+            failedEntryIds = failedEntryIds
+        )
+        if (nextCursor > currentCursor) {
+            remoteSyncCursorDao.upsert(
+                RemoteSyncCursor(
+                    serverType = SyncCursorSupport.SERVER_TYPE_PLEX,
+                    serverId = server.serverId,
+                    lastProcessedJournalId = nextCursor,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
         }
 
         return Result.success(processedCount)
@@ -505,26 +535,32 @@ open class PlexSyncAdapter @Inject constructor(
         server: PlexServer,
         api: PlexApi,
         itemId: String,
-        sortedEvents: List<ProgressSyncJournal>
+        sortedEvents: List<ProgressSyncJournal>,
+        failedEntryIds: MutableSet<Long>
     ): Int {
-        val plexItem = resolveJournalPlexItem(itemId)
+        val plexItem = resolveJournalPlexItem(server.serverId, itemId)
         return when {
-            plexItem == null -> {
-                // Non-Plex item: mark processed so it does not remain pending indefinitely
-                progressSyncJournalDao.markProcessed(sortedEvents.map { it.id }, System.currentTimeMillis())
-                0
-            }
-            plexItem.serverId != server.serverId -> {
-                // Belongs to another Plex server; leave pending for that server's sync
+            plexItem == null || plexItem.serverId != server.serverId -> {
+                // Non-Plex item or belongs to another server; skip without mutating shared journal rows
                 0
             }
             applyNewerRemoteIfSupersedesJournal(server, api, plexItem, sortedEvents) -> 0
-            else -> replayJournalEventsForItem(server, api, plexItem, sortedEvents)
+            else -> replayJournalEventsForItem(server, api, plexItem, sortedEvents, failedEntryIds)
         }
     }
 
-    private suspend fun resolveJournalPlexItem(itemId: String): PlexMediaItem? {
+    private suspend fun resolveJournalPlexItem(serverId: Long, itemId: String): PlexMediaItem? {
         val localId = itemId.toLongOrNull()
+        if (localId != null) {
+            val mapping = remoteItemMappingDao.getMapping(
+                localMediaItemId = localId,
+                serverType = SyncCursorSupport.SERVER_TYPE_PLEX,
+                serverId = serverId
+            )
+            if (mapping != null) {
+                plexMediaItemDao.getMediaItemByRatingKey(mapping.remoteItemId)?.let { return it }
+            }
+        }
         return plexMediaItemDao.getMediaItemByRatingKey(itemId)
             ?: if (localId != null) plexMediaItemDao.getMediaItemByLocalId(localId) else null
     }
@@ -561,7 +597,6 @@ open class PlexSyncAdapter @Inject constructor(
         if (decision != PlexProgressReconciler.ReconciliationDecision.APPLY_REMOTE) {
             return false
         }
-        progressSyncJournalDao.markProcessed(sortedEvents.map { it.id }, System.currentTimeMillis())
         metadataIngestor.ingestSingleRemoteItem(server = server, metadata = remoteMetadata)
         return true
     }
@@ -570,10 +605,11 @@ open class PlexSyncAdapter @Inject constructor(
         server: PlexServer,
         api: PlexApi,
         plexItem: PlexMediaItem,
-        sortedEvents: List<ProgressSyncJournal>
+        sortedEvents: List<ProgressSyncJournal>,
+        failedEntryIds: MutableSet<Long>
     ): Int {
         var processedForItem = 0
-        for (entry in sortedEvents) {
+        for ((index, entry) in sortedEvents.withIndex()) {
             val state = mapJournalActionToPlexState(entry.actionType)
             val pushed = try {
                 // Post update to Plex regardless of position direction (supports offline rewinds)
@@ -584,10 +620,9 @@ open class PlexSyncAdapter @Inject constructor(
                     ratingKey = plexItem.plexRatingKey,
                     key = "/library/metadata/${plexItem.plexRatingKey}"
                 )
-                // Mark individual journal entry as processed ONLY upon HTTP 200 response
+                // Advance only upon HTTP 200 response
                 if (response.isSuccessful && response.code() == HTTP_OK) {
                     val now = System.currentTimeMillis()
-                    progressSyncJournalDao.markProcessed(entry.id, now)
                     persistPushedProgress(plexItem, entry.position, now)
                     true
                 } else {
@@ -601,6 +636,9 @@ open class PlexSyncAdapter @Inject constructor(
                 processedForItem++
             } else {
                 enqueueJournalMutation(server.serverId, plexItem.plexRatingKey, entry.position, state)
+                for (remainingIndex in index until sortedEvents.size) {
+                    failedEntryIds.add(sortedEvents[remainingIndex].id)
+                }
                 // Stop sequential processing for this item on non-200/error to guarantee strict order
                 return processedForItem
             }
