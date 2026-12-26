@@ -42,6 +42,7 @@ fun UnifiedMusicPlayerScreen(
     onNavigateToAlbum: (String) -> Unit = {},
     onNavigateToVisualizer: () -> Unit = {},
     playerType: String = "music",
+    mediaId: String? = null,
     viewModel: MusicPlayerViewModel = hiltViewModel(),
     lyricsViewModel: SyncedLyricsViewModel = hiltViewModel()
 ) {
@@ -88,6 +89,12 @@ fun UnifiedMusicPlayerScreen(
 
     LaunchedEffect(isAudiobookMode) {
         viewModel.setAudiobookMode(isAudiobookMode)
+    }
+
+    LaunchedEffect(mediaId) {
+        val requestedId = mediaId?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        viewModel.setAudiobookMode(isAudiobookMode)
+        viewModel.loadAndPlayMediaById(requestedId)
     }
 
     LaunchedEffect(currentTrack?.id) {

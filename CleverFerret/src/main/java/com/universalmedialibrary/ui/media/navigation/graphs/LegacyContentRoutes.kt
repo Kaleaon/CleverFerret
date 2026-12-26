@@ -152,27 +152,12 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("opds_catalog") {
-        val viewModel: OPDSViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        OPDSBrowserScreen(
-            state = state,
-            onCatalogClick = { catalog -> viewModel.openCatalog(catalog) },
-            onEntryClick = { entry ->
-                if (entry.isDownloadable) {
-                    viewModel.download(entry)
-                } else {
-                    navController.navigate(MediaRoutes.mediaDetailRoute("opds", entry.id))
-                }
-            },
-            onSearch = { query -> viewModel.search(query) },
-            onAddCatalog = { url -> viewModel.addCatalog(url) },
-            onBackClick = { 
-                if (!viewModel.navigateBack()) {
-                    navController.popBackStack()
-                }
+        LaunchedEffect(Unit) {
+            navController.navigate(MediaRoutes.OPDS_BROWSER) {
+                popUpTo("opds_catalog") { inclusive = true }
+                launchSingleTop = true
             }
-        )
+        }
     }
     
     composable("storage_browser") {
@@ -368,17 +353,16 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("collections") {
-        val viewModel: CollectionsViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaCollectionsScreen(
-            state = state,
-            onCollectionClick = { collection ->
-                navController.navigate(MediaRoutes.collectionDetailRoute(collection.id))
-            },
-            onCreateCollection = { name -> viewModel.createCollection(name) },
-            onBackClick = { navController.popBackStack() }
-        )
+        UiErrorBoundary(
+            boundaryName = "CollectionsBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.collections.CollectionsScreen(
+                onOpenCollection = { collectionId ->
+                    navController.navigate(MediaRoutes.collectionDetailRoute(collectionId.toString()))
+                }
+            )
+        }
     }
     
     // Legacy library detail routes (library_details/{typeId} pattern)
@@ -431,34 +415,21 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     // Legacy detail route
-    composable("detail/{itemId}") { backStackEntry ->
-        val itemId = backStackEntry.arguments?.getString("itemId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = itemId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.UNKNOWN
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "detail/{itemId}",
+        arguments = listOf(navArgument("itemId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val itemId = backStackEntry.arguments?.getString("itemId").orEmpty()
+        LaunchedEffect(itemId) {
+            if (itemId.isNotBlank()) {
+                navController.navigate(MediaRoutes.mediaDetailRoute("unknown", Uri.encode(itemId))) {
+                    popUpTo("detail/{itemId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
     // Metadata editor route

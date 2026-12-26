@@ -461,11 +461,15 @@ class MediaHomeViewModel @Inject constructor(
     
     private suspend fun loadCollections(): List<HomeCollection> {
         return try {
-            collectionRepository.getCollections().first().map { collection ->
+            val collections = collectionRepository.getCollections().first()
+            if (collections.isEmpty()) return emptyList()
+            val countsById = runCatching { collectionRepository.getCollectionItemCounts() }
+                .getOrDefault(emptyMap())
+            collections.map { collection ->
                 HomeCollection(
                     id = collection.collectionId.toString(),
                     name = collection.name,
-                    itemCount = 0, // Would need to fetch item count
+                    itemCount = countsById[collection.collectionId] ?: collection.itemCount,
                     icon = Icons.Default.Folder,
                     color = MediaColors.AccentPrimary
                 )

@@ -168,7 +168,14 @@ object MediaRoutes {
     fun podcastDetailRoute(podcastId: String) = "detail/podcast/$podcastId"
     fun podcastDetailRoute(podcastId: Long) = "detail/podcast/$podcastId"
     fun readerRoute(mediaType: String, mediaId: String) = "reader/$mediaType/$mediaId"
-    fun audioPlayerRoute(playerType: String) = "player/audio/$playerType"
+    fun audioPlayerRoute(playerType: String, mediaId: String? = null): String {
+        val cleanMediaId = mediaId?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cleanMediaId != null) {
+            "player/audio/$playerType?mediaId=${Uri.encode(cleanMediaId)}"
+        } else {
+            "player/audio/$playerType"
+        }
+    }
     fun podcastPlayerRoute(episodeId: String) = "player/podcast/$episodeId"
     fun podcastPlayerRoute(episodeId: Long) = "player/podcast/$episodeId"
     fun videoPlayerRoute(videoId: String) = "player/video/$videoId"
