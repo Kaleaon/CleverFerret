@@ -168,4 +168,41 @@ class DesignSystemContractsV1Test {
         assertEquals(44.dp, legacyTheme.spatial.touchTargetMinMobile)
         assertEquals(24.dp, legacyTheme.spatial.touchTargetMinDesktop)
     }
+
+    @Test
+    fun testSemanticStatusAndRatingRolePairsMeetWcagContrastAcrossLightAndDarkDefaults() {
+        val pairs = listOf(
+            KthemeThemeAdapterV1.SemanticRole.STATE_SUCCESS to KthemeThemeAdapterV1.SemanticRole.CONTENT_SUCCESS,
+            KthemeThemeAdapterV1.SemanticRole.STATE_WARNING to KthemeThemeAdapterV1.SemanticRole.CONTENT_WARNING,
+            KthemeThemeAdapterV1.SemanticRole.STATE_INFO to KthemeThemeAdapterV1.SemanticRole.CONTENT_INFO,
+            KthemeThemeAdapterV1.SemanticRole.ACCENT_RATING to KthemeThemeAdapterV1.SemanticRole.CONTENT_RATING,
+        )
+
+        listOf(DefaultBaseThemes.LIGHT_BASE, DefaultBaseThemes.DARK_BASE).forEach { base ->
+            val adapted = KthemeThemeAdapterV1.adapt(base)
+            val surface = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                .parseHexColor(adapted.color(KthemeThemeAdapterV1.SemanticRole.SURFACE_ELEVATED))!!
+
+            pairs.forEach { (stateRole, contentRole) ->
+                val stateHex = adapted.color(stateRole)
+                val contentHex = adapted.color(contentRole)
+                val stateColor = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.parseHexColor(stateHex)!!
+                val contentColor = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.parseHexColor(contentHex)!!
+
+                val contentOnState = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                    .contrastRatio(contentColor, stateColor)
+                assertTrue(
+                    "Theme ${adapted.id} ${contentRole.token} on ${stateRole.token} must be >= 4.5:1, got $contentOnState",
+                    contentOnState >= 4.5f,
+                )
+
+                val stateOnSurface = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                    .contrastRatio(stateColor, surface)
+                assertTrue(
+                    "Theme ${adapted.id} ${stateRole.token} on surface must be >= 3.0:1, got $stateOnSurface",
+                    stateOnSurface >= 3.0f,
+                )
+            }
+        }
+    }
 }

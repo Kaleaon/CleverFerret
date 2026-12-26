@@ -14,7 +14,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.ui.theme.*
+
+internal fun resolveAncientButtonContentColor(
+    metalPrimary: Color,
+    colorScheme: ColorScheme,
+): Color = WcagContrastCorrector.resolveAccessibleContentColor(
+    container = metalPrimary,
+    preferred = colorScheme.onPrimary,
+    fallbacks = listOf(colorScheme.onSurface, colorScheme.surface),
+    minContrast = WcagContrastCorrector.MIN_TEXT_CONTRAST,
+)
 
 /**
  * Ancient Architect Button - Enhanced button with metallic gradient and geometric shape
@@ -76,6 +87,10 @@ fun AncientArchitectPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val colorScheme = MaterialTheme.colorScheme
+    val resolvedContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
     
     Button(
         onClick = onClick,
@@ -105,7 +120,7 @@ fun AncientArchitectPrimaryButton(
         shape = AncientArchitectShapes.beveledMedium,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = Color.Black
+            contentColor = resolvedContentColor
         ),
         elevation = ButtonDefaults.buttonElevation(
             defaultElevation = 4.dp,
@@ -164,6 +179,10 @@ fun AncientArchitectIconButton(
     content: @Composable () -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val colorScheme = MaterialTheme.colorScheme
+    val resolvedContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
     
     IconButton(
         onClick = onClick,
@@ -187,7 +206,7 @@ fun AncientArchitectIconButton(
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent,
-            contentColor = Color.Black
+            contentColor = resolvedContentColor
         ),
         content = content
     )
@@ -208,6 +227,10 @@ fun AncientArchitectFloatingActionButton(
 ) {
     val ancientColors = ancientArchitectColors()
     val glowEnabled = crystalGlowEnabled()
+    val colorScheme = MaterialTheme.colorScheme
+    val defaultContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
     
     Box(
         modifier = modifier
@@ -239,7 +262,7 @@ fun AncientArchitectFloatingActionButton(
                 ),
             shape = shape,
             containerColor = if (containerColor == Color.Unspecified) Color.Transparent else containerColor,
-            contentColor = if (contentColor == Color.Unspecified) Color.Black else contentColor,
+            contentColor = if (contentColor == Color.Unspecified) defaultContentColor else contentColor,
             elevation = elevation,
             content = content
         )
