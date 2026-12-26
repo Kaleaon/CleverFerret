@@ -5,13 +5,13 @@
     "CleverFerretV2/feature"
   ],
   "summary": {
-    "total_violations": 6271,
-    "files_with_violations": 499,
+    "total_violations": 5874,
+    "files_with_violations": 507,
     "by_rule": {
-      "hardcoded-color": 742,
-      "hardcoded-dp": 5432,
-      "hardcoded-sp": 81,
-      "hardcoded-text-style": 16
+      "hardcoded-color": 662,
+      "hardcoded-dp": 5184,
+      "hardcoded-sp": 24,
+      "hardcoded-text-style": 4
     }
   },
   "files": {
@@ -22,8 +22,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/ambient/AmbientSoundScreen.kt": {
-      "total": 19,
+      "total": 20,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 19
       }
     },
@@ -107,8 +108,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/books/ReadingStatisticsWithChartsScreen.kt": {
-      "total": 23,
+      "total": 25,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 23
       }
     },
@@ -119,9 +121,8 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/bookshelf/BookshelfComponents.kt": {
-      "total": 55,
+      "total": 49,
       "by_rule": {
-        "hardcoded-color": 6,
         "hardcoded-dp": 49
       }
     },
@@ -133,16 +134,14 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/bookshelf/EnhancedBookshelfScreen.kt": {
-      "total": 23,
+      "total": 18,
       "by_rule": {
-        "hardcoded-color": 5,
         "hardcoded-dp": 18
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/bookshelf/ListBookItem.kt": {
-      "total": 15,
+      "total": 14,
       "by_rule": {
-        "hardcoded-color": 1,
         "hardcoded-dp": 14
       }
     },
@@ -153,8 +152,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/cloud/CloudStorageScreen.kt": {
-      "total": 18,
+      "total": 21,
       "by_rule": {
+        "hardcoded-color": 3,
         "hardcoded-dp": 18
       }
     },
@@ -171,9 +171,8 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/collections/CollectionDetailScreen.kt": {
-      "total": 22,
+      "total": 18,
       "by_rule": {
-        "hardcoded-color": 4,
         "hardcoded-dp": 18
       }
     },
@@ -213,6 +212,12 @@
         "hardcoded-dp": 18
       }
     },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/AccessibleClickable.kt": {
+      "total": 1,
+      "by_rule": {
+        "hardcoded-dp": 1
+      }
+    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/AdvancedButtons.kt": {
       "total": 15,
       "by_rule": {
@@ -226,8 +231,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/AncientArchitectNavigationRail.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 4
       }
     },
@@ -261,10 +267,15 @@
         "hardcoded-dp": 2
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/EnhancedCommonComponents.kt": {
-      "total": 11,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/DesignTokens.kt": {
+      "total": 38,
       "by_rule": {
-        "hardcoded-color": 4,
+        "hardcoded-dp": 38
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/EnhancedCommonComponents.kt": {
+      "total": 7,
+      "by_rule": {
         "hardcoded-dp": 7
       }
     },
@@ -287,15 +298,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/MediaControlsBar.kt": {
-      "total": 14,
+      "total": 16,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 14
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/MediaGrid.kt": {
-      "total": 18,
+      "total": 20,
       "by_rule": {
-        "hardcoded-color": 1,
+        "hardcoded-color": 3,
         "hardcoded-dp": 17
       }
     },
@@ -306,9 +318,8 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/MiniPlayerBar.kt": {
-      "total": 21,
+      "total": 16,
       "by_rule": {
-        "hardcoded-color": 5,
         "hardcoded-dp": 16
       }
     },
@@ -325,8 +336,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/PinEntryDialog.kt": {
-      "total": 18,
+      "total": 19,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 17,
         "hardcoded-sp": 1
       }
@@ -362,8 +374,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/components/SwipeActions.kt": {
-      "total": 3,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 3
       }
     },
@@ -424,9 +437,8 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/detail/CoverSection.kt": {
-      "total": 7,
+      "total": 3,
       "by_rule": {
-        "hardcoded-color": 4,
         "hardcoded-dp": 3
       }
     },
@@ -437,8 +449,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/detail/MediaItemDetailScreen.kt": {
-      "total": 30,
+      "total": 31,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 30
       }
     },
@@ -449,9 +462,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/detail/SuccessMessage.kt": {
-      "total": 3,
+      "total": 6,
       "by_rule": {
-        "hardcoded-color": 1,
+        "hardcoded-color": 4,
         "hardcoded-dp": 2
       }
     },
@@ -536,9 +549,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/filepicker/FileIcon.kt": {
-      "total": 9,
+      "total": 10,
       "by_rule": {
-        "hardcoded-color": 7,
+        "hardcoded-color": 8,
         "hardcoded-dp": 2
       }
     },
@@ -616,14 +629,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/gallery/AlbumCard.kt": {
-      "total": 3,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 3
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/gallery/GalleryDetailView.kt": {
-      "total": 4,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 6,
         "hardcoded-dp": 4
       }
     },
@@ -646,8 +661,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/gallery/MediaItemCard.kt": {
-      "total": 8,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 8
       }
     },
@@ -658,8 +674,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/home/MediaPosterComponents.kt": {
-      "total": 16,
+      "total": 24,
       "by_rule": {
+        "hardcoded-color": 8,
         "hardcoded-dp": 15,
         "hardcoded-sp": 1
       }
@@ -788,21 +805,24 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/CanonicalMediaCard.kt": {
-      "total": 2,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 3,
         "hardcoded-dp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/MediaCards.kt": {
-      "total": 12,
+      "total": 15,
       "by_rule": {
+        "hardcoded-color": 3,
         "hardcoded-dp": 10,
         "hardcoded-sp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/MediaCommonComponents.kt": {
-      "total": 12,
+      "total": 14,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 12
       }
     },
@@ -813,20 +833,23 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/MediaSquareCard.kt": {
-      "total": 1,
+      "total": 2,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/MediaWideCard.kt": {
-      "total": 1,
+      "total": 2,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/components/SlideUpMediaBar.kt": {
-      "total": 14,
+      "total": 16,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 14
       }
     },
@@ -842,34 +865,44 @@
         "hardcoded-dp": 11
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/CenterControls.kt": {
-      "total": 12,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/navigation/graphs/DiscoveryRoutes.kt": {
+      "total": 3,
       "by_rule": {
+        "hardcoded-dp": 3
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/CenterControls.kt": {
+      "total": 19,
+      "by_rule": {
+        "hardcoded-color": 7,
         "hardcoded-dp": 12
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/EpisodesSheet.kt": {
-      "total": 2,
+      "total": 4,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/MediaAudioPlayerScreen.kt": {
-      "total": 9,
+      "total": 11,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 9
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/MediaReaderScreen.kt": {
-      "total": 8,
+      "total": 9,
       "by_rule": {
-        "hardcoded-color": 5,
+        "hardcoded-color": 6,
         "hardcoded-dp": 3
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/MediaVideoPlayerScreen.kt": {
-      "total": 4,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 3,
         "hardcoded-dp": 4
       }
     },
@@ -898,8 +931,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/SeekPreview.kt": {
-      "total": 1,
+      "total": 4,
       "by_rule": {
+        "hardcoded-color": 3,
         "hardcoded-dp": 1
       }
     },
@@ -910,15 +944,23 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/VerticalIndicator.kt": {
-      "total": 3,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 3
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/VideoPlayerBottomBar.kt": {
-      "total": 3,
+      "total": 9,
       "by_rule": {
+        "hardcoded-color": 6,
         "hardcoded-dp": 3
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/player/VideoPlayerTopBar.kt": {
+      "total": 6,
+      "by_rule": {
+        "hardcoded-color": 6
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/ActionButtonsRow.kt": {
@@ -940,8 +982,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/AlbumCard.kt": {
-      "total": 4,
+      "total": 6,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 4
       }
     },
@@ -1001,8 +1044,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/DownloadedEpisodeItem.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 4
       }
     },
@@ -1055,14 +1099,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/MediaBookReader.kt": {
-      "total": 7,
+      "total": 9,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 7
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/MediaCollectionsScreen.kt": {
-      "total": 8,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 8
       }
     },
@@ -1079,9 +1125,8 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/MediaFileSystemBrowser.kt": {
-      "total": 13,
+      "total": 7,
       "by_rule": {
-        "hardcoded-color": 6,
         "hardcoded-dp": 7
       }
     },
@@ -1104,15 +1149,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/MediaLibraryScreen.kt": {
-      "total": 8,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 8
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/MediaServerSettings.kt": {
-      "total": 22,
+      "total": 23,
       "by_rule": {
-        "hardcoded-color": 9,
+        "hardcoded-color": 10,
         "hardcoded-dp": 13
       }
     },
@@ -1147,14 +1193,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/NewsScreen.kt": {
-      "total": 9,
+      "total": 11,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 9
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/NowPlayingMiniBar.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 4
       }
     },
@@ -1195,14 +1243,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/PodcastEpisodeCard.kt": {
-      "total": 8,
+      "total": 9,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 8
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/PodcastMiniPlayer.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 4
       }
     },
@@ -1213,8 +1263,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/PodcastShowCard.kt": {
-      "total": 3,
+      "total": 4,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 3
       }
     },
@@ -1279,8 +1330,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/RadioStationListItem.kt": {
-      "total": 3,
+      "total": 4,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 3
       }
     },
@@ -1296,6 +1348,18 @@
         "hardcoded-dp": 1
       }
     },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/ReaderControlsOverlay.kt": {
+      "total": 1,
+      "by_rule": {
+        "hardcoded-color": 1
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/ReaderThemePreset.kt": {
+      "total": 15,
+      "by_rule": {
+        "hardcoded-color": 15
+      }
+    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/RecentSearchesSection.kt": {
       "total": 2,
       "by_rule": {
@@ -1303,8 +1367,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/RecentlyAddedGridItem.kt": {
-      "total": 5,
+      "total": 6,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 5
       }
     },
@@ -1374,21 +1439,22 @@
         "hardcoded-dp": 2
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/UniversalSearchAndDiscoveryScreen.kt": {
-      "total": 34,
-      "by_rule": {
-        "hardcoded-dp": 34
-      }
-    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/UpdateItem.kt": {
       "total": 4,
       "by_rule": {
         "hardcoded-dp": 4
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/WebFictionScreen.kt": {
-      "total": 3,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/WebFictionChapter.kt": {
+      "total": 6,
       "by_rule": {
+        "hardcoded-color": 6
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/screens/WebFictionScreen.kt": {
+      "total": 4,
+      "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 3
       }
     },
@@ -1423,24 +1489,22 @@
         "hardcoded-dp": 1
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/theme/MediaDesignSystem.kt": {
-      "total": 186,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/viewmodels/EnhancedRadioViewModel.kt": {
+      "total": 21,
       "by_rule": {
-        "hardcoded-color": 81,
-        "hardcoded-dp": 62,
-        "hardcoded-sp": 31,
-        "hardcoded-text-style": 12
+        "hardcoded-color": 21
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/theme/MediaThemes.kt": {
-      "total": 291,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/media/viewmodels/MusicViewModel.kt": {
+      "total": 10,
       "by_rule": {
-        "hardcoded-color": 291
+        "hardcoded-color": 10
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/metadata/ChipInputs.kt": {
-      "total": 14,
+      "total": 16,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 14
       }
     },
@@ -1451,17 +1515,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/metadata/MetadataEditorScreen.kt": {
-      "total": 22,
+      "total": 25,
       "by_rule": {
-        "hardcoded-color": 1,
+        "hardcoded-color": 4,
         "hardcoded-dp": 21
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/metadata/review/MetadataReviewQueueScreen.kt": {
-      "total": 28,
+      "total": 4,
       "by_rule": {
-        "hardcoded-color": 3,
-        "hardcoded-dp": 25
+        "hardcoded-color": 4
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/midi/MidiPlayerScreen.kt": {
@@ -1471,15 +1534,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/midi/MusicNotationDisplay.kt": {
-      "total": 4,
+      "total": 15,
       "by_rule": {
+        "hardcoded-color": 11,
         "hardcoded-dp": 4
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/midi/PianoRollEditor.kt": {
-      "total": 8,
+      "total": 14,
       "by_rule": {
-        "hardcoded-color": 3,
+        "hardcoded-color": 9,
         "hardcoded-dp": 5
       }
     },
@@ -1496,20 +1560,23 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/ambient/ModernAudioPackImportScreen.kt": {
-      "total": 6,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 6
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/audio/ModernMultiRoomAudioScreen.kt": {
-      "total": 8,
+      "total": 9,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 8
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/auth/ModernAuthenticationScreen.kt": {
-      "total": 7,
+      "total": 8,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 7
       }
     },
@@ -1544,9 +1611,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/collaborative/ModernCollaborativeSessionScreen.kt": {
-      "total": 15,
+      "total": 17,
       "by_rule": {
-        "hardcoded-color": 3,
+        "hardcoded-color": 5,
         "hardcoded-dp": 12
       }
     },
@@ -1569,8 +1636,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/components/SharedComponents.kt": {
-      "total": 9,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 9
       }
     },
@@ -1586,6 +1654,12 @@
         "hardcoded-dp": 4
       }
     },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/domain/Models.kt": {
+      "total": 4,
+      "by_rule": {
+        "hardcoded-color": 4
+      }
+    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/format/ModernFormatLibraryScreen.kt": {
       "total": 4,
       "by_rule": {
@@ -1593,8 +1667,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/gallery/ModernGalleryScreen.kt": {
-      "total": 5,
+      "total": 6,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 5
       }
     },
@@ -1611,10 +1686,10 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/integration/ModernServerIntegrationScreen.kt": {
-      "total": 8,
+      "total": 9,
       "by_rule": {
         "hardcoded-color": 1,
-        "hardcoded-dp": 7
+        "hardcoded-dp": 8
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/library/ModernLibraryScreen.kt": {
@@ -1631,8 +1706,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/metadata/ModernMetadataEditorScreen.kt": {
-      "total": 2,
+      "total": 3,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 2
       }
     },
@@ -1655,22 +1731,24 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/music/ModernHivefyMusicScreen.kt": {
-      "total": 16,
+      "total": 18,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 16
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/music/ModernMusicLibraryScreen.kt": {
-      "total": 16,
+      "total": 18,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 16
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/network/ModernNetworkExplorerScreen.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
         "hardcoded-color": 1,
-        "hardcoded-dp": 3
+        "hardcoded-dp": 4
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/news/ModernNewsScreen.kt": {
@@ -1686,8 +1764,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/opds/ModernOPDSBrowserScreen.kt": {
-      "total": 6,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 6
       }
     },
@@ -1698,8 +1777,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/organization/ModernDuplicateDetectionScreen.kt": {
-      "total": 7,
+      "total": 8,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 7
       }
     },
@@ -1716,8 +1796,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/player/ModernVideoPlayerScreen.kt": {
-      "total": 1,
+      "total": 14,
       "by_rule": {
+        "hardcoded-color": 13,
         "hardcoded-dp": 1
       }
     },
@@ -1746,15 +1827,10 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/radio/ModernRadioScreen.kt": {
-      "total": 6,
+      "total": 7,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 6
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/reader/ContinuousWebtoonViewer.kt": {
-      "total": 2,
-      "by_rule": {
-        "hardcoded-dp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/reader/ModernBookmarkScreen.kt": {
@@ -1770,8 +1846,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/scanner/ModernScannerScreen.kt": {
-      "total": 4,
+      "total": 13,
       "by_rule": {
+        "hardcoded-color": 9,
         "hardcoded-dp": 4
       }
     },
@@ -1831,21 +1908,10 @@
         "hardcoded-dp": 4
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/theme/CFTheme.kt": {
-      "total": 13,
-      "by_rule": {
-        "hardcoded-sp": 13
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/theme/ModernThemePickerScreen.kt": {
-      "total": 10,
-      "by_rule": {
-        "hardcoded-dp": 10
-      }
-    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/modern/visualizer/ModernVisualizerScreen.kt": {
-      "total": 12,
+      "total": 17,
       "by_rule": {
+        "hardcoded-color": 5,
         "hardcoded-dp": 12
       }
     },
@@ -1898,9 +1964,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/music/EnhancedQueueScreen.kt": {
-      "total": 13,
+      "total": 12,
       "by_rule": {
-        "hardcoded-dp": 13
+        "hardcoded-dp": 12
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/music/EnhancedTrackInfoComponents.kt": {
@@ -1934,9 +2000,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/music/MusicPlayerDialogs.kt": {
-      "total": 12,
+      "total": 11,
       "by_rule": {
-        "hardcoded-dp": 12
+        "hardcoded-dp": 11
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/music/MusicPlayerScreen.kt": {
@@ -1964,9 +2030,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/music/TagManagementDialog.kt": {
-      "total": 27,
+      "total": 28,
       "by_rule": {
-        "hardcoded-color": 4,
+        "hardcoded-color": 5,
         "hardcoded-dp": 23
       }
     },
@@ -2057,8 +2123,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/AdvancedVideoPlayerScreen.kt": {
-      "total": 39,
+      "total": 53,
       "by_rule": {
+        "hardcoded-color": 14,
         "hardcoded-dp": 39
       }
     },
@@ -2069,34 +2136,37 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/AudioPlayerScreen.kt": {
-      "total": 23,
+      "total": 24,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 23
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/ModernAudioPlayerScreen.kt": {
-      "total": 18,
+      "total": 22,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 17,
         "hardcoded-sp": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/ModernVideoPlayerScreen.kt": {
-      "total": 23,
+      "total": 47,
       "by_rule": {
+        "hardcoded-color": 24,
         "hardcoded-dp": 23
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/PartyModeAurora.kt": {
+      "total": 3,
+      "by_rule": {
+        "hardcoded-color": 3
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/PlaybackControls.kt": {
       "total": 10,
       "by_rule": {
         "hardcoded-dp": 10
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/QueueScreen.kt": {
-      "total": 1,
-      "by_rule": {
-        "hardcoded-dp": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/QueueSheet.kt": {
@@ -2112,8 +2182,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/RowScope.kt": {
-      "total": 4,
+      "total": 5,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 4
       }
     },
@@ -2136,8 +2207,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/player/components/VideoControlsComponents.kt": {
-      "total": 17,
+      "total": 36,
       "by_rule": {
+        "hardcoded-color": 19,
         "hardcoded-dp": 17
       }
     },
@@ -2148,8 +2220,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/podcast/EpisodeCard.kt": {
-      "total": 11,
+      "total": 12,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 11
       }
     },
@@ -2181,6 +2254,12 @@
       "total": 7,
       "by_rule": {
         "hardcoded-dp": 7
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/podcast/PodcastSettingsBottomSheet.kt": {
+      "total": 4,
+      "by_rule": {
+        "hardcoded-dp": 4
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/radio/EnhancedRadioScreen.kt": {
@@ -2220,8 +2299,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/AdvancedComicReader.kt": {
-      "total": 14,
+      "total": 22,
       "by_rule": {
+        "hardcoded-color": 8,
         "hardcoded-dp": 12,
         "hardcoded-sp": 2
       }
@@ -2258,8 +2338,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/BottomComicControls.kt": {
-      "total": 1,
+      "total": 6,
       "by_rule": {
+        "hardcoded-color": 5,
         "hardcoded-dp": 1
       }
     },
@@ -2310,8 +2391,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/EbookReaderScreen.kt": {
-      "total": 11,
+      "total": 12,
       "by_rule": {
+        "hardcoded-color": 1,
         "hardcoded-dp": 11
       }
     },
@@ -2324,9 +2406,10 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/EnhancedPDFReaderScreen.kt": {
-      "total": 25,
+      "total": 23,
       "by_rule": {
-        "hardcoded-dp": 25
+        "hardcoded-color": 3,
+        "hardcoded-dp": 20
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/EnhancedReadingProgress.kt": {
@@ -2360,15 +2443,10 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PDFAnnotationOverlay.kt": {
-      "total": 4,
+      "total": 12,
       "by_rule": {
+        "hardcoded-color": 8,
         "hardcoded-dp": 4
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PDFReaderSettingsSheet.kt": {
-      "total": 7,
-      "by_rule": {
-        "hardcoded-dp": 7
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PDFSearchBar.kt": {
@@ -2378,8 +2456,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PDFTextContent.kt": {
-      "total": 6,
+      "total": 11,
       "by_rule": {
+        "hardcoded-color": 5,
         "hardcoded-dp": 5,
         "hardcoded-sp": 1
       }
@@ -2391,8 +2470,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PageTurnAnimations.kt": {
-      "total": 19,
+      "total": 21,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 19
       }
     },
@@ -2403,10 +2483,23 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PanelNavigationHints.kt": {
-      "total": 8,
+      "total": 12,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 7,
         "hardcoded-sp": 1
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PdfAnnotationDialogs.kt": {
+      "total": 1,
+      "by_rule": {
+        "hardcoded-color": 1
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/PdfAnnotationMapper.kt": {
+      "total": 16,
+      "by_rule": {
+        "hardcoded-color": 16
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/ReaderGestureHandler.kt": {
@@ -2423,16 +2516,16 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/ReadingRuler.kt": {
-      "total": 13,
+      "total": 16,
       "by_rule": {
-        "hardcoded-color": 5,
+        "hardcoded-color": 8,
         "hardcoded-dp": 8
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/ReadingSettingsSheet.kt": {
-      "total": 25,
+      "total": 31,
       "by_rule": {
-        "hardcoded-color": 14,
+        "hardcoded-color": 20,
         "hardcoded-dp": 11
       }
     },
@@ -2449,33 +2542,37 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/SinglePageView.kt": {
-      "total": 1,
+      "total": 3,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/VisualControls.kt": {
-      "total": 24,
+      "total": 28,
       "by_rule": {
-        "hardcoded-color": 10,
+        "hardcoded-color": 14,
         "hardcoded-dp": 14
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/BottomReaderControls.kt": {
-      "total": 13,
+      "total": 22,
       "by_rule": {
+        "hardcoded-color": 9,
         "hardcoded-dp": 13
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/DocumentReaderComponents.kt": {
-      "total": 31,
+      "total": 39,
       "by_rule": {
+        "hardcoded-color": 8,
         "hardcoded-dp": 31
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/DocumentReaderSettingsSheet.kt": {
-      "total": 10,
+      "total": 14,
       "by_rule": {
+        "hardcoded-color": 4,
         "hardcoded-dp": 10
       }
     },
@@ -2491,9 +2588,16 @@
         "hardcoded-dp": 29
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/ReadingRulerComponent.kt": {
-      "total": 2,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/ReaderColorSchemes.kt": {
+      "total": 60,
       "by_rule": {
+        "hardcoded-color": 60
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/components/ReadingRulerComponent.kt": {
+      "total": 4,
+      "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 2
       }
     },
@@ -2508,6 +2612,12 @@
       "total": 4,
       "by_rule": {
         "hardcoded-dp": 4
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/reader/typography/ReaderFontPicker.kt": {
+      "total": 3,
+      "by_rule": {
+        "hardcoded-dp": 3
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/recommendations/RecommendationsScreen.kt": {
@@ -2643,12 +2753,6 @@
         "hardcoded-dp": 12
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/FeedbackSettingsScreen.kt": {
-      "total": 8,
-      "by_rule": {
-        "hardcoded-dp": 8
-      }
-    },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/GeminiAPISection.kt": {
       "total": 8,
       "by_rule": {
@@ -2671,13 +2775,6 @@
       "total": 7,
       "by_rule": {
         "hardcoded-dp": 7
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/ImportExportScreen.kt": {
-      "total": 21,
-      "by_rule": {
-        "hardcoded-color": 1,
-        "hardcoded-dp": 20
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/ImportHistoryScreen.kt": {
@@ -2717,15 +2814,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/MediaServerSettingsScreen.kt": {
-      "total": 16,
+      "total": 15,
       "by_rule": {
-        "hardcoded-dp": 16
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/MetadataSettingsScreen.kt": {
-      "total": 2,
-      "by_rule": {
-        "hardcoded-dp": 2
+        "hardcoded-dp": 15
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/MiniPlayerBackgroundDialog.kt": {
@@ -2762,12 +2853,6 @@
       "total": 3,
       "by_rule": {
         "hardcoded-dp": 3
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/PrivacySettingsScreen.kt": {
-      "total": 2,
-      "by_rule": {
-        "hardcoded-dp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/ReadingPreferencesScreen.kt": {
@@ -2842,40 +2927,76 @@
         "hardcoded-dp": 17
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/paywall/CloudPaywallSubpage.kt": {
-      "total": 10,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/AboutSection.kt": {
+      "total": 3,
       "by_rule": {
-        "hardcoded-dp": 10
+        "hardcoded-dp": 3
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/paywall/PaywallComponents.kt": {
-      "total": 24,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/AmbientSoundsSection.kt": {
+      "total": 3,
       "by_rule": {
-        "hardcoded-dp": 24
+        "hardcoded-dp": 3
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/paywall/ScannerPaywallSubpage.kt": {
-      "total": 10,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/ApiIntegrationsSection.kt": {
+      "total": 2,
       "by_rule": {
-        "hardcoded-dp": 10
+        "hardcoded-dp": 2
       }
     },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/paywall/ThemePaywallSubpage.kt": {
-      "total": 10,
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/LibraryStorageSection.kt": {
+      "total": 8,
       "by_rule": {
-        "hardcoded-dp": 10
+        "hardcoded-dp": 8
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/MediaServersSection.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-dp": 2
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/NavigationSection.kt": {
+      "total": 8,
+      "by_rule": {
+        "hardcoded-dp": 8
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/NetworkStorageSection.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-dp": 2
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/NotificationsSection.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-dp": 2
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/ReadingAudioSection.kt": {
+      "total": 6,
+      "by_rule": {
+        "hardcoded-dp": 6
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/SafetyPrivacySection.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-dp": 2
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/settings/sections/WebContentSection.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-dp": 2
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/sharing/QRCodeSharingScreen.kt": {
       "total": 38,
       "by_rule": {
         "hardcoded-dp": 38
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/sync/SyncScreen.kt": {
-      "total": 55,
-      "by_rule": {
-        "hardcoded-dp": 55
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/tags/UniversalTagExplorerScreen.kt": {
@@ -2886,48 +3007,28 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/tags/UniversalTagManagerScreen.kt": {
-      "total": 28,
+      "total": 29,
       "by_rule": {
-        "hardcoded-color": 3,
+        "hardcoded-color": 4,
         "hardcoded-dp": 25
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/theme/FocusHighlightIndication.kt": {
-      "total": 3,
-      "by_rule": {
-        "hardcoded-dp": 3
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/theme/MetallicComponents.kt": {
-      "total": 34,
-      "by_rule": {
-        "hardcoded-dp": 33,
-        "hardcoded-sp": 1
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/theme/Theme.kt": {
-      "total": 134,
-      "by_rule": {
-        "hardcoded-color": 122,
-        "hardcoded-sp": 12
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/theme/ThemePreviewScreen.kt": {
-      "total": 13,
-      "by_rule": {
-        "hardcoded-dp": 13
-      }
-    },
-    "CleverFerret/src/main/java/com/universalmedialibrary/ui/theme/UnifiedThemeSystem.kt": {
-      "total": 4,
-      "by_rule": {
-        "hardcoded-color": 4
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/video/VideoLibraryScreen.kt": {
       "total": 8,
       "by_rule": {
         "hardcoded-dp": 8
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/viewer/common/ViewerSettings.kt": {
+      "total": 2,
+      "by_rule": {
+        "hardcoded-color": 2
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/visualizer/CircularVisualizer.kt": {
+      "total": 1,
+      "by_rule": {
+        "hardcoded-color": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/visualizer/ParameterEditorScreen.kt": {
@@ -2943,8 +3044,9 @@
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/visualizer/PresetSharingUtil.kt": {
-      "total": 8,
+      "total": 10,
       "by_rule": {
+        "hardcoded-color": 2,
         "hardcoded-dp": 8
       }
     },
@@ -2952,6 +3054,12 @@
       "total": 21,
       "by_rule": {
         "hardcoded-color": 21
+      }
+    },
+    "CleverFerret/src/main/java/com/universalmedialibrary/ui/visualizer/SpectrumBarsVisualizer.kt": {
+      "total": 1,
+      "by_rule": {
+        "hardcoded-color": 1
       }
     },
     "CleverFerret/src/main/java/com/universalmedialibrary/ui/visualizer/VisualizerScreen.kt": {

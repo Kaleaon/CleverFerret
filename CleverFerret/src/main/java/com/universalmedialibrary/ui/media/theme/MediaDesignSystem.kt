@@ -6,7 +6,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
@@ -15,6 +14,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.R
 
 /**
@@ -73,6 +73,35 @@ object MediaColors {
     private const val ALPHA_CARD_HOVER = 0.1f
     private const val ALPHA_HERO_LOW = 0.3f
     private const val ALPHA_HERO_HIGH = 0.8f
+    private const val LIGHT_SURFACE_LUMINANCE = 0.5f
+
+    @Suppress("MagicNumber")
+    private val LightStatusSuccess = Color(0xFF1B5E20)
+    @Suppress("MagicNumber")
+    private val LightStatusWarning = Color(0xFF9A4D00)
+    @Suppress("MagicNumber")
+    private val LightStatusInfo = Color(0xFF0D47A1)
+    @Suppress("MagicNumber")
+    private val LightRatingAccent = Color(0xFF8C5A00)
+    @Suppress("MagicNumber")
+    private val LightStatusContent = Color(0xFFFFFFFF)
+
+    @Suppress("MagicNumber")
+    private val DarkStatusSuccess = Color(0xFF81C784)
+    @Suppress("MagicNumber")
+    private val DarkStatusSuccessContent = Color(0xFF003910)
+    @Suppress("MagicNumber")
+    private val DarkStatusWarning = Color(0xFFFFB74D)
+    @Suppress("MagicNumber")
+    private val DarkStatusWarningContent = Color(0xFF261900)
+    @Suppress("MagicNumber")
+    private val DarkStatusInfo = Color(0xFF64B5F6)
+    @Suppress("MagicNumber")
+    private val DarkStatusInfoContent = Color(0xFF001E38)
+    @Suppress("MagicNumber")
+    private val DarkRatingAccent = Color(0xFFFFD54F)
+    @Suppress("MagicNumber")
+    private val DarkRatingContent = Color(0xFF241A00)
 
     @Immutable
     internal data class MediaColorPalette(
@@ -90,7 +119,16 @@ object MediaColors {
         val textTertiary: Color,
         val textDisabled: Color,
         val textOnAccent: Color,
+        val success: Color,
+        val onSuccess: Color,
+        val warning: Color,
+        val onWarning: Color,
+        val info: Color,
+        val onInfo: Color,
         val error: Color,
+        val onError: Color,
+        val rating: Color,
+        val onRating: Color,
         val progressBackground: Color,
         val progressUnwatched: Color,
         val border: Color,
@@ -142,34 +180,90 @@ object MediaColors {
                 textTertiary = Color(0xFF808080),
                 textDisabled = Color(0xFF5A5A5A),
                 textOnAccent = Color(0xFF000000),
+                success = DarkStatusSuccess,
+                onSuccess = DarkStatusSuccessContent,
+                warning = DarkStatusWarning,
+                onWarning = DarkStatusWarningContent,
+                info = DarkStatusInfo,
+                onInfo = DarkStatusInfoContent,
                 error = Color(0xFFF44336),
+                onError = Color(0xFF000000),
+                rating = DarkRatingAccent,
+                onRating = DarkRatingContent,
                 progressBackground = Color(0xFF3D3D3D),
                 progressUnwatched = Color(0xFF666666),
                 border = Color(0xFF404040),
                 divider = Color(0xFF333333)
             )
 
-            fun fromColorScheme(scheme: ColorScheme): MediaColorPalette = MediaColorPalette(
-                background = scheme.background,
-                backgroundElevated = scheme.surface,
-                backgroundSurface = scheme.surfaceVariant,
-                backgroundHover = scheme.surfaceVariant.copy(alpha = ALPHA_HOVER),
-                backgroundPressed = scheme.surfaceVariant.copy(alpha = ALPHA_PRESSED),
-                accentPrimary = scheme.primary,
-                accentSecondary = scheme.secondary,
-                accentTertiary = scheme.primaryContainer,
-                accentGlow = scheme.primary.copy(alpha = ALPHA_GLOW_SYNCED),
-                textPrimary = scheme.onBackground,
-                textSecondary = scheme.onSurfaceVariant,
-                textTertiary = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_TERTIARY),
-                textDisabled = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_DISABLED),
-                textOnAccent = scheme.onPrimary,
-                error = scheme.error,
-                progressBackground = scheme.surfaceVariant,
-                progressUnwatched = scheme.onSurfaceVariant.copy(alpha = ALPHA_PROGRESS_UNWATCHED),
-                border = scheme.outline,
-                divider = scheme.outlineVariant
-            )
+            private fun resolveStatusPair(
+                lightColor: Color,
+                darkColor: Color,
+                darkContent: Color,
+                isLight: Boolean,
+                referenceSurfaces: List<Color>,
+            ): Pair<Color, Color> {
+                val container = WcagContrastCorrector.adjustLightnessForContrast(
+                    if (isLight) lightColor else darkColor,
+                    referenceSurfaces,
+                )
+                val content = WcagContrastCorrector.resolveAccessibleContentColor(
+                    container = container,
+                    preferred = if (isLight) LightStatusContent else darkContent,
+                )
+                return container to content
+            }
+
+            fun fromColorScheme(scheme: ColorScheme): MediaColorPalette {
+                val isLight = scheme.surface.luminance() >= LIGHT_SURFACE_LUMINANCE
+                val referenceSurfaces = listOf(scheme.surface, scheme.background)
+                val (success, onSuccess) = resolveStatusPair(
+                    LightStatusSuccess, DarkStatusSuccess, DarkStatusSuccessContent, isLight, referenceSurfaces
+                )
+                val (warning, onWarning) = resolveStatusPair(
+                    LightStatusWarning, DarkStatusWarning, DarkStatusWarningContent, isLight, referenceSurfaces
+                )
+                val (info, onInfo) = resolveStatusPair(
+                    LightStatusInfo, DarkStatusInfo, DarkStatusInfoContent, isLight, referenceSurfaces
+                )
+                val (rating, onRating) = resolveStatusPair(
+                    LightRatingAccent, DarkRatingAccent, DarkRatingContent, isLight, referenceSurfaces
+                )
+                val onError = WcagContrastCorrector.resolveAccessibleContentColor(
+                    container = scheme.error,
+                    preferred = scheme.onError,
+                )
+                return MediaColorPalette(
+                    background = scheme.background,
+                    backgroundElevated = scheme.surface,
+                    backgroundSurface = scheme.surfaceVariant,
+                    backgroundHover = scheme.surfaceVariant.copy(alpha = ALPHA_HOVER),
+                    backgroundPressed = scheme.surfaceVariant.copy(alpha = ALPHA_PRESSED),
+                    accentPrimary = scheme.primary,
+                    accentSecondary = scheme.secondary,
+                    accentTertiary = scheme.primaryContainer,
+                    accentGlow = scheme.primary.copy(alpha = ALPHA_GLOW_SYNCED),
+                    textPrimary = scheme.onBackground,
+                    textSecondary = scheme.onSurfaceVariant,
+                    textTertiary = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_TERTIARY),
+                    textDisabled = scheme.onSurfaceVariant.copy(alpha = ALPHA_TEXT_DISABLED),
+                    textOnAccent = scheme.onPrimary,
+                    success = success,
+                    onSuccess = onSuccess,
+                    warning = warning,
+                    onWarning = onWarning,
+                    info = info,
+                    onInfo = onInfo,
+                    error = scheme.error,
+                    onError = onError,
+                    rating = rating,
+                    onRating = onRating,
+                    progressBackground = scheme.surfaceVariant,
+                    progressUnwatched = scheme.onSurfaceVariant.copy(alpha = ALPHA_PROGRESS_UNWATCHED),
+                    border = scheme.outline,
+                    divider = scheme.outlineVariant
+                )
+            }
         }
     }
 
@@ -210,11 +304,17 @@ object MediaColors {
         val News: Color get() = AccentPrimary
     }
 
-    // Status Colors
-    val Success: Color = Color(0xFF4CAF50)
-    val Warning: Color = Color(0xFFFFC107)
-    val Info: Color = Color(0xFF2196F3)
+    // Status & Rating Colors (theme-synced via MediaColorPalette)
+    val Success: Color get() = currentPalette.success
+    val OnSuccess: Color get() = currentPalette.onSuccess
+    val Warning: Color get() = currentPalette.warning
+    val OnWarning: Color get() = currentPalette.onWarning
+    val Info: Color get() = currentPalette.info
+    val OnInfo: Color get() = currentPalette.onInfo
     val Error: Color get() = currentPalette.error
+    val OnError: Color get() = currentPalette.onError
+    val Rating: Color get() = currentPalette.rating
+    val OnRating: Color get() = currentPalette.onRating
 
     // Progress Colors
     val ProgressBackground: Color get() = currentPalette.progressBackground

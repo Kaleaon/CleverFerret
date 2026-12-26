@@ -19,8 +19,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.modern.theme.CFMediaCategoryColors
 
 /**
  * Clean Media-Centric File System Browser
@@ -507,7 +509,8 @@ data class FileQuickAccessItem(
     val name: String,
     val path: String,
     val icon: ImageVector,
-    val color: Color
+    val color: Color,
+    val fileType: FileType? = null
 )
 
 enum class SelectionMode {
@@ -532,15 +535,64 @@ enum class FileTypeFilter(val displayName: String, val icon: ImageVector) {
     DOCUMENTS("Documents", Icons.Default.Description)
 }
 
-enum class FileType(val icon: ImageVector, val color: Color) {
-    FOLDER(Icons.Default.Folder, Color(0xFFFFB74D)),
-    BOOK(Icons.Default.Book, MediaColors.MediaTypes.Book),
-    AUDIO(Icons.Default.MusicNote, MediaColors.MediaTypes.Music),
-    VIDEO(Icons.Default.Movie, MediaColors.MediaTypes.Movie),
-    IMAGE(Icons.Default.Image, Color(0xFF7986CB)),
-    DOCUMENT(Icons.Default.Description, Color(0xFF4FC3F7)),
-    ARCHIVE(Icons.Default.Archive, Color(0xFF81C784)),
-    UNKNOWN(Icons.Default.InsertDriveFile, MediaColors.TextTertiary)
+enum class FileType(val icon: ImageVector) {
+    FOLDER(Icons.Default.Folder),
+    BOOK(Icons.Default.Book),
+    AUDIO(Icons.Default.MusicNote),
+    VIDEO(Icons.Default.Movie),
+    IMAGE(Icons.Default.Image),
+    DOCUMENT(Icons.Default.Description),
+    ARCHIVE(Icons.Default.Archive),
+    UNKNOWN(Icons.Default.InsertDriveFile);
+
+    val color: Color
+        get() = when (this) {
+            FOLDER -> MediaColors.Warning
+            BOOK -> MediaColors.MediaTypes.Book
+            AUDIO -> MediaColors.MediaTypes.Music
+            VIDEO -> MediaColors.MediaTypes.Movie
+            IMAGE -> MediaColors.AccentSecondary
+            DOCUMENT -> MediaColors.Info
+            ARCHIVE -> MediaColors.Success
+            UNKNOWN -> MediaColors.TextTertiary
+        }
+}
+
+internal fun resolveFileTypeColor(
+    fileType: FileType,
+    categories: CFMediaCategoryColors,
+    colorScheme: ColorScheme,
+): Color {
+    val candidate = when (fileType) {
+        FileType.FOLDER -> categories.comic
+        FileType.BOOK -> categories.book
+        FileType.AUDIO -> categories.music
+        FileType.VIDEO -> categories.video
+        FileType.IMAGE -> categories.audiobook
+        FileType.DOCUMENT -> categories.document
+        FileType.ARCHIVE -> categories.fanfiction
+        FileType.UNKNOWN -> colorScheme.onSurfaceVariant
+    }
+    return WcagContrastCorrector.adjustLightnessForContrast(
+        foreground = candidate,
+        referenceSurfaces = listOf(colorScheme.surface, colorScheme.background),
+        minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+    )
+}
+
+internal fun resolveQuickAccessColor(
+    item: FileQuickAccessItem,
+    categories: CFMediaCategoryColors,
+    colorScheme: ColorScheme,
+): Color {
+    if (item.fileType != null) {
+        return resolveFileTypeColor(item.fileType, categories, colorScheme)
+    }
+    return WcagContrastCorrector.adjustLightnessForContrast(
+        foreground = item.color,
+        referenceSurfaces = listOf(colorScheme.surface, colorScheme.background),
+        minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+    )
 }
 
 enum class LibraryType(
@@ -558,35 +610,40 @@ enum class LibraryType(
     DOCUMENTS("Documents", Icons.Default.Description, MediaColors.MediaTypes.Document)
 }
 
-private fun defaultQuickAccessItems() = listOf(
+internal fun defaultQuickAccessItems() = listOf(
     FileQuickAccessItem(
         name = "Internal",
         path = "/storage/emulated/0",
         icon = Icons.Default.PhoneAndroid,
-        color = MediaColors.AccentPrimary
+        color = MediaColors.AccentPrimary,
+        fileType = FileType.FOLDER
     ),
     FileQuickAccessItem(
         name = "Downloads",
         path = "/storage/emulated/0/Download",
         icon = Icons.Default.Download,
-        color = Color(0xFF66BB6A)
+        color = MediaColors.Success,
+        fileType = FileType.ARCHIVE
     ),
     FileQuickAccessItem(
         name = "Documents",
         path = "/storage/emulated/0/Documents",
         icon = Icons.Default.Description,
-        color = Color(0xFF42A5F5)
+        color = MediaColors.Info,
+        fileType = FileType.DOCUMENT
     ),
     FileQuickAccessItem(
         name = "Music",
         path = "/storage/emulated/0/Music",
         icon = Icons.Default.MusicNote,
-        color = MediaColors.MediaTypes.Music
+        color = MediaColors.MediaTypes.Music,
+        fileType = FileType.AUDIO
     ),
     FileQuickAccessItem(
         name = "Movies",
         path = "/storage/emulated/0/Movies",
         icon = Icons.Default.Movie,
-        color = MediaColors.MediaTypes.Movie
+        color = MediaColors.MediaTypes.Movie,
+        fileType = FileType.VIDEO
     )
 )

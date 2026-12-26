@@ -195,27 +195,35 @@ internal fun ListBookItem(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val colorScheme = MaterialTheme.colorScheme
+                        val semanticTheme = com.cleverferret.core.designsystem.theme.LocalSemanticTheme.current
+                        val statusColors = remember(book.readStatus, colorScheme, semanticTheme) {
+                            resolveReadStatusColors(book.readStatus, colorScheme, semanticTheme)
+                        }
                         Surface(
-                            color = getReadStatusColor(book.readStatus),
+                            color = statusColors.container,
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
                                 text = formatReadStatus(book.readStatus),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                color = statusColors.content
                             )
                         }
 
                         // Rating
                         if (book.rating > 0) {
+                            val ratingColor = remember(colorScheme, semanticTheme) {
+                                resolveRatingStarColor(colorScheme, semanticTheme)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 repeat(book.rating) {
                                     Icon(
                                         Icons.Default.Star,
                                         contentDescription = "Media image",
                                         modifier = Modifier.size(14.dp),
-                                        tint = Color(0xFFFFD700)
+                                        tint = ratingColor
                                     )
                                 }
                             }
