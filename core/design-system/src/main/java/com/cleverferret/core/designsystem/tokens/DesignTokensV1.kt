@@ -17,7 +17,13 @@ object DesignTokensV1 {
         const val STATE_ERROR = "color.state.error"
         const val CONTENT_ERROR = "color.content.error"
         const val STATE_SUCCESS = "color.state.success"
+        const val CONTENT_SUCCESS = "color.content.success"
         const val STATE_WARNING = "color.state.warning"
+        const val CONTENT_WARNING = "color.content.warning"
+        const val STATE_INFO = "color.state.info"
+        const val CONTENT_INFO = "color.content.info"
+        const val ACCENT_RATING = "color.accent.rating"
+        const val CONTENT_RATING = "color.content.rating"
     }
 
     object TypographyRoles {

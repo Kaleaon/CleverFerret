@@ -149,7 +149,13 @@ object KthemeThemeAdapterV1 {
         STATE_ERROR(DesignTokensV1.ColorRoles.STATE_ERROR),
         CONTENT_ERROR(DesignTokensV1.ColorRoles.CONTENT_ERROR),
         STATE_SUCCESS(DesignTokensV1.ColorRoles.STATE_SUCCESS),
+        CONTENT_SUCCESS(DesignTokensV1.ColorRoles.CONTENT_SUCCESS),
         STATE_WARNING(DesignTokensV1.ColorRoles.STATE_WARNING),
+        CONTENT_WARNING(DesignTokensV1.ColorRoles.CONTENT_WARNING),
+        STATE_INFO(DesignTokensV1.ColorRoles.STATE_INFO),
+        CONTENT_INFO(DesignTokensV1.ColorRoles.CONTENT_INFO),
+        ACCENT_RATING(DesignTokensV1.ColorRoles.ACCENT_RATING),
+        CONTENT_RATING(DesignTokensV1.ColorRoles.CONTENT_RATING),
     }
 
     data class SemanticTheme(
@@ -245,6 +251,20 @@ object KthemeThemeAdapterV1 {
         val error = snapshot.error?.takeIf { it.isNotBlank() } ?: base.error!!
         val onError = snapshot.onError?.takeIf { it.isNotBlank() } ?: base.onError!!
 
+        val referenceSurfaces = listOf(surface, background)
+        val (stateSuccess, contentSuccess) = resolveStatusPair(
+            snapshot, base, DesignTokensV1.ColorRoles.STATE_SUCCESS, DesignTokensV1.ColorRoles.CONTENT_SUCCESS, referenceSurfaces
+        )
+        val (stateWarning, contentWarning) = resolveStatusPair(
+            snapshot, base, DesignTokensV1.ColorRoles.STATE_WARNING, DesignTokensV1.ColorRoles.CONTENT_WARNING, referenceSurfaces
+        )
+        val (stateInfo, contentInfo) = resolveStatusPair(
+            snapshot, base, DesignTokensV1.ColorRoles.STATE_INFO, DesignTokensV1.ColorRoles.CONTENT_INFO, referenceSurfaces
+        )
+        val (accentRating, contentRating) = resolveStatusPair(
+            snapshot, base, DesignTokensV1.ColorRoles.ACCENT_RATING, DesignTokensV1.ColorRoles.CONTENT_RATING, referenceSurfaces
+        )
+
         val semantic = linkedMapOf(
             DesignTokensV1.ColorRoles.ACTION_PRIMARY to primary,
             DesignTokensV1.ColorRoles.CONTENT_INVERSE to onPrimary,
@@ -255,6 +275,14 @@ object KthemeThemeAdapterV1 {
             DesignTokensV1.ColorRoles.BORDER_DEFAULT to outline,
             DesignTokensV1.ColorRoles.STATE_ERROR to error,
             DesignTokensV1.ColorRoles.CONTENT_ERROR to onError,
+            DesignTokensV1.ColorRoles.STATE_SUCCESS to stateSuccess,
+            DesignTokensV1.ColorRoles.CONTENT_SUCCESS to contentSuccess,
+            DesignTokensV1.ColorRoles.STATE_WARNING to stateWarning,
+            DesignTokensV1.ColorRoles.CONTENT_WARNING to contentWarning,
+            DesignTokensV1.ColorRoles.STATE_INFO to stateInfo,
+            DesignTokensV1.ColorRoles.CONTENT_INFO to contentInfo,
+            DesignTokensV1.ColorRoles.ACCENT_RATING to accentRating,
+            DesignTokensV1.ColorRoles.CONTENT_RATING to contentRating,
         )
 
         // Merge extra base passthrough roles if not provided in snapshot
@@ -278,6 +306,31 @@ object KthemeThemeAdapterV1 {
             liveRegion = snapshot.liveRegion,
             spatial = snapshot.spatial,
         )
+    }
+
+    private fun resolveStatusPair(
+        snapshot: KthemeSnapshot,
+        base: KthemeSnapshot,
+        stateRole: String,
+        contentRole: String,
+        referenceSurfaces: List<String>,
+    ): Pair<String, String> {
+        val rawState = resolveRoleHex(snapshot, base, stateRole)
+        val stateHex = WcagContrastCorrector.ensureHexContrast(rawState, referenceSurfaces)
+        val contentHex = WcagContrastCorrector.resolveAccessibleContentHex(
+            containerHex = stateHex,
+            preferredContentHex = resolveRoleHex(snapshot, base, contentRole),
+        )
+        return stateHex to contentHex
+    }
+
+    private fun resolveRoleHex(
+        snapshot: KthemeSnapshot,
+        base: KthemeSnapshot,
+        role: String,
+    ): String {
+        return snapshot.passthroughRoles[role]?.takeIf { it.isNotBlank() }
+            ?: base.passthroughRoles[role]!!
     }
 
     /**

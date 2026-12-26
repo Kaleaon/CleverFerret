@@ -167,4 +167,164 @@ class MediaAccessibilityContrastTest {
             }
         }
     }
+
+    @Test
+    fun semanticStatusAndRatingPairs_meetWcagAaAcrossKeyThemes() {
+        val keyPalettes = listOf(
+            CFThemes.PaperInk,
+            CFThemes.NavyGold,
+            CFThemes.EInk,
+            CFThemes.HighContrast,
+        )
+        keyPalettes.forEach { cfPalette ->
+            val scheme = cfPalette.scheme
+            val mediaPalette = MediaColors.MediaColorPalette.fromColorScheme(scheme)
+            val statusPairs = listOf(
+                "success" to (mediaPalette.success to mediaPalette.onSuccess),
+                "warning" to (mediaPalette.warning to mediaPalette.onWarning),
+                "info" to (mediaPalette.info to mediaPalette.onInfo),
+                "error" to (mediaPalette.error to mediaPalette.onError),
+                "rating" to (mediaPalette.rating to mediaPalette.onRating),
+            )
+            statusPairs.forEach { (name, pair) ->
+                val (container, content) = pair
+                val textRatio = calculateContrastRatio(content, container)
+                assertTrue(
+                    "Theme ${cfPalette.tokens.id} $name content contrast must be >= $WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $textRatio",
+                    textRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD,
+                )
+                val surfaceRatio = calculateContrastRatio(container, scheme.surface)
+                assertTrue(
+                    "Theme ${cfPalette.tokens.id} $name icon/accent contrast on surface must be >= " +
+                        "$WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $surfaceRatio",
+                    surfaceRatio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun dismissibleInfoBanner_allVariantsMeetWcagAaAcrossThemes() {
+        val keyPalettes = listOf(
+            CFThemes.PaperInk,
+            CFThemes.NavyGold,
+            CFThemes.EInk,
+            CFThemes.HighContrast,
+        )
+        keyPalettes.forEach { palette ->
+            com.universalmedialibrary.ui.components.BannerType.entries.forEach { bannerType ->
+                val colors = com.universalmedialibrary.ui.components.resolveBannerColors(
+                    type = bannerType,
+                    colorScheme = palette.scheme,
+                )
+                val textRatio = calculateContrastRatio(colors.textColor, colors.containerColor)
+                val iconRatio = calculateContrastRatio(colors.iconColor, colors.containerColor)
+                assertTrue(
+                    "Theme ${palette.tokens.id} banner $bannerType text contrast must be >= " +
+                        "$WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $textRatio",
+                    textRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD,
+                )
+                assertTrue(
+                    "Theme ${palette.tokens.id} banner $bannerType icon contrast must be >= " +
+                        "$WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $iconRatio",
+                    iconRatio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun readStatusBadgesAndRatingStars_meetWcagAaAcrossLightEInkDarkAndHighContrast() {
+        val keyPalettes = listOf(
+            CFThemes.PaperInk,
+            CFThemes.NavyGold,
+            CFThemes.EInk,
+            CFThemes.HighContrast,
+        )
+        keyPalettes.forEach { palette ->
+            com.universalmedialibrary.ui.bookshelf.ReadStatus.entries.forEach { status ->
+                val badge = com.universalmedialibrary.ui.bookshelf.resolveReadStatusColors(
+                    status = status,
+                    colorScheme = palette.scheme,
+                )
+                val textRatio = calculateContrastRatio(badge.content, badge.container)
+                assertTrue(
+                    "Theme ${palette.tokens.id} ReadStatus.$status badge text contrast must be >= " +
+                        "$WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $textRatio",
+                    textRatio >= WCAG_AA_BODY_CONTRAST_THRESHOLD,
+                )
+            }
+
+            val starColor = com.universalmedialibrary.ui.bookshelf.resolveRatingStarColor(palette.scheme)
+            val starRatio = calculateContrastRatio(starColor, palette.scheme.surface)
+            assertTrue(
+                "Theme ${palette.tokens.id} rating star contrast on surface must be >= " +
+                    "$WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $starRatio",
+                starRatio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD,
+            )
+        }
+    }
+
+    @Test
+    fun fileBrowserIconsAndQuickAccess_meetNonTextContrastOnLightAndDarkSurfaces() {
+        val keyPalettes = listOf(
+            CFThemes.PaperInk,
+            CFThemes.EInk,
+            CFThemes.NavyGold,
+            CFThemes.HighContrast,
+        )
+        val quickAccess = com.universalmedialibrary.ui.media.screens.defaultQuickAccessItems()
+        keyPalettes.forEach { palette ->
+            com.universalmedialibrary.ui.media.screens.FileType.entries.forEach { fileType ->
+                val iconColor = com.universalmedialibrary.ui.media.screens.resolveFileTypeColor(
+                    fileType = fileType,
+                    categories = palette.tokens.mediaCategories,
+                    colorScheme = palette.scheme,
+                )
+                val ratio = calculateContrastRatio(iconColor, palette.scheme.surface)
+                assertTrue(
+                    "Theme ${palette.tokens.id} FileType.$fileType icon contrast must be >= " +
+                        "$WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $ratio",
+                    ratio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD,
+                )
+            }
+            quickAccess.forEach { item ->
+                val iconColor = com.universalmedialibrary.ui.media.screens.resolveQuickAccessColor(
+                    item = item,
+                    categories = palette.tokens.mediaCategories,
+                    colorScheme = palette.scheme,
+                )
+                val ratio = calculateContrastRatio(iconColor, palette.scheme.surface)
+                assertTrue(
+                    "Theme ${palette.tokens.id} quick access '${item.name}' icon contrast must be >= " +
+                        "$WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD:1, got $ratio",
+                    ratio >= WCAG_AA_LARGE_TEXT_CONTRAST_THRESHOLD,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun ancientArchitectButtonContentColor_meetsWcagAaAcrossVariants() {
+        val variants = listOf(
+            com.universalmedialibrary.ui.theme.ancientBronzeColors(),
+            com.universalmedialibrary.ui.theme.silverArchitectColors(),
+            com.universalmedialibrary.ui.theme.obsidianTechColors(),
+        )
+        val schemes = listOf(CFThemes.PaperInk.scheme, CFThemes.NavyGold.scheme, CFThemes.HighContrast.scheme)
+        variants.forEach { variant ->
+            schemes.forEach { scheme ->
+                val contentColor = com.universalmedialibrary.ui.components.resolveAncientButtonContentColor(
+                    metalPrimary = variant.metal.primary,
+                    colorScheme = scheme,
+                )
+                val ratio = calculateContrastRatio(contentColor, variant.metal.primary)
+                assertTrue(
+                    "AncientArchitectButton ${variant.variant} content contrast must be >= " +
+                        "$WCAG_AA_BODY_CONTRAST_THRESHOLD:1, got $ratio",
+                    ratio >= WCAG_AA_BODY_CONTRAST_THRESHOLD,
+                )
+            }
+        }
+    }
 }

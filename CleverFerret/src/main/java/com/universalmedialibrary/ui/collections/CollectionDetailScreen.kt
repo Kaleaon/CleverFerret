@@ -330,20 +330,19 @@ private fun CollectionItemCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Thumbnail placeholder or image
+            val categories = com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors()
+            val colorScheme = MaterialTheme.colorScheme
+            val gradientColors = remember(item.mediaType, categories) {
+                categories.gradientFor(item.mediaType)
+            }
+            val iconTint = remember(gradientColors, colorScheme) {
+                categories.contentColorFor(gradientColors, colorScheme)
+            }
             Box(
                 modifier = Modifier
                     .size(60.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = when (item.mediaType.uppercase()) {
-                                "BOOK" -> listOf(Color(0xFF1B5E20), Color(0xFF4CAF50))
-                                "MUSIC" -> listOf(Color(0xFF4A148C), Color(0xFF9C27B0))
-                                "MOVIE" -> listOf(Color(0xFF0D47A1), Color(0xFF2196F3))
-                                else -> listOf(Color(0xFF37474F), Color(0xFF78909C))
-                            }
-                        )
-                    ),
+                    .background(Brush.linearGradient(colors = gradientColors)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -354,7 +353,7 @@ private fun CollectionItemCard(
                         else -> Icons.Default.InsertDriveFile
                     },
                     contentDescription = "Media image",
-                    tint = Color.White.copy(alpha = 0.7f),
+                    tint = iconTint,
                     modifier = Modifier.size(32.dp)
                 )
             }

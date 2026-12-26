@@ -29,6 +29,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.LocalSemanticTheme
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+import com.universalmedialibrary.ui.media.theme.MediaColors
 
 /**
  * Enhanced Bookshelf Screen
@@ -122,7 +126,7 @@ internal fun GridBookItem(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "Media image",
                             modifier = Modifier.size(48.dp),
-                            tint = Color.White
+                            tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
                 }
@@ -149,18 +153,23 @@ internal fun GridBookItem(
                 }
 
                 // Read status badge
+                val colorScheme = MaterialTheme.colorScheme
+                val semanticTheme = LocalSemanticTheme.current
+                val statusColors = remember(book.readStatus, colorScheme, semanticTheme) {
+                    resolveReadStatusColors(book.readStatus, colorScheme, semanticTheme)
+                }
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp),
-                    color = getReadStatusColor(book.readStatus),
+                    color = statusColors.container,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
                         text = formatReadStatus(book.readStatus),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
+                        color = statusColors.content
                     )
                 }
             }
@@ -189,13 +198,18 @@ internal fun GridBookItem(
 
                 // Rating
                 if (book.rating > 0) {
+                    val colorScheme = MaterialTheme.colorScheme
+                    val semanticTheme = LocalSemanticTheme.current
+                    val ratingColor = remember(colorScheme, semanticTheme) {
+                        resolveRatingStarColor(colorScheme, semanticTheme)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         repeat(5) { index ->
                             Icon(
                                 imageVector = if (index < book.rating) Icons.Default.Star else Icons.Default.StarBorder,
                                 contentDescription = "Media image",
                                 modifier = Modifier.size(12.dp),
-                                tint = if (index < book.rating) Color(0xFFFFD700) else MaterialTheme.colorScheme.outline
+                                tint = if (index < book.rating) ratingColor else colorScheme.outline
                             )
                         }
                     }
@@ -329,11 +343,85 @@ internal fun formatReadStatus(status: ReadStatus): String = when (status) {
     ReadStatus.DNF -> "DNF"
 }
 
+@Immutable
+internal data class ReadStatusColors(
+    val container: Color,
+    val content: Color,
+)
+
+internal fun resolveReadStatusColors(
+    status: ReadStatus,
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme? = null,
+): ReadStatusColors {
+    if (status == ReadStatus.UNREAD) {
+        val container = colorScheme.surfaceVariant
+        val content = WcagContrastCorrector.resolveAccessibleContentColor(
+            container = container,
+            preferred = colorScheme.onSurfaceVariant,
+            minContrast = WcagContrastCorrector.MIN_TEXT_CONTRAST,
+        )
+        return ReadStatusColors(container = container, content = content)
+    }
+    val (container, rawContent) = resolveSemanticStatusPair(status, colorScheme, semanticTheme)
+    val content = WcagContrastCorrector.resolveAccessibleContentColor(
+        container = container,
+        preferred = rawContent,
+        minContrast = WcagContrastCorrector.MIN_TEXT_CONTRAST,
+    )
+    return ReadStatusColors(container = container, content = content)
+}
+
+private fun resolveSemanticStatusPair(
+    status: ReadStatus,
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme?,
+): Pair<Color, Color> {
+    if (semanticTheme != null) {
+        val (stateRole, contentRole) = when (status) {
+            ReadStatus.READING -> KthemeThemeAdapterV1.SemanticRole.STATE_INFO to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_INFO
+            ReadStatus.FINISHED -> KthemeThemeAdapterV1.SemanticRole.STATE_SUCCESS to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_SUCCESS
+            ReadStatus.DNF -> KthemeThemeAdapterV1.SemanticRole.STATE_ERROR to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_ERROR
+            ReadStatus.UNREAD -> KthemeThemeAdapterV1.SemanticRole.SURFACE_VARIANT to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_SECONDARY
+        }
+        val stateColor = WcagContrastCorrector.parseHexColor(semanticTheme.color(stateRole))
+        val contentColor = WcagContrastCorrector.parseHexColor(semanticTheme.color(contentRole))
+        if (stateColor != null && contentColor != null) {
+            return stateColor to contentColor
+        }
+    }
+    val palette = MediaColors.MediaColorPalette.fromColorScheme(colorScheme)
+    return when (status) {
+        ReadStatus.UNREAD -> colorScheme.surfaceVariant to colorScheme.onSurfaceVariant
+        ReadStatus.READING -> palette.info to palette.onInfo
+        ReadStatus.FINISHED -> palette.success to palette.onSuccess
+        ReadStatus.DNF -> palette.error to palette.onError
+    }
+}
+
+internal fun resolveRatingStarColor(
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme? = null,
+): Color {
+    val candidate = semanticTheme?.let {
+        WcagContrastCorrector.parseHexColor(it.color(KthemeThemeAdapterV1.SemanticRole.ACCENT_RATING))
+    } ?: MediaColors.MediaColorPalette.fromColorScheme(colorScheme).rating
+    return WcagContrastCorrector.adjustLightnessForContrast(
+        foreground = candidate,
+        referenceSurfaces = listOf(colorScheme.surface, colorScheme.background),
+        minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+    )
+}
+
 internal fun getReadStatusColor(status: ReadStatus): Color = when (status) {
-    ReadStatus.UNREAD -> Color(0xFF9E9E9E)
-    ReadStatus.READING -> Color(0xFF2196F3)
-    ReadStatus.FINISHED -> Color(0xFF4CAF50)
-    ReadStatus.DNF -> Color(0xFFFF5722)
+    ReadStatus.UNREAD -> MediaColors.BackgroundSurface
+    ReadStatus.READING -> MediaColors.Info
+    ReadStatus.FINISHED -> MediaColors.Success
+    ReadStatus.DNF -> MediaColors.Error
 }
 
 internal fun formatSortOption(option: SortOption): String = when (option) {

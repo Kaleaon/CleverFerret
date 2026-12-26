@@ -31,11 +31,21 @@ DEFAULT_TARGETS = [
 DEFAULT_BASELINE = Path("scripts/ci/compose_semantic_tokens_baseline.json")
 
 DISALLOWED_PATTERNS = {
-    "hardcoded-color": re.compile(r"\bColor\s*\("),
+    "hardcoded-color": re.compile(
+        r"\bColor\s*\(|\bColor\.(?!Transparent\b|Unspecified\b)[A-Z][A-Za-z0-9_]*\b"
+    ),
     "hardcoded-dp": re.compile(r"\b\d+(?:\.\d+)?\.dp\b"),
     "hardcoded-sp": re.compile(r"\b\d+(?:\.\d+)?\.sp\b"),
     "hardcoded-text-style": re.compile(r"\bTextStyle\s*\("),
 }
+
+# Theme definition packages intentionally define canonical palette and token colors/dimensions.
+# Production UI screens and shared components outside these directories must use semantic tokens.
+EXEMPT_PATH_SUBSTRINGS = (
+    "/ui/theme/",
+    "/ui/modern/theme/",
+    "/ui/media/theme/",
+)
 
 ALLOWLIST_SUBSTRINGS = (
     "DesignTokensV1",
@@ -73,17 +83,16 @@ def collect_violations(root: Path) -> list[Violation]:
             continue
         if "build" in file.parts:
             continue
-        text = file.read_text(encoding="utf-8")
-        if "@Composable" not in text and "compose" not in str(file).lower():
-            continue
         rel_path = to_repo_posix(file)
+        if any(exempt in rel_path for exempt in EXEMPT_PATH_SUBSTRINGS):
+            continue
+        text = file.read_text(encoding="utf-8")
         for index, line in enumerate(text.splitlines(), start=1):
             if any(allowed in line for allowed in ALLOWLIST_SUBSTRINGS):
                 continue
             for rule, pattern in DISALLOWED_PATTERNS.items():
                 if pattern.search(line):
                     violations.append(Violation(rel_path, index, rule, line.strip()))
-                    break
     return violations
 
 
@@ -200,18 +209,37 @@ def main(argv: list[str] | None = None) -> int:
         baseline_files = baseline_data.get("files", {})
 
     target_prefixes = [to_repo_posix(t) for t in targets]
-    regressions: list[tuple[str, int, int, list[Violation]]] = []
+    regressions: list[tuple[str, int, int, dict[str, tuple[int, int]], list[Violation]]] = []
     improvements: list[tuple[str, int, int]] = []
 
     for file_path in sorted(by_file):
         current_violations = by_file[file_path]
         current_count = len(current_violations)
-        baseline_count = int(baseline_files.get(file_path, {}).get("total", 0))
-        if args.no_baseline or current_count > baseline_count:
+        current_by_rule = Counter(v.rule for v in current_violations)
+        baseline_entry = baseline_files.get(file_path, {})
+        baseline_count = int(baseline_entry.get("total", 0))
+        baseline_by_rule = {
+            rule: int(count)
+            for rule, count in baseline_entry.get("by_rule", {}).items()
+        }
+
+        regressed_rules: dict[str, tuple[int, int]] = {}
+        for rule, current_rule_count in sorted(current_by_rule.items()):
+            baseline_rule_count = 0 if args.no_baseline else baseline_by_rule.get(rule, 0)
+            if args.no_baseline or current_rule_count > baseline_rule_count:
+                regressed_rules[rule] = (baseline_rule_count, current_rule_count)
+
+        if regressed_rules:
+            regressed_violations = [
+                v for v in current_violations if v.rule in regressed_rules
+            ]
             regressions.append(
-                (file_path, baseline_count, current_count, current_violations)
+                (file_path, baseline_count, current_count, regressed_rules, regressed_violations)
             )
-        elif current_count < baseline_count:
+        elif current_count < baseline_count or any(
+            current_by_rule.get(rule, 0) < base_rule_count
+            for rule, base_rule_count in baseline_by_rule.items()
+        ):
             improvements.append((file_path, baseline_count, current_count))
 
     if not args.no_baseline:
@@ -257,10 +285,13 @@ def main(argv: list[str] | None = None) -> int:
             f"FAILED: Net-new Compose semantic token violations detected in {len(regressions)} file(s). "
             "Replace literals with DesignTokensV1/KthemeThemeAdapterV1 roles:"
         )
-        for file_path, old_count, new_count, file_violations in regressions:
-            delta = new_count - old_count
+        for file_path, old_count, new_count, regressed_rules, file_violations in regressions:
+            rule_summary = ", ".join(
+                f"{rule}: {old_r} -> {new_r} (+{new_r - old_r})"
+                for rule, (old_r, new_r) in sorted(regressed_rules.items())
+            )
             lines.append(
-                f"\n[{file_path}] baseline={old_count}, current={new_count} (+{delta})"
+                f"\n[{file_path}] baseline={old_count}, current={new_count} ({rule_summary})"
             )
             for v in file_violations:
                 lines.append(f"- {v.path}:{v.line} [{v.rule}] {v.snippet}")
