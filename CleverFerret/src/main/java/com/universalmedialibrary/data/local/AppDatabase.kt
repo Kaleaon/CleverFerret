@@ -213,8 +213,10 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         // CRDT Operation Journal
         CrdtOperationRecord::class,
 
-        // Progress Sync Journal
+        // Progress Sync Journal & Per-Server Sync Cursors / Remote Item Mappings
         ProgressSyncJournal::class,
+        RemoteSyncCursor::class,
+        RemoteItemMapping::class,
 
         // Centralized Cross-Media Progress
         MediaProgress::class,
@@ -226,7 +228,7 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ScanMutationJournal::class
 
     ],
-    version = 59,
+    version = 60,
     exportSchema = false
 )
 @TypeConverters(
@@ -348,8 +350,10 @@ abstract class AppDatabase : RoomDatabase() {
     // CRDT Operation Journal DAO
     abstract fun crdtOperationJournalDao(): CrdtOperationJournalDao
 
-    // Progress Sync Journal DAO
+    // Progress Sync Journal & Remote Sync Cursor / Item Mapping DAOs
     abstract fun progressSyncJournalDao(): ProgressSyncJournalDao
+    abstract fun remoteSyncCursorDao(): RemoteSyncCursorDao
+    abstract fun remoteItemMappingDao(): RemoteItemMappingDao
 
     // Enhanced Tag System DAOs
     abstract fun tagHierarchyDao(): TagHierarchyDao
@@ -416,7 +420,8 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_55_56,
                         AppDatabaseMigrations.MIGRATION_56_57,
                         AppDatabaseMigrations.MIGRATION_57_58,
-                        AppDatabaseMigrations.MIGRATION_58_59
+                        AppDatabaseMigrations.MIGRATION_58_59,
+                        AppDatabaseMigrations.MIGRATION_59_60
                     )
                     .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
