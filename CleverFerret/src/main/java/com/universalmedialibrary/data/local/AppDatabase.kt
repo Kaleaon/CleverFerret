@@ -4,12 +4,12 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import android.content.Context
+import com.universalmedialibrary.BuildConfig
 import com.universalmedialibrary.data.local.dao.*
 import com.universalmedialibrary.data.local.entity.*
+import com.universalmedialibrary.data.local.migrations.MigrationRegistry
 import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEntity
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
@@ -226,8 +226,8 @@ import com.universalmedialibrary.data.crdt.CrdtTypeConverters
         ScanMutationJournal::class
 
     ],
-    version = 59,
-    exportSchema = false
+    version = AppDatabase.CURRENT_VERSION,
+    exportSchema = true
 )
 @TypeConverters(
     Converters::class,
@@ -361,6 +361,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "universal-media-library.db"
+        const val CURRENT_VERSION = 59
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -374,56 +375,30 @@ abstract class AppDatabase : RoomDatabase() {
 
                 val factory = SupportOpenHelperFactory(passphrase)
 
-                val instance = Room.databaseBuilder(
+                val builder = Room.databaseBuilder(
                     appContext,
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(
-                        AppDatabaseMigrations.MIGRATION_20_21,
-                        AppDatabaseMigrations.MIGRATION_21_22,
-                        AppDatabaseMigrations.MIGRATION_22_23,
-                        AppDatabaseMigrations.MIGRATION_23_24,
-                        AppDatabaseMigrations.MIGRATION_24_25,
-                        AppDatabaseMigrations.MIGRATION_25_26,
-                        AppDatabaseMigrations.MIGRATION_26_27,
-                        AppDatabaseMigrations.MIGRATION_27_28,
-                        AppDatabaseMigrations.MIGRATION_28_29,
-                        AppDatabaseMigrations.MIGRATION_29_30,
-                        AppDatabaseMigrations.MIGRATION_30_31,
-                        AppDatabaseMigrations.MIGRATION_31_32,
-                        AppDatabaseMigrations.MIGRATION_32_33,
-                        AppDatabaseMigrations.MIGRATION_33_34,
-                        AppDatabaseMigrations.MIGRATION_34_35,
-                        AppDatabaseMigrations.MIGRATION_35_36,
-                        AppDatabaseMigrations.MIGRATION_36_37,
-                        AppDatabaseMigrations.MIGRATION_37_38,
-                        AppDatabaseMigrations.MIGRATION_38_39,
-                        AppDatabaseMigrations.MIGRATION_42_43,
-                        AppDatabaseMigrations.MIGRATION_43_44,
-                        AppDatabaseMigrations.MIGRATION_44_45,
-                        AppDatabaseMigrations.MIGRATION_45_46,
-                        AppDatabaseMigrations.MIGRATION_46_47,
-                        AppDatabaseMigrations.MIGRATION_47_48,
-                        AppDatabaseMigrations.MIGRATION_48_49,
-                        AppDatabaseMigrations.MIGRATION_49_50,
-                        AppDatabaseMigrations.MIGRATION_50_51,
-                        AppDatabaseMigrations.MIGRATION_51_52,
-                        AppDatabaseMigrations.MIGRATION_52_53,
-                        AppDatabaseMigrations.MIGRATION_53_54,
-                        AppDatabaseMigrations.MIGRATION_54_55,
-                        AppDatabaseMigrations.MIGRATION_55_56,
-                        AppDatabaseMigrations.MIGRATION_56_57,
-                        AppDatabaseMigrations.MIGRATION_57_58,
-                        AppDatabaseMigrations.MIGRATION_58_59
-                    )
-                    .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
-                .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
-                .build()
+                val instance = configureBuilder(builder, BuildConfig.DEBUG).build()
                 INSTANCE = instance
                 instance
             }
+        }
+
+        @Suppress("SpreadOperator")
+        internal fun configureBuilder(
+            builder: RoomDatabase.Builder<AppDatabase>,
+            isDebug: Boolean
+        ): RoomDatabase.Builder<AppDatabase> {
+            builder
+                .addMigrations(*MigrationRegistry.ALL_MIGRATIONS)
+                .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
+            if (isDebug) {
+                builder.fallbackToDestructiveMigration()
+            }
+            return builder
         }
     }
 }

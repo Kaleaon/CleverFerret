@@ -57,23 +57,27 @@ val MIGRATION_48_49: Migration = object : Migration(48, 49) {
         // 3. Clean up legacy triggers and PLEX FTS entries
         database.execSQL("DROP TRIGGER IF EXISTS plex_media_items_ai")
         database.execSQL("DROP TRIGGER IF EXISTS plex_media_items_ad")
-        database.execSQL("DELETE FROM media_fts WHERE item_source = 'PLEX'")
+        try {
+            database.execSQL("DELETE FROM media_fts WHERE item_source = 'PLEX'")
 
-        // 4. Re-populate media_fts from external_media_entities without artificial offsets
-        database.execSQL("""
-            INSERT INTO media_fts(rowid, title, creator, series, tags, summary, media_type, item_id, item_source)
-            SELECT
-                eme.id AS rowid,
-                eme.title AS title,
-                eme.creator AS creator,
-                eme.series AS series,
-                eme.tags AS tags,
-                eme.summary AS summary,
-                eme.mediaType AS media_type,
-                eme.id AS item_id,
-                UPPER(eme.providerId) AS item_source
-            FROM external_media_entities eme
-        """.trimIndent())
+            // 4. Re-populate media_fts from external_media_entities without artificial offsets
+            database.execSQL("""
+                INSERT INTO media_fts(rowid, title, creator, series, tags, summary, media_type, item_id, item_source)
+                SELECT
+                    eme.id AS rowid,
+                    eme.title AS title,
+                    eme.creator AS creator,
+                    eme.series AS series,
+                    eme.tags AS tags,
+                    eme.summary AS summary,
+                    eme.mediaType AS media_type,
+                    eme.id AS item_id,
+                    UPPER(eme.providerId) AS item_source
+                FROM external_media_entities eme
+            """.trimIndent())
+        } catch (e: Exception) {
+            // Historical v48 exports may predate media_fts; reconciled in MIGRATION_53_54
+        }
 
         // 5. Create triggers on external_media_entities
         database.execSQL("""

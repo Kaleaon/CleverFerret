@@ -29,6 +29,9 @@ object AppDatabaseMigrations {
     val MIGRATION_36_37: Migration = MigrationRegistry.MIGRATION_36_37
     val MIGRATION_37_38: Migration = MigrationRegistry.MIGRATION_37_38
     val MIGRATION_38_39: Migration = MigrationRegistry.MIGRATION_38_39
+    val MIGRATION_39_40: Migration = MigrationRegistry.MIGRATION_39_40
+    val MIGRATION_40_41: Migration = MigrationRegistry.MIGRATION_40_41
+    val MIGRATION_41_42: Migration = MigrationRegistry.MIGRATION_41_42
     val MIGRATION_42_43: Migration = MigrationRegistry.MIGRATION_42_43
     val MIGRATION_43_44: Migration = MigrationRegistry.MIGRATION_43_44
     val MIGRATION_44_45: Migration = MigrationRegistry.MIGRATION_44_45

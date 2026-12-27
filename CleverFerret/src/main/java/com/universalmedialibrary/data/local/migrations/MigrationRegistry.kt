@@ -26,6 +26,9 @@ object MigrationRegistry {
     val MIGRATION_36_37: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_36_37
     val MIGRATION_37_38: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_37_38
     val MIGRATION_38_39: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_38_39
+    val MIGRATION_39_40: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_39_40
+    val MIGRATION_40_41: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_40_41
+    val MIGRATION_41_42: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_41_42
     val MIGRATION_42_43: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_42_43
     val MIGRATION_43_44: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_43_44
     val MIGRATION_44_45: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_44_45
@@ -64,6 +67,9 @@ object MigrationRegistry {
         MIGRATION_36_37,
         MIGRATION_37_38,
         MIGRATION_38_39,
+        MIGRATION_39_40,
+        MIGRATION_40_41,
+        MIGRATION_41_42,
         MIGRATION_42_43,
         MIGRATION_43_44,
         MIGRATION_44_45,

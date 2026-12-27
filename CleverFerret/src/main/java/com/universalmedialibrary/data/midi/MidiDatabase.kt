@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.universalmedialibrary.BuildConfig
 
 /**
  * Room database for MIDI files, tracks, and soundfonts
@@ -16,7 +17,7 @@ import androidx.room.TypeConverters
         Soundfont::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(MidiTypeConverters::class)
 abstract class MidiDatabase : RoomDatabase() {
@@ -28,16 +29,25 @@ abstract class MidiDatabase : RoomDatabase() {
         
         fun getInstance(context: Context): MidiDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                val builder = Room.databaseBuilder(
                     context.applicationContext,
                     MidiDatabase::class.java,
                     "midi_database"
                 )
-                    .fallbackToDestructiveMigration()
-                    .build()
+                val instance = configureBuilder(builder, BuildConfig.DEBUG).build()
                 INSTANCE = instance
                 instance
             }
+        }
+
+        internal fun configureBuilder(
+            builder: RoomDatabase.Builder<MidiDatabase>,
+            isDebug: Boolean
+        ): RoomDatabase.Builder<MidiDatabase> {
+            if (isDebug) {
+                builder.fallbackToDestructiveMigration()
+            }
+            return builder
         }
     }
 }

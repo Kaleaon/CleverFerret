@@ -668,10 +668,11 @@ tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.c
 }
 
 afterEvaluate {
-    configurations.findByName("kspDebugKotlinProcessorClasspath")?.let { config ->
-        val patchedJar = layout.buildDirectory.file("patched-room-migration-jvm.jar").get().asFile
-        config.dependencies.add(project.dependencies.create(files(patchedJar)))
-    }
+    val patchedJar = layout.buildDirectory.file("patched-room-migration-jvm.jar").get().asFile
+    configurations.matching { it.name.startsWith("ksp") && it.name.endsWith("KotlinProcessorClasspath") }
+        .configureEach {
+            dependencies.add(project.dependencies.create(files(patchedJar)))
+        }
 }
 
 afterEvaluate {
@@ -855,8 +856,14 @@ android {
         getByName("main") {
             java.srcDir(layout.buildDirectory.dir("generated/ktheme/src/main/kotlin"))
         }
+        getByName("debug") {
+            assets.srcDirs("$projectDir/schemas")
+        }
         getByName("test") {
             resources.srcDirs("src/main/assets")
+        }
+        getByName("androidTest") {
+            assets.srcDirs("$projectDir/schemas")
         }
     }
 
@@ -1141,11 +1148,13 @@ dependencies {
     testImplementation(libs.mockk.android)
     testImplementation(libs.robolectric)
     testImplementation(libs.turbine)
+    testImplementation(libs.androidx.room.testing)
     testImplementation(enforcedPlatform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(enforcedPlatform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.mockito.android)

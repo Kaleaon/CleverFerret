@@ -1,13 +1,14 @@
 package com.universalmedialibrary.data.local
 
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.google.common.truth.Truth.assertThat
+import com.universalmedialibrary.data.local.migrations.MigrationRegistry
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
 import org.junit.Test
-import androidx.sqlite.db.SupportSQLiteDatabase
 
 class AppDatabaseMigrationsTest {
 
@@ -343,5 +344,76 @@ class AppDatabaseMigrationsTest {
         ).isTrue()
         assertThat(executedSql.any { it.contains("UPDATE `media_progress`") }).isTrue()
         assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `media_progress`") }).isTrue()
+    }
+
+    @Test
+    fun `migration registry provides contiguous unbroken path from version 20 to current AppDatabase version`() {
+        val dbVersion = AppDatabase.CURRENT_VERSION
+        assertThat(dbVersion).isEqualTo(59)
+
+        val migrations = MigrationRegistry.ALL_MIGRATIONS.toList()
+        assertThat(migrations).isNotEmpty()
+        assertThat(AppDatabaseMigrations.ALL_MIGRATIONS.toList()).isEqualTo(migrations)
+
+        val expectedStartVersion = 20
+        val expectedEndVersion = dbVersion
+        val byStartVersion = migrations.associateBy { it.startVersion }
+        assertThat(byStartVersion).hasSize(migrations.size)
+
+        var current = expectedStartVersion
+        while (current < expectedEndVersion) {
+            val migration = byStartVersion[current]
+            assertThat(migration).isNotNull()
+            assertThat(migration!!.endVersion).isEqualTo(current + 1)
+            current = migration.endVersion
+        }
+        assertThat(current).isEqualTo(expectedEndVersion)
+    }
+
+    @Test
+    fun `migration 39_40 creates extended_metadata table and indices`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_39_40.migrate(database)
+
+        assertThat(executedSql).hasSize(3)
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `extended_metadata`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_extended_metadata_key") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_extended_metadata_value") }).isTrue()
+    }
+
+    @Test
+    fun `migration 40_41 creates dictionary_entries table and indices`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_40_41.migrate(database)
+
+        assertThat(executedSql).hasSize(3)
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `dictionary_entries`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_dictionary_entries_word_bookId") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_dictionary_entries_bookId") }).isTrue()
+    }
+
+    @Test
+    fun `migration 41_42 rebuilds radio_stations with nullable streamUrl and frequencyKhz`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_41_42.migrate(database)
+
+        assertThat(executedSql).hasSize(7)
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `radio_stations_new`") }).isTrue()
+        assertThat(executedSql.any { it.contains("`frequencyKhz` INTEGER") }).isTrue()
+        assertThat(executedSql.any { it.contains("INSERT INTO `radio_stations_new`") }).isTrue()
+        assertThat(executedSql.any { it.contains("DROP TABLE `radio_stations`") }).isTrue()
+        assertThat(executedSql.any { it.contains("ALTER TABLE `radio_stations_new` RENAME TO `radio_stations`") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_radio_stations_name") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_radio_stations_genre") }).isTrue()
+        assertThat(executedSql.any { it.contains("index_radio_stations_isFavorite") }).isTrue()
     }
 }
