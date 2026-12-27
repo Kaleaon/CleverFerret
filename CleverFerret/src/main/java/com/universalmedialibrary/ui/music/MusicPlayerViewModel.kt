@@ -134,6 +134,18 @@ class MusicPlayerViewModel @Inject constructor(
     private var skipSilenceEnabled: Boolean = false
 
     /**
+     * Load and play a media item by its Room ID if it is not already the active track.
+     */
+    fun loadAndPlayMediaById(mediaId: String) {
+        val itemId = mediaId.trim().toLongOrNull() ?: return
+        if (currentTrack.value?.id == itemId.toString()) return
+        viewModelScope.launch {
+            val mediaItem = mediaRepository.getMediaItemById(itemId) ?: return@launch
+            musicPlayerService.playTrack(mediaItem)
+        }
+    }
+
+    /**
      * Toggle play/pause
      */
     fun togglePlayPause() {

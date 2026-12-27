@@ -123,10 +123,18 @@ fun NavGraphBuilder.playerRoutes(
     }
 
     composable(
-        route = MediaRoutes.AUDIO_PLAYER,
-        arguments = listOf(navArgument("playerType") { type = NavType.StringType })
+        route = "${MediaRoutes.AUDIO_PLAYER}?mediaId={mediaId}",
+        arguments = listOf(
+            navArgument("playerType") { type = NavType.StringType },
+            navArgument("mediaId") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            }
+        )
     ) { backStackEntry ->
         val playerType = backStackEntry.arguments?.getString("playerType") ?: "music"
+        val mediaId = backStackEntry.arguments?.getString("mediaId")
         UiErrorBoundary(
             boundaryName = "AudioPlayerBoundary",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
@@ -136,7 +144,8 @@ fun NavGraphBuilder.playerRoutes(
                 onNavigateToQueue = { navController.navigate(MediaRoutes.AUDIO_QUEUE) },
                 onNavigateToAlbum = { albumId -> navController.navigate(MediaRoutes.mediaDetailRoute("album", albumId)) },
                 onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) },
-                playerType = playerType
+                playerType = playerType,
+                mediaId = mediaId
             )
         }
     }

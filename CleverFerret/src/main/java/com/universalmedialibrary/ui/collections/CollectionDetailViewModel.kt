@@ -30,6 +30,15 @@ class CollectionDetailViewModel @Inject constructor(
     fun loadCollection(collectionId: Long) {
         currentCollectionId = collectionId
         loadJob?.cancel()
+        if (collectionId <= 0L) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                collection = null,
+                items = emptyList(),
+                error = "Collection not found"
+            )
+            return
+        }
         loadJob = viewModelScope.launch {
             try {
                 _uiState.value = _uiState.value.copy(isLoading = true, error = null)
