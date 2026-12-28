@@ -22,8 +22,11 @@ data class PlexServer(
     val lastConnected: Long = 0,
     val lastSynced: Long = 0,
 
-    val dateAdded: Long = System.currentTimeMillis()
+    val dateAdded: Long = System.currentTimeMillis(),
+    val scheme: String = "https",
+    val basePath: String = ""
 ) {
-    val url: String get() = "https://$host:$port"
+    val useHttps: Boolean get() = scheme.equals("https", ignoreCase = true)
+    val url: String get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
     val accessToken: String get() = token
 }

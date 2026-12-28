@@ -35,6 +35,11 @@ data class LibraryMediaTypeOption(
     val mediaType: MediaType
 )
 
+data class LibraryCollectionOption(
+    val id: Long,
+    val name: String
+)
+
 /**
  * Clean Media-Centric Library Screen
  * 
@@ -54,6 +59,7 @@ data class LibraryMediaTypeOption(
  * - Bulk selection and actions
  */
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
@@ -68,23 +74,65 @@ fun MediaLibraryScreen(
     onSortChange: (LibrarySortOption) -> Unit,
     onViewModeChange: (LibraryViewMode) -> Unit,
     onRefresh: () -> Unit,
+    onItemLongClick: (MediaItem) -> Unit = {},
+    onToggleItemSelection: (MediaItem) -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onBulkFavorite: () -> Unit = {},
+    onBulkMarkCompleted: () -> Unit = {},
+    onBulkAddToCollection: (Long) -> Unit = {},
+    onBulkRemove: () -> Unit = {},
+    onImportFolder: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
-    
+    var showCollectionPicker by remember { mutableStateOf(false) }
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    val handleItemClick: (MediaItem) -> Unit = { item ->
+        if (state.isSelectionMode) {
+            onToggleItemSelection(item)
+        } else {
+            onItemClick(item)
+        }
+    }
+
     Scaffold(
         modifier = modifier.background(MediaColors.Background),
         containerColor = MediaColors.Background,
         topBar = {
-            LibraryTopBar(
-                title = state.libraryTitle,
-                itemCount = state.totalItems,
-                mediaType = state.mediaType,
-                onBackClick = onBackClick,
-                onSearchClick = onSearchClick,
-                onFilterClick = { showFilterSheet = true }
-            )
+            if (state.isSelectionMode) {
+                ContextualSelectionTopBar(
+                    selectedCount = state.selectedItemIds.size,
+                    allSelected = state.allSelected,
+                    capabilities = state.bulkActionCapability,
+                    onClearSelection = onClearSelection,
+                    onSelectAllClick = {
+                        if (state.allSelected) {
+                            onClearSelection()
+                        } else {
+                            onSelectAll()
+                        }
+                    },
+                    onFavoriteClick = onBulkFavorite,
+                    onMarkCompletedClick = onBulkMarkCompleted,
+                    onAddToCollectionClick = { showCollectionPicker = true },
+                    onRemoveClick = { showDeleteConfirmation = true }
+                )
+            } else {
+                LibraryTopBar(
+                    title = state.libraryTitle,
+                    itemCount = state.totalItems,
+                    mediaType = state.mediaType,
+                    onBackClick = onBackClick,
+                    onSearchClick = onSearchClick,
+                    onFilterClick = { showFilterSheet = true }
+                )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -121,7 +169,12 @@ fun MediaLibraryScreen(
                 state.items.isEmpty() -> {
                     LibraryEmptyState(
                         mediaType = state.mediaType,
-                        hasFilter = state.currentFilter != LibraryFilter.ALL
+                        hasFilter = state.currentFilter != LibraryFilter.ALL,
+                        onClearFilters = { onFilterChange(LibraryFilter.ALL) },
+                        onImportFolder = onImportFolder,
+                        onConnectServer = onConnectServer,
+                        onRestoreBackup = onRestoreBackup,
+                        onScanStorage = onScanStorage
                     )
                 }
                 else -> {
@@ -129,7 +182,10 @@ fun MediaLibraryScreen(
                         items = state.items,
                         viewMode = state.viewMode,
                         mediaType = state.mediaType,
-                        onItemClick = onItemClick
+                        isSelectionMode = state.isSelectionMode,
+                        selectedItemIds = state.selectedItemIds,
+                        onItemClick = handleItemClick,
+                        onItemLongClick = onItemLongClick
                     )
                 }
             }
@@ -180,6 +236,31 @@ fun MediaLibraryScreen(
                     showFilterSheet = false
                 },
                 onDismiss = { showFilterSheet = false }
+            )
+        }
+
+        // Collection picker dialog
+        if (showCollectionPicker && state.bulkActionCapability.canAddToCollection) {
+            CollectionPickerDialog(
+                collections = state.availableCollections,
+                selectedCount = state.selectedItemIds.size,
+                onSelectCollection = { collectionId ->
+                    onBulkAddToCollection(collectionId)
+                    showCollectionPicker = false
+                },
+                onDismiss = { showCollectionPicker = false }
+            )
+        }
+
+        // Bulk delete confirmation dialog
+        if (showDeleteConfirmation && state.bulkActionCapability.canRemove) {
+            BulkRemoveConfirmationDialog(
+                selectedCount = state.selectedItemIds.size,
+                onConfirm = {
+                    onBulkRemove()
+                    showDeleteConfirmation = false
+                },
+                onDismiss = { showDeleteConfirmation = false }
             )
         }
     }
@@ -244,26 +325,38 @@ private fun LibraryContent(
     items: List<MediaItem>,
     viewMode: LibraryViewMode,
     mediaType: MediaType,
-    onItemClick: (MediaItem) -> Unit
+    isSelectionMode: Boolean,
+    selectedItemIds: Set<String>,
+    onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit
 ) {
     when (viewMode) {
         LibraryViewMode.GRID -> {
             LibraryGridView(
                 items = items,
                 mediaType = mediaType,
-                onItemClick = onItemClick
+                isSelectionMode = isSelectionMode,
+                selectedItemIds = selectedItemIds,
+                onItemClick = onItemClick,
+                onItemLongClick = onItemLongClick
             )
         }
         LibraryViewMode.LIST -> {
             LibraryListView(
                 items = items,
-                onItemClick = onItemClick
+                isSelectionMode = isSelectionMode,
+                selectedItemIds = selectedItemIds,
+                onItemClick = onItemClick,
+                onItemLongClick = onItemLongClick
             )
         }
         LibraryViewMode.COMPACT -> {
             LibraryCompactView(
                 items = items,
-                onItemClick = onItemClick
+                isSelectionMode = isSelectionMode,
+                selectedItemIds = selectedItemIds,
+                onItemClick = onItemClick,
+                onItemLongClick = onItemLongClick
             )
         }
     }
@@ -273,7 +366,10 @@ private fun LibraryContent(
 private fun LibraryGridView(
     items: List<MediaItem>,
     mediaType: MediaType,
-    onItemClick: (MediaItem) -> Unit
+    isSelectionMode: Boolean,
+    selectedItemIds: Set<String>,
+    onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit
 ) {
     val minSize = when (mediaType) {
         MediaType.MUSIC, MediaType.PODCAST, MediaType.RADIO -> CFSpacing.squareCardMinWidth
@@ -287,22 +383,76 @@ private fun LibraryGridView(
         verticalArrangement = Arrangement.spacedBy(MediaSpacing.LG),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(items) { item ->
-            when (mediaType) {
-                MediaType.MUSIC, MediaType.PODCAST, MediaType.RADIO -> {
-                    MediaSquareCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        size = 120.dp
-                    )
+        items(items, key = { it.id }) { item ->
+            val isSelected = item.id in selectedItemIds
+            SelectableGridCardWrapper(
+                isSelectionMode = isSelectionMode,
+                isSelected = isSelected
+            ) {
+                when (mediaType) {
+                    MediaType.MUSIC, MediaType.PODCAST, MediaType.RADIO -> {
+                        MediaSquareCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongClick = { onItemLongClick(item) },
+                            size = 120.dp
+                        )
+                    }
+                    else -> {
+                        MediaPosterCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongClick = { onItemLongClick(item) },
+                            width = 110.dp
+                        )
+                    }
                 }
-                else -> {
-                    MediaPosterCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        width = 110.dp
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectableGridCardWrapper(
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(MediaCorners.Card))
+            .then(
+                if (isSelected) {
+                    Modifier.border(
+                        width = MediaSpacing.XXS,
+                        color = MediaColors.AccentPrimary,
+                        shape = RoundedCornerShape(MediaCorners.Card)
                     )
+                } else {
+                    Modifier
                 }
+            )
+    ) {
+        content()
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(MediaSpacing.XS)
+                    .size(MediaSizes.IconMD)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) MediaColors.AccentPrimary
+                        else Color.Black.copy(alpha = 0.55f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Default.Check else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(MediaSizes.IconXS)
+                )
             }
         }
     }
@@ -311,16 +461,22 @@ private fun LibraryGridView(
 @Composable
 private fun LibraryListView(
     items: List<MediaItem>,
-    onItemClick: (MediaItem) -> Unit
+    isSelectionMode: Boolean,
+    selectedItemIds: Set<String>,
+    onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(vertical = MediaSpacing.SM),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(items) { item ->
+        items(items, key = { it.id }) { item ->
             LibraryListItem(
                 item = item,
-                onClick = { onItemClick(item) }
+                onClick = { onItemClick(item) },
+                onLongClick = { onItemLongClick(item) },
+                isSelected = item.id in selectedItemIds,
+                selectionMode = isSelectionMode
             )
         }
     }
@@ -330,21 +486,142 @@ private fun LibraryListView(
 @Composable
 private fun LibraryCompactView(
     items: List<MediaItem>,
-    onItemClick: (MediaItem) -> Unit
+    isSelectionMode: Boolean,
+    selectedItemIds: Set<String>,
+    onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(vertical = MediaSpacing.SM),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(items) { item ->
-            MediaListItem(
-                item = item,
-                onClick = { onItemClick(item) },
-                showImage = true,
-                showProgress = true
-            )
+        items(items, key = { it.id }) { item ->
+            val isSelected = item.id in selectedItemIds
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (isSelected) MediaColors.AccentPrimary.copy(alpha = 0.14f)
+                        else Color.Transparent
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MediaListItem(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    onLongClick = { onItemLongClick(item) },
+                    modifier = Modifier.weight(1f),
+                    showImage = true,
+                    showProgress = true
+                )
+                if (isSelectionMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = if (isSelected) "Selected" else "Not selected",
+                        tint = if (isSelected) MediaColors.AccentPrimary else MediaColors.TextTertiary,
+                        modifier = Modifier.padding(end = MediaSpacing.MD)
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun CollectionPickerDialog(
+    collections: List<LibraryCollectionOption>,
+    selectedCount: Int,
+    onSelectCollection: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Add $selectedCount items to collection",
+                style = MediaTypography.TitleMedium
+            )
+        },
+        text = {
+            if (collections.isEmpty()) {
+                Text(
+                    text = "No collections available yet. Create a collection first.",
+                    style = MediaTypography.BodyMedium,
+                    color = MediaColors.TextSecondary
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(MediaSpacing.XS)) {
+                    collections.forEach { collection ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(MediaCorners.SM))
+                                .clickable { onSelectCollection(collection.id) },
+                            color = MediaColors.BackgroundSurface
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(MediaSpacing.MD),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CollectionsBookmark,
+                                    contentDescription = null,
+                                    tint = MediaColors.AccentPrimary,
+                                    modifier = Modifier.size(MediaSizes.IconSM)
+                                )
+                                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                                Text(
+                                    text = collection.name,
+                                    style = MediaTypography.BodyMedium,
+                                    color = MediaColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun BulkRemoveConfirmationDialog(
+    selectedCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove selected items?") },
+        text = {
+            val pluralSuffix = if (selectedCount == 1) "" else "s"
+            Text(
+                text = "Remove $selectedCount selected item$pluralSuffix from your library? " +
+                    "This action cannot be undone."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "Remove",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 // =============================================================================
@@ -447,6 +724,23 @@ internal fun FlowRowWrapper(
 // DATA MODELS
 // =============================================================================
 
+data class BulkActionCapability(
+    val canFavorite: Boolean = true,
+    val canMarkCompleted: Boolean = true,
+    val canAddToCollection: Boolean = true,
+    val canRemove: Boolean = true
+) {
+    companion object {
+        val ALL = BulkActionCapability()
+        val NONE = BulkActionCapability(
+            canFavorite = false,
+            canMarkCompleted = false,
+            canAddToCollection = false,
+            canRemove = false
+        )
+    }
+}
+
 data class LibraryScreenState(
     val libraryTitle: String,
     val mediaType: MediaType,
@@ -456,8 +750,15 @@ data class LibraryScreenState(
     val sortOption: LibrarySortOption = LibrarySortOption.RECENTLY_ADDED,
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
     val availableFilters: List<LibraryFilterGroup> = emptyList(),
-    val isLoading: Boolean = false
-)
+    val isLoading: Boolean = false,
+    val isSelectionMode: Boolean = false,
+    val selectedItemIds: Set<String> = emptySet(),
+    val availableCollections: List<LibraryCollectionOption> = emptyList(),
+    val bulkActionCapability: BulkActionCapability = BulkActionCapability.ALL
+) {
+    val allSelected: Boolean
+        get() = items.isNotEmpty() && items.all { it.id in selectedItemIds }
+}
 
 enum class LibraryFilter(val displayName: String) {
     ALL("All"),
