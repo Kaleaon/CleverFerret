@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.PermissionDialog
 import com.universalmedialibrary.data.settings.BottomBarPreferences
 import com.universalmedialibrary.data.settings.BottomGearPosition
@@ -69,12 +70,14 @@ private fun MediaAppRoot(
     playbackStateManager: PlaybackStateManager
 ) {
     val mainViewModel: MainViewModel = hiltViewModel()
-    val palette by mainViewModel.selectedTheme.collectAsState(CleverFerretTheme.NAVY_GOLD)
-    val darkMode by mainViewModel.darkMode.collectAsState(true)
+    val palette by mainViewModel.selectedTheme.collectAsStateWithLifecycle(CleverFerretTheme.NAVY_GOLD)
+    val darkMode by mainViewModel.darkMode.collectAsStateWithLifecycle(true)
+    val reduceMotion by mainViewModel.reduceMotion.collectAsStateWithLifecycle(false)
 
     CleverFerretTheme(
         palette = palette,
-        darkTheme = darkMode
+        darkTheme = darkMode,
+        reduceMotion = reduceMotion
     ) {
         // Bridge media-centric design tokens to the app-wide theme palette.
         MediaColors.SyncWithMaterialTheme()
@@ -96,12 +99,10 @@ fun MediaMainScreen(
     playbackStateManager: PlaybackStateManager,
     mainViewModel: MainViewModel = hiltViewModel()
 ) {
-    val bottomBarPreferences by mainViewModel.bottomBarPreferences.collectAsState(BottomBarPreferences.Default)
-    val gearPosition by mainViewModel.bottomGearPosition.collectAsState(BottomGearPosition.RIGHT)
-    val hasCompletedOnboarding by mainViewModel.hasCompletedOnboarding.collectAsState()
+    val bottomBarPreferences by mainViewModel.bottomBarPreferences.collectAsStateWithLifecycle(BottomBarPreferences.Default)
+    val gearPosition by mainViewModel.bottomGearPosition.collectAsStateWithLifecycle(BottomGearPosition.RIGHT)
+    val hasCompletedOnboarding by mainViewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
     val startDestination = if (hasCompletedOnboarding) MediaRoutes.HOME else MediaRoutes.ONBOARDING
-
-    val startDestination = if (isOnboardingCompleted) MediaRoutes.HOME else MediaRoutes.ONBOARDING
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -122,7 +123,7 @@ fun MediaMainScreen(
     }
     
     // Check if we should show mini player
-    val playbackState by playbackStateManager.currentPlayback.collectAsState()
+    val playbackState by playbackStateManager.currentPlayback.collectAsStateWithLifecycle()
     val showMiniPlayer = remember(playbackState, currentRoute) {
         playbackState != null && !currentRoute.orEmpty().startsWith("player/")
     }
@@ -203,7 +204,18 @@ fun MediaMainScreen(
                             snackbarHostState.showSnackbar(message)
                         }
                     },
-                    startDestination = startDestination,
+                    onShowSnackbarWithAction = { message, actionLabel, onAction ->
+                        scope.launch {
+                            val result = snackbarHostState.showSnackbar(
+                                message = message,
+                                actionLabel = actionLabel,
+                                duration = SnackbarDuration.Long
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                onAction()
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(paddingValues)
                 )
             }
@@ -271,7 +283,18 @@ fun MediaMainScreen(
                                 snackbarHostState.showSnackbar(message)
                             }
                         },
-                        startDestination = startDestination,
+                        onShowSnackbarWithAction = { message, actionLabel, onAction ->
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = message,
+                                    actionLabel = actionLabel,
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    onAction()
+                                }
+                            }
+                        },
                         modifier = Modifier.padding(paddingValues)
                     )
                 }

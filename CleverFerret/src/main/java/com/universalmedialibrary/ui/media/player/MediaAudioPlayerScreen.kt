@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media.player
 
+import com.universalmedialibrary.utils.media.formatAsMediaTime
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -45,6 +46,7 @@ import com.universalmedialibrary.ui.media.theme.*
  * - Chromecast support
  */
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaAudioPlayerScreen(
@@ -58,7 +60,8 @@ fun MediaAudioPlayerScreen(
     onSpeedChange: (Float) -> Unit,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
-    onSleepTimer: () -> Unit,
+    onSleepTimer: (Int) -> Unit,
+    onSkipSilenceToggle: () -> Unit = {},
     onQueueOpen: () -> Unit,
     onChaptersOpen: () -> Unit,
     onCastClick: () -> Unit,
@@ -239,12 +242,12 @@ fun MediaAudioPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = formatTime(state.currentPosition),
+                        text = state.currentPosition.formatAsMediaTime(),
                         style = MediaTypography.LabelSmall,
                         color = MediaColors.TextSecondary
                     )
                     Text(
-                        text = "-${formatTime(state.duration - state.currentPosition)}",
+                        text = "-${(state.duration - state.currentPosition).formatAsMediaTime()}",
                         style = MediaTypography.LabelSmall,
                         color = MediaColors.TextSecondary
                     )
@@ -385,6 +388,34 @@ fun MediaAudioPlayerScreen(
                     }
                 }
                 
+                // Trim Silence
+                IconButton(onClick = onSkipSilenceToggle) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCut,
+                            contentDescription = if (state.skipSilenceEnabled) {
+                                "Disable trim silence"
+                            } else {
+                                "Enable trim silence"
+                            },
+                            tint = if (state.skipSilenceEnabled) {
+                                MediaColors.AccentPrimary
+                            } else {
+                                MediaColors.TextSecondary
+                            }
+                        )
+                        Text(
+                            text = "Trim",
+                            style = MediaTypography.LabelSmall,
+                            color = if (state.skipSilenceEnabled) {
+                                MediaColors.AccentPrimary
+                            } else {
+                                MediaColors.TextTertiary
+                            }
+                        )
+                    }
+                }
+                
                 // Equalizer
                 IconButton(onClick = { /* Open equalizer */ }) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -478,7 +509,7 @@ fun MediaAudioPlayerScreen(
             currentTimer = state.sleepTimerRemaining,
             isActive = state.sleepTimerActive,
             onSetTimer = { minutes ->
-                onSleepTimer()
+                onSleepTimer(minutes)
                 showSleepTimer = false
             },
             onDismiss = { showSleepTimer = false }
@@ -510,18 +541,6 @@ fun MediaAudioPlayerScreen(
 // HELPERS
 // =============================================================================
 
-internal fun formatTime(ms: Long): String {
-    val seconds = (ms / 1000) % 60
-    val minutes = (ms / (1000 * 60)) % 60
-    val hours = ms / (1000 * 60 * 60)
-    
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
-    }
-}
-
 // =============================================================================
 // DATA MODELS
 // =============================================================================
@@ -545,6 +564,7 @@ data class AudioPlayerState(
     val chapterInfo: ChapterPosition? = null,
     val sleepTimerActive: Boolean = false,
     val sleepTimerRemaining: Long? = null,
+    val skipSilenceEnabled: Boolean = false,
     val isCasting: Boolean = false
 )
 

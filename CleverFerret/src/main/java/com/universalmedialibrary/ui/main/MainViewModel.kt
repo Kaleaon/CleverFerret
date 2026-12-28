@@ -66,6 +66,13 @@ class MainViewModel @Inject constructor(
             initialValue = true
         )
 
+    val reduceMotion: StateFlow<Boolean> = settingsRepository.reduceMotionFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false
+        )
+
     val bottomGearPosition: StateFlow<BottomGearPosition> = settingsRepository.bottomGearPositionFlow
         .stateIn(
             scope = viewModelScope,
@@ -120,7 +127,7 @@ class MainViewModel @Inject constructor(
 
     fun setOnboardingCompleted(completed: Boolean) {
         viewModelScope.launch {
-            settingsRepository.setOnboardingCompleted(completed)
+            settingsRepository.setHasCompletedOnboarding(completed)
         }
     }
 

@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.data.repository.CacheLocation
 import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.data.settings.BottomGearPosition
@@ -101,7 +102,7 @@ fun AppearanceSettingsScreen(
     navController: NavController,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -156,7 +157,8 @@ fun AppearanceSettingsScreen(
 
 
 data class MetadataSettingsState(
-    val autoFetchMetadata: Boolean = true,
+    val offlineOnlyMode: Boolean = false,
+    val autoFetchMetadata: Boolean = false,
     val preferEmbeddedMetadata: Boolean = true
 )
 
@@ -170,11 +172,22 @@ class MetadataSettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
+                settingsRepository.offlineOnlyModeFlow,
                 settingsRepository.autoFetchMetadataFlow,
                 settingsRepository.preferEmbeddedMetadataFlow
-            ) { autoFetch, preferEmbedded ->
-                MetadataSettingsState(autoFetchMetadata = autoFetch, preferEmbeddedMetadata = preferEmbedded)
+            ) { offlineOnly, autoFetch, preferEmbedded ->
+                MetadataSettingsState(
+                    offlineOnlyMode = offlineOnly,
+                    autoFetchMetadata = autoFetch,
+                    preferEmbeddedMetadata = preferEmbedded
+                )
             }.collect { _state.value = it }
+        }
+    }
+
+    fun setOfflineOnlyMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setOfflineOnlyMode(enabled)
         }
     }
 
@@ -232,6 +245,8 @@ class AutoScanSettingsViewModel @Inject constructor(
 
 
 data class PrivacySettingsState(
+    val offlineOnlyMode: Boolean = false,
+    val autoFetchMetadata: Boolean = false,
     val saveHistory: Boolean = true,
     val sendAnalytics: Boolean = false
 )
@@ -246,12 +261,23 @@ class PrivacySettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
+                settingsRepository.offlineOnlyModeFlow,
+                settingsRepository.autoFetchMetadataFlow,
                 settingsRepository.privacySaveHistoryFlow,
                 settingsRepository.privacySendAnalyticsFlow
-            ) { saveHistory, sendAnalytics ->
-                PrivacySettingsState(saveHistory = saveHistory, sendAnalytics = sendAnalytics)
+            ) { offlineOnly, autoFetch, saveHistory, sendAnalytics ->
+                PrivacySettingsState(
+                    offlineOnlyMode = offlineOnly,
+                    autoFetchMetadata = autoFetch,
+                    saveHistory = saveHistory,
+                    sendAnalytics = sendAnalytics
+                )
             }.collect { _state.value = it }
         }
+    }
+
+    fun setOfflineOnlyMode(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setOfflineOnlyMode(enabled) }
     }
 
     fun setSaveHistory(enabled: Boolean) {

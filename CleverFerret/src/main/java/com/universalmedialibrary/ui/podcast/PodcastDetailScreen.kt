@@ -8,9 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ fun PodcastDetailScreen(
     navController: NavController,
     viewModel: PodcastDetailViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     
     Scaffold(
         topBar = {
@@ -48,6 +49,11 @@ fun PodcastDetailScreen(
                     }
                 },
                 actions = {
+                    if (uiState.podcast != null) {
+                        IconButton(onClick = { viewModel.openSettingsSheet() }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Show settings")
+                        }
+                    }
                     IconButton(onClick = { viewModel.refreshPodcast() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
@@ -109,16 +115,33 @@ fun PodcastDetailScreen(
                     items(uiState.episodes, key = { it.id }) { episode ->
                         EpisodeCard(
                             episode = episode,
-                            onClick = { navController.navigate(MediaRoutes.audioPlayerRoute("podcast")) },
-                            onDownloadClick = { 
+                            onClick = {
+                                viewModel.playEpisode(episode)
+                                navController.navigate(MediaRoutes.podcastPlayerRoute(episode.id))
+                            },
+                            onDownloadClick = {
                                 // Trigger download for this episode
                                 viewModel.downloadEpisode(episode)
                             },
-                            onPlayClick = { navController.navigate(MediaRoutes.audioPlayerRoute("podcast")) }
+                            onPlayClick = {
+                                viewModel.playEpisode(episode)
+                                navController.navigate(MediaRoutes.podcastPlayerRoute(episode.id))
+                            }
                         )
                     }
                 }
             }
         }
+    }
+
+    val currentPodcast = uiState.podcast
+    if (uiState.showSettingsSheet && currentPodcast != null) {
+        PodcastSettingsBottomSheet(
+            podcastTitle = currentPodcast.title,
+            initialSettings = currentPodcast.toShowSettings(),
+            externalError = uiState.settingsError,
+            onDismiss = { viewModel.dismissSettingsSheet() },
+            onSave = { settings -> viewModel.saveShowSettings(settings) }
+        )
     }
 }

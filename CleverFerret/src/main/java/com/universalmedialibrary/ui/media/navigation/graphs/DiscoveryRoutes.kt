@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.*
 import androidx.navigation.compose.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.BuildConfig
 import com.universalmedialibrary.R
 import com.universalmedialibrary.ui.media.components.MediaType
@@ -44,28 +45,14 @@ fun NavGraphBuilder.discoveryRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(MediaRoutes.OPDS_BROWSER) {
-        val viewModel: OPDSViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsState()
-        
-        OPDSBrowserScreen(
-            state = state,
-            onCatalogClick = { catalog -> viewModel.openCatalog(catalog) },
-            onEntryClick = { entry ->
-                // Either download or show details
-                if (entry.isDownloadable) {
-                    viewModel.download(entry)
-                } else {
-                    navController.navigate(MediaRoutes.mediaDetailRoute("opds", entry.id))
-                }
-            },
-            onSearch = { query -> viewModel.search(query) },
-            onAddCatalog = { url -> viewModel.addCatalog(url) },
-            onBackClick = { 
-                if (!viewModel.navigateBack()) {
-                    navController.popBackStack()
-                }
-            }
-        )
+        UiErrorBoundary(
+            boundaryName = "OPDSBrowserBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.opds.OPDSCatalogBrowserScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
     }
 
     // Legacy compatibility: canonicalize old route without a source segment.
@@ -154,7 +141,7 @@ fun NavGraphBuilder.discoveryRoutes(
     
     composable(MediaRoutes.AMBIENT_SOUNDS) {
         val viewModel: AmbientViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsState()
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
         
         MediaAmbientScreen(
             state = state,

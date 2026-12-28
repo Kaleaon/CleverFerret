@@ -28,8 +28,12 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.data.local.entity.CollectionType
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
-import kotlin.math.log10
-import kotlin.math.pow
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.ui.components.UserFeedbackMessage
+import com.universalmedialibrary.ui.components.UserFeedbackSeverity
+import com.universalmedialibrary.ui.components.UserFeedbackSnackbarHost
+import com.universalmedialibrary.ui.components.showUserFeedback
+import com.universalmedialibrary.utils.formatFileSize
 
 /**
  * Collection detail screen showing items in a collection
@@ -43,17 +47,46 @@ fun CollectionDetailScreen(
     viewModel: CollectionDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingRemoval by viewModel.pendingRemoval.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showDeleteCollectionDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(collectionId) {
         viewModel.loadCollection(collectionId)
     }
 
+    LaunchedEffect(pendingRemoval?.token) {
+        val current = pendingRemoval ?: return@LaunchedEffect
+        val itemLabel = current.item.fileName.substringBeforeLast('.')
+        val result = snackbarHostState.showUserFeedback(
+            UserFeedbackMessage(
+                title = "Removed from collection",
+                body = itemLabel,
+                severity = UserFeedbackSeverity.INFO,
+                actionLabel = "Undo"
+            )
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoRemoveItem(current.token)
+        } else {
+            viewModel.commitRemoveItem(current.token)
+        }
+    }
+
     Scaffold(
+        snackbarHost = {
+            UserFeedbackSnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = { Text(uiState.collection?.name ?: "Collection") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            viewModel.flushPendingRemoval()
+                            onNavigateBack()
+                        }
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -76,8 +109,7 @@ fun CollectionDetailScreen(
                             text = { Text("Delete Collection") },
                             onClick = {
                                 showMenu = false
-                                viewModel.deleteCollection()
-                                onNavigateBack()
+                                showDeleteCollectionDialog = true
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete")
@@ -175,7 +207,7 @@ fun CollectionDetailScreen(
                                 item = item,
                                 isEditMode = uiState.isEditMode,
                                 onClick = { onOpenItem(item.itemId) },
-                                onRemove = { viewModel.removeItem(item.itemId) },
+                                onRemove = { viewModel.stageRemoveItem(item) },
                                 modifier = Modifier
                             )
                         }
@@ -183,6 +215,29 @@ fun CollectionDetailScreen(
                 }
             }
         }
+    }
+
+    // Delete collection confirmation dialog
+    if (showDeleteCollectionDialog) {
+        val collectionName = uiState.collection?.name ?: "this collection"
+        val itemCount = uiState.items.size
+        val itemLabel = if (itemCount == 1) "1 item" else "$itemCount items"
+        ConfirmationDialog(
+            title = "Delete collection?",
+            message = "Delete \"$collectionName\" ($itemLabel)? Library items will not be deleted.",
+            confirmLabel = "Delete collection",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Collection: $collectionName",
+                "$itemLabel in collection"
+            ),
+            onConfirm = {
+                showDeleteCollectionDialog = false
+                viewModel.deleteCollection()
+                onNavigateBack()
+            },
+            onDismiss = { showDeleteCollectionDialog = false }
+        )
     }
 
     // Add items dialog
@@ -275,20 +330,19 @@ private fun CollectionItemCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Thumbnail placeholder or image
+            val categories = com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors()
+            val colorScheme = MaterialTheme.colorScheme
+            val gradientColors = remember(item.mediaType, categories) {
+                categories.gradientFor(item.mediaType)
+            }
+            val iconTint = remember(gradientColors, colorScheme) {
+                categories.contentColorFor(gradientColors, colorScheme)
+            }
             Box(
                 modifier = Modifier
                     .size(60.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = when (item.mediaType.uppercase()) {
-                                "BOOK" -> listOf(Color(0xFF1B5E20), Color(0xFF4CAF50))
-                                "MUSIC" -> listOf(Color(0xFF4A148C), Color(0xFF9C27B0))
-                                "MOVIE" -> listOf(Color(0xFF0D47A1), Color(0xFF2196F3))
-                                else -> listOf(Color(0xFF37474F), Color(0xFF78909C))
-                            }
-                        )
-                    ),
+                    .background(Brush.linearGradient(colors = gradientColors)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -299,7 +353,7 @@ private fun CollectionItemCard(
                         else -> Icons.Default.InsertDriveFile
                     },
                     contentDescription = "Media image",
-                    tint = Color.White.copy(alpha = 0.7f),
+                    tint = iconTint,
                     modifier = Modifier.size(32.dp)
                 )
             }
@@ -364,14 +418,4 @@ private fun AddItemsToCollectionDialog(
     )
 }
 
-private fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    val digitGroups = (log10(bytes.toDouble()) / log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
-    return String.format(
-        java.util.Locale.US,
-        "%.1f %s",
-        bytes / 1024.0.pow(digitGroups.toDouble()),
-        units[digitGroups]
-    )
-}
+

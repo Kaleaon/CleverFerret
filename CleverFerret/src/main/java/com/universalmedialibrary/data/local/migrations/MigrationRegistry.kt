@@ -32,6 +32,18 @@ object MigrationRegistry {
     val MIGRATION_45_46: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_45_46
     val MIGRATION_46_47: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_46_47
     val MIGRATION_47_48: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_47_48
+    val MIGRATION_48_49: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_48_49
+    val MIGRATION_49_50: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_49_50
+    val MIGRATION_50_51: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_50_51
+    val MIGRATION_51_52: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_51_52
+    val MIGRATION_52_53: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_52_53
+    val MIGRATION_53_54: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_53_54
+    val MIGRATION_54_55: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_54_55
+    val MIGRATION_55_56: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_55_56
+    val MIGRATION_56_57: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_56_57
+    val MIGRATION_57_58: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_57_58
+    val MIGRATION_58_59: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_58_59
+    val MIGRATION_59_60: Migration = com.universalmedialibrary.data.local.migrations.MIGRATION_59_60
 
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_20_21,
@@ -59,5 +71,17 @@ object MigrationRegistry {
         MIGRATION_45_46,
         MIGRATION_46_47,
         MIGRATION_47_48,
+        MIGRATION_48_49,
+        MIGRATION_49_50,
+        MIGRATION_50_51,
+        MIGRATION_51_52,
+        MIGRATION_52_53,
+        MIGRATION_53_54,
+        MIGRATION_54_55,
+        MIGRATION_55_56,
+        MIGRATION_56_57,
+        MIGRATION_57_58,
+        MIGRATION_58_59,
+        MIGRATION_59_60,
     )
 }

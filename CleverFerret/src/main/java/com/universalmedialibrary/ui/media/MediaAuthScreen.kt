@@ -10,12 +10,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.AutofillType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.plex.PlexDiscoveredServer
+import com.universalmedialibrary.ui.components.AccessibleOutlinedTextField
 
 /**
  * Screen for Plex PIN authentication flow
@@ -26,8 +29,8 @@ fun MediaAuthScreen(
     navController: NavController,
     viewModel: MediaAuthViewModel = hiltViewModel()
 ) {
-    val authState by viewModel.authState.collectAsState()
-    val servers by viewModel.discoveredServers.collectAsState()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val servers by viewModel.discoveredServers.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -191,7 +194,7 @@ private fun IdleContent(
                 }
             } else {
                 // Username/Password Form
-                OutlinedTextField(
+                AccessibleOutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
                     label = { Text("Username or Email") },
@@ -199,10 +202,11 @@ private fun IdleContent(
                         Icon(Icons.Default.AccountCircle, contentDescription = "Username")
                     },
                     singleLine = true,
+                    autofillTypes = listOf(AutofillType.Username, AutofillType.EmailAddress),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                AccessibleOutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text("Password") },
@@ -217,8 +221,13 @@ private fun IdleContent(
                             )
                         }
                     },
-                    visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    visualTransformation = if (passwordVisible) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    },
                     singleLine = true,
+                    autofillTypes = listOf(AutofillType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.*
 import androidx.navigation.compose.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.BuildConfig
 import com.universalmedialibrary.R
 import com.universalmedialibrary.ui.media.components.MediaType
@@ -41,6 +42,7 @@ import com.universalmedialibrary.ui.media.navigation.NotFoundRouteScreen
 import com.universalmedialibrary.ui.media.navigation.addSettingsRoutes
 import com.universalmedialibrary.ui.media.navigation.resolveRouteOrFallback
 import com.universalmedialibrary.ui.media.navigation.sanitizeRouteParamForDisplay
+import com.universalmedialibrary.ui.metadata.review.PendingMetadataBadgeViewModel
 
 fun NavGraphBuilder.mainSectionRoutes(
     navController: NavHostController,
@@ -48,9 +50,9 @@ fun NavGraphBuilder.mainSectionRoutes(
 ) {
     composable(MediaRoutes.HOME) {
         val viewModel: MediaHomeViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsState()
-        val isRefreshing by viewModel.isRefreshing.collectAsState()
-        val reduceMotionEnabled by viewModel.reduceMotionEnabled.collectAsState()
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+        val reduceMotionEnabled by viewModel.reduceMotionEnabled.collectAsStateWithLifecycle()
 
         MediaHomeScreen(
             state = state,
@@ -67,13 +69,13 @@ fun NavGraphBuilder.mainSectionRoutes(
                         navController.navigate(MediaRoutes.readerRoute(item.mediaType.routeName, item.id))
                     }
                     MediaType.AUDIOBOOK -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("audiobook"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("audiobook", item.id))
                     }
                     MediaType.MUSIC -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("music"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("music", item.id))
                     }
                     MediaType.PODCAST -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("podcast"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("podcast", item.id))
                     }
                     MediaType.MOVIE, MediaType.TV_SHOW -> {
                         navController.navigate(MediaRoutes.videoPlayerRoute(item.id))
@@ -108,6 +110,10 @@ fun NavGraphBuilder.mainSectionRoutes(
             onSubscribePodcastsClick = {
                 viewModel.clearLastOpenedCategory()
                 navController.navigate(MediaRoutes.PODCASTS)
+            },
+            onMetadataReviewClick = {
+                viewModel.clearLastOpenedCategory()
+                navController.navigate(MediaRoutes.METADATA_REVIEW_QUEUE)
             }
         )
     }
@@ -135,13 +141,16 @@ fun NavGraphBuilder.mainSectionRoutes(
     }
 
     composable(MediaRoutes.DISCOVER) {
+        val badgeViewModel: PendingMetadataBadgeViewModel = hiltViewModel()
+        val pendingCount by badgeViewModel.pendingCount.collectAsStateWithLifecycle()
         UiErrorBoundary(
             boundaryName = "Route:${MediaRoutes.DISCOVER}",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
         ) {
             MediaDiscoverScreen(
                 onNavigate = navController::navigate,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = { navController.popBackStack() },
+                pendingMetadataReviewCount = pendingCount
             )
         }
     }
@@ -149,9 +158,12 @@ fun NavGraphBuilder.mainSectionRoutes(
     // Alias route: podcast screen "Discover" action
     // The UI navigates to "discover/podcasts" but we can reuse the main Discover screen for now.
     composable(MediaRoutes.PODCAST_DISCOVER) {
+        val badgeViewModel: PendingMetadataBadgeViewModel = hiltViewModel()
+        val pendingCount by badgeViewModel.pendingCount.collectAsStateWithLifecycle()
         MediaDiscoverScreen(
             onNavigate = navController::navigate,
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.popBackStack() },
+            pendingMetadataReviewCount = pendingCount
         )
     }
 

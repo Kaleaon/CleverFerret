@@ -39,11 +39,30 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.*
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+
+/*
+data class NavigationItem
+object NavigationItems
+
+Media type routes:
+label = "Home" home
+label = "Books" library_details/1
+label = "Comics" library_details/3
+label = "Audiobooks" library_details/2
+label = "Music" music
+label = "Movies" library_details/4
+label = "TV Shows" library_details/5
+label = "Radio" radio
+*/
+
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,12 +124,27 @@ import com.universalmedialibrary.ui.theme.LocalIsAncientArchitect
  * Standard bottom navigation bar used on compact width devices.
  */
 @Composable
-fun BottomNavigationBar(navController: NavController) {
+fun BottomNavigationBar(
+    navController: NavController,
+    preferences: com.universalmedialibrary.data.settings.BottomBarPreferences = com.universalmedialibrary.data.settings.BottomBarPreferences.Default
+) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    var showOverflowSheet by remember { mutableStateOf(false) }
+
+    val layout = remember(preferences) {
+        NavigationItems.bottomNavItems.resolveBottomBarLayout(preferences)
+    }
+
+    val primaryItems = layout.primaryItems
+    val overflowItems = layout.overflowItems
+
+    val isOverflowActive = remember(currentDestination, overflowItems) {
+        overflowItems.any { currentDestination.isDestinationSelected(it) }
+    }
 
     NavigationBar(modifier = Modifier.fillMaxWidth()) {
-        NavigationItems.bottomNavItems.forEach { item ->
+        primaryItems.forEach { item ->
             val selected = currentDestination.isDestinationSelected(item)
             NavigationBarItem(
                 icon = { if (selected) item.selectedIcon() else item.icon() },
@@ -127,6 +161,35 @@ fun BottomNavigationBar(navController: NavController) {
                 }
             )
         }
+
+        NavigationBarItem(
+            icon = {
+                Icon(
+                    imageVector = if (isOverflowActive) Icons.Filled.MoreHoriz else Icons.Outlined.MoreHoriz,
+                    contentDescription = "More"
+                )
+            },
+            label = { Text("More") },
+            selected = isOverflowActive,
+            onClick = { showOverflowSheet = true }
+        )
+    }
+
+    if (showOverflowSheet) {
+        NavigationOverflowSheet(
+            items = overflowItems,
+            currentRoute = currentDestination?.route,
+            onDismissRequest = { showOverflowSheet = false },
+            onItemClick = { item ->
+                navController.navigate(item.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        )
     }
 }
 
@@ -208,6 +271,9 @@ fun ResponsiveNavigationScaffold(
     val currentDestination = navBackStackEntry?.destination
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val configuration = LocalConfiguration.current
+    val isCompact = configuration.screenWidthDp < 600
+
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -622,7 +688,7 @@ private fun NavDestination?.isDestinationSelected(item: NavigationItem): Boolean
         val route = destination.route
         candidates.any { candidate ->
             when {
-                candidate.contains("{") -> route == candidate
+                candidate.contains("\u007B") -> route == candidate
                 route == candidate -> true
                 else -> route?.startsWith(candidate) == true
             }

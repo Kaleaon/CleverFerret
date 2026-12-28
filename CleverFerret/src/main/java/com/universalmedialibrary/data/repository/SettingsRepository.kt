@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.universalmedialibrary.data.settings.*
@@ -12,6 +14,7 @@ import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.data.settings.MiniPlayerBackgroundMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -58,7 +61,13 @@ class SettingsRepository @Inject constructor(
         val AUTO_SCAN_INTERVAL_HOURS = stringPreferencesKey("auto_scan_interval_hours")
         val AUTO_SCAN_WIFI_ONLY = booleanPreferencesKey("auto_scan_wifi_only")
 
+        // Remote server periodic sync (WorkManager-driven)
+        val REMOTE_SYNC_ENABLED = booleanPreferencesKey("remote_sync_enabled")
+        val REMOTE_SYNC_INTERVAL_MINUTES = stringPreferencesKey("remote_sync_interval_minutes")
+        val REMOTE_SYNC_WIFI_ONLY = booleanPreferencesKey("remote_sync_wifi_only")
+
         // Metadata
+        val OFFLINE_ONLY_MODE = booleanPreferencesKey("offline_only_mode")
         val AUTO_FETCH_METADATA = booleanPreferencesKey("auto_fetch_metadata")
         val PREFER_EMBEDDED_METADATA = booleanPreferencesKey("prefer_embedded_metadata")
 
@@ -70,6 +79,15 @@ class SettingsRepository @Inject constructor(
         val CASTING_ENABLED = booleanPreferencesKey("casting_enabled")
         val SHOW_HOME_ONBOARDING_TIPS = booleanPreferencesKey("show_home_onboarding_tips")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+
+        // Scheduled local SAF backups
+        val SCHEDULED_BACKUP_ENABLED = booleanPreferencesKey("scheduled_backup_enabled")
+        val SCHEDULED_BACKUP_TREE_URI = stringPreferencesKey("scheduled_backup_tree_uri")
+        val SCHEDULED_BACKUP_INTERVAL_HOURS = intPreferencesKey("scheduled_backup_interval_hours")
+        val SCHEDULED_BACKUP_RETENTION_COUNT = intPreferencesKey("scheduled_backup_retention_count")
+        val SCHEDULED_BACKUP_INCLUDE_API_KEYS = booleanPreferencesKey("scheduled_backup_include_api_keys")
+        val SCHEDULED_BACKUP_LAST_RUN_TIME = longPreferencesKey("scheduled_backup_last_run_time")
+        val SCHEDULED_BACKUP_LAST_STATUS = stringPreferencesKey("scheduled_backup_last_status")
     }
 
     val themeFlow: Flow<CleverFerretTheme> = context.dataStore.data.map { preferences ->
@@ -216,9 +234,29 @@ class SettingsRepository @Inject constructor(
         preferences[PreferencesKeys.AUTO_SCAN_WIFI_ONLY] ?: true
     }
 
+    // ===== Remote server periodic sync =====
+    val remoteSyncEnabledFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_ENABLED] ?: true
+    }
+
+    val remoteSyncIntervalMinutesFlow: Flow<Long> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_INTERVAL_MINUTES]
+            ?.toLongOrNull()
+            ?.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES)
+            ?: DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES
+    }
+
+    val remoteSyncWifiOnlyFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REMOTE_SYNC_WIFI_ONLY] ?: false
+    }
+
     // ===== Metadata =====
+    val offlineOnlyModeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.OFFLINE_ONLY_MODE] ?: false
+    }
+
     val autoFetchMetadataFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.AUTO_FETCH_METADATA] ?: true
+        preferences[PreferencesKeys.AUTO_FETCH_METADATA] ?: false
     }
 
     val preferEmbeddedMetadataFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -246,6 +284,8 @@ class SettingsRepository @Inject constructor(
     val hasCompletedOnboardingFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] ?: false
     }
+
+    val onboardingCompletedFlow: Flow<Boolean> = hasCompletedOnboardingFlow
 
     suspend fun setTheme(palette: CleverFerretTheme) {
         context.dataStore.edit { preferences ->
@@ -372,7 +412,33 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    // ===== Remote server periodic sync setters =====
+    suspend fun setRemoteSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRemoteSyncIntervalMinutes(intervalMinutes: Long) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_INTERVAL_MINUTES] =
+                intervalMinutes.coerceAtLeast(MIN_REMOTE_SYNC_INTERVAL_MINUTES).toString()
+        }
+    }
+
+    suspend fun setRemoteSyncWifiOnly(wifiOnly: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOTE_SYNC_WIFI_ONLY] = wifiOnly
+        }
+    }
+
     // ===== Metadata setters =====
+    suspend fun setOfflineOnlyMode(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.OFFLINE_ONLY_MODE] = enabled
+        }
+    }
+
     suspend fun setAutoFetchMetadata(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.AUTO_FETCH_METADATA] = enabled
@@ -415,6 +481,10 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] = completed
         }
+    }
+
+    suspend fun setInitialScanStarted(started: Boolean) {
+        setHasCompletedOnboarding(started)
     }
 
     suspend fun setImportSorterMoveFiles(enabled: Boolean) {
@@ -469,6 +539,163 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.IMPORT_SORTER_DUPLICATE_STRATEGY] = strategy
         }
+    }
+
+    // ===== Scheduled Local SAF Backups =====
+    val scheduledBackupEnabledFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_ENABLED] ?: false
+    }
+
+    val scheduledBackupTreeUriFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_TREE_URI]
+    }
+
+    val scheduledBackupIntervalHoursFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_INTERVAL_HOURS] ?: DEFAULT_SCHEDULED_BACKUP_INTERVAL_HOURS
+    }
+
+    val scheduledBackupRetentionCountFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_RETENTION_COUNT] ?: DEFAULT_SCHEDULED_BACKUP_RETENTION_COUNT
+    }
+
+    val scheduledBackupIncludeApiKeysFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_INCLUDE_API_KEYS] ?: false
+    }
+
+    val scheduledBackupLastRunTimeFlow: Flow<Long> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_LAST_RUN_TIME] ?: 0L
+    }
+
+    val scheduledBackupLastStatusFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SCHEDULED_BACKUP_LAST_STATUS]
+    }
+
+    suspend fun setScheduledBackupEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setScheduledBackupTreeUri(uriString: String?) {
+        context.dataStore.edit { preferences ->
+            if (uriString.isNullOrBlank()) {
+                preferences.remove(PreferencesKeys.SCHEDULED_BACKUP_TREE_URI)
+            } else {
+                preferences[PreferencesKeys.SCHEDULED_BACKUP_TREE_URI] = uriString
+            }
+        }
+    }
+
+    suspend fun setScheduledBackupIntervalHours(hours: Int) {
+        val clamped = hours.coerceAtLeast(MIN_SCHEDULED_BACKUP_INTERVAL_HOURS)
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_INTERVAL_HOURS] = clamped
+        }
+    }
+
+    suspend fun setScheduledBackupRetentionCount(count: Int) {
+        val clamped = count.coerceIn(MIN_SCHEDULED_BACKUP_RETENTION_COUNT, MAX_SCHEDULED_BACKUP_RETENTION_COUNT)
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_RETENTION_COUNT] = clamped
+        }
+    }
+
+    suspend fun setScheduledBackupIncludeApiKeys(include: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_INCLUDE_API_KEYS] = include
+        }
+    }
+
+    suspend fun recordScheduledBackupRun(timestampMillis: Long, statusMessage: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_LAST_RUN_TIME] = timestampMillis
+            preferences[PreferencesKeys.SCHEDULED_BACKUP_LAST_STATUS] = statusMessage
+        }
+    }
+
+    /**
+     * Export portable DataStore preferences as a string map for backup archives.
+     */
+    suspend fun exportPreferencesSnapshot(): Map<String, String> {
+        val prefs = context.dataStore.data.first()
+        val snapshot = linkedMapOf<String, String>()
+        val stringKeys = listOf(
+            "theme" to PreferencesKeys.THEME,
+            "cache_location" to PreferencesKeys.CACHE_LOCATION,
+            "max_cache_size_mb" to PreferencesKeys.MAX_CACHE_SIZE_MB
+        )
+        for ((name, key) in stringKeys) {
+            prefs[key]?.let { snapshot[name] = it }
+        }
+        val booleanKeys = listOf(
+            "dark_mode" to PreferencesKeys.DARK_MODE,
+            "auto_download_podcasts" to PreferencesKeys.AUTO_DOWNLOAD_PODCASTS,
+            "wifi_only_downloads" to PreferencesKeys.WIFI_ONLY_DOWNLOADS,
+            "notifications_enabled" to PreferencesKeys.NOTIFICATIONS_ENABLED,
+            "reduce_motion" to PreferencesKeys.REDUCE_MOTION,
+            "offline_only_mode" to PreferencesKeys.OFFLINE_ONLY_MODE,
+            "auto_fetch_metadata" to PreferencesKeys.AUTO_FETCH_METADATA,
+            "prefer_embedded_metadata" to PreferencesKeys.PREFER_EMBEDDED_METADATA,
+            "privacy_save_history" to PreferencesKeys.PRIVACY_SAVE_HISTORY,
+            "privacy_send_analytics" to PreferencesKeys.PRIVACY_SEND_ANALYTICS,
+            "casting_enabled" to PreferencesKeys.CASTING_ENABLED
+        )
+        for ((name, key) in booleanKeys) {
+            prefs[key]?.let { snapshot[name] = it.toString() }
+        }
+        return snapshot
+    }
+
+    /**
+     * Restore portable DataStore preferences from a backup snapshot map.
+     */
+    suspend fun importPreferencesSnapshot(snapshot: Map<String, String>) {
+        if (snapshot.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            applyStringPreferences(prefs, snapshot)
+            applyBooleanPreferences(prefs, snapshot)
+        }
+    }
+
+    private fun applyStringPreferences(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        snapshot: Map<String, String>
+    ) {
+        snapshot["theme"]?.let { prefs[PreferencesKeys.THEME] = it }
+        snapshot["cache_location"]?.let { prefs[PreferencesKeys.CACHE_LOCATION] = it }
+        snapshot["max_cache_size_mb"]?.let { prefs[PreferencesKeys.MAX_CACHE_SIZE_MB] = it }
+    }
+
+    private fun applyBooleanPreferences(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        snapshot: Map<String, String>
+    ) {
+        val booleanKeys = listOf(
+            "dark_mode" to PreferencesKeys.DARK_MODE,
+            "auto_download_podcasts" to PreferencesKeys.AUTO_DOWNLOAD_PODCASTS,
+            "wifi_only_downloads" to PreferencesKeys.WIFI_ONLY_DOWNLOADS,
+            "notifications_enabled" to PreferencesKeys.NOTIFICATIONS_ENABLED,
+            "reduce_motion" to PreferencesKeys.REDUCE_MOTION,
+            "offline_only_mode" to PreferencesKeys.OFFLINE_ONLY_MODE,
+            "auto_fetch_metadata" to PreferencesKeys.AUTO_FETCH_METADATA,
+            "prefer_embedded_metadata" to PreferencesKeys.PREFER_EMBEDDED_METADATA,
+            "privacy_save_history" to PreferencesKeys.PRIVACY_SAVE_HISTORY,
+            "privacy_send_analytics" to PreferencesKeys.PRIVACY_SEND_ANALYTICS,
+            "casting_enabled" to PreferencesKeys.CASTING_ENABLED
+        )
+        for ((name, key) in booleanKeys) {
+            snapshot[name]?.toBooleanStrictOrNull()?.let { prefs[key] = it }
+        }
+    }
+
+    companion object {
+        const val MIN_REMOTE_SYNC_INTERVAL_MINUTES = 15L
+        const val DEFAULT_REMOTE_SYNC_INTERVAL_MINUTES = 60L
+        const val DEFAULT_SCHEDULED_BACKUP_INTERVAL_HOURS = 24
+        const val MIN_SCHEDULED_BACKUP_INTERVAL_HOURS = 1
+        const val DEFAULT_SCHEDULED_BACKUP_RETENTION_COUNT = 5
+        const val MIN_SCHEDULED_BACKUP_RETENTION_COUNT = 1
+        const val MAX_SCHEDULED_BACKUP_RETENTION_COUNT = 30
     }
 }
 

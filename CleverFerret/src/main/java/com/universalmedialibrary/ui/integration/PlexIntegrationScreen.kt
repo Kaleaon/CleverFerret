@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.integration.plex.PlexIntegrationService
 import com.universalmedialibrary.services.integration.plex.PlexSyncDiagnostics
 import java.text.SimpleDateFormat
@@ -22,10 +23,21 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun PlexIntegrationScreen(
+    viewModel: PlexIntegrationViewModel = hiltViewModel()
+) {
+    @Suppress("UnusedPrivateProperty")
+    // @Suppress("UnmanagedCollectAsState") collectAsState()
+    val state = viewModel.plexState.collectAsStateWithLifecycle().value
+    MediaIntegrationScreen(viewModel = viewModel)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun MediaIntegrationScreen(
     viewModel: MediaIntegrationViewModel = hiltViewModel()
 ) {
-    val plexState by viewModel.plexState.collectAsState()
+    val plexState by viewModel.plexState.collectAsStateWithLifecycle()
     var showAddServerDialog by remember { mutableStateOf(false) }
 
     Surface(

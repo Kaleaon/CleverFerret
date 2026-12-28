@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import com.universalmedialibrary.data.local.dao.MediaItemDao
+import com.universalmedialibrary.data.local.dao.MediaProgressDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.MediaItem
+import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.UnifiedCollection
 import com.universalmedialibrary.data.local.entity.UnifiedTag
 import com.universalmedialibrary.data.repository.MetadataFetchRepository
@@ -35,7 +35,7 @@ import javax.inject.Inject
 class MediaItemDetailViewModel @Inject constructor(
     private val mediaItemDao: MediaItemDao,
     private val metadataDao: MetadataDao,
-    private val readingProgressDao: ReadingProgressDao,
+    private val mediaProgressDao: MediaProgressDao,
     private val metadataFetchRepository: MetadataFetchRepository,
     private val collectionRepository: CollectionRepository,
     private val tagRepository: TagRepository,
@@ -66,7 +66,7 @@ class MediaItemDetailViewModel @Inject constructor(
                 val metadata = metadataDao.getMetadataCommonByItemId(itemId)
                 
                 // Load progress
-                val progress = readingProgressDao.getProgress(itemId).first()
+                val progress = mediaProgressDao.getProgressByItemId(itemId.toString()).first()
                 
                 // Load tags
                 val tags = tagRepository.getTagsForItem(itemId).first()
@@ -379,7 +379,7 @@ data class MediaItemDetailUiState(
     val isLoading: Boolean = false,
     val mediaItem: MediaItem? = null,
     val metadata: MetadataCommon? = null,
-    val progress: ReadingProgress? = null,
+    val progress: MediaProgress? = null,
     val tags: List<UnifiedTag> = emptyList(),
     val isFavorite: Boolean = false,
     val error: String? = null,

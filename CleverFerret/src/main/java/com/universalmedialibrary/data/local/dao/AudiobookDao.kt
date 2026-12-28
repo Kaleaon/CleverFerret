@@ -15,6 +15,9 @@ interface AudiobookDao {
     
     @Query("SELECT * FROM audiobooks WHERE id = :id")
     suspend fun getById(id: String): AudiobookEntity?
+
+    @Query("SELECT * FROM audiobooks WHERE filePath = :filePath LIMIT 1")
+    suspend fun getByFilePath(filePath: String): AudiobookEntity?
     
     @Query("SELECT * FROM audiobooks WHERE author = :author ORDER BY title")
     fun getByAuthor(author: String): Flow<List<AudiobookEntity>>
