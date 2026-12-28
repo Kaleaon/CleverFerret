@@ -6,29 +6,38 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.universalmedialibrary.data.repository.BookRepository
-import com.universalmedialibrary.data.repository.ComicRepository
-import com.universalmedialibrary.data.repository.ReadingProgressRepository
-import com.universalmedialibrary.data.repository.BookmarkRepository
-import com.universalmedialibrary.data.repository.WebFictionRepository
 import com.universalmedialibrary.data.local.entity.Bookmark
-import com.universalmedialibrary.services.reader.UnifiedReaderService
-import com.universalmedialibrary.services.reader.ReaderType
+import com.universalmedialibrary.data.local.entity.ReaderSettings
+import com.universalmedialibrary.data.repository.BookRepository
+import com.universalmedialibrary.data.repository.BookmarkRepository
+import com.universalmedialibrary.data.repository.ComicRepository
+import com.universalmedialibrary.data.repository.ReaderSettingsRepository
+import com.universalmedialibrary.data.repository.ReadingProgressRepository
+import com.universalmedialibrary.data.repository.WebFictionRepository
+import com.universalmedialibrary.services.epub.EpubChapter
+import com.universalmedialibrary.services.epub.EpubPositionCoordinator
+import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.services.reader.ComicReaderEngine
+import com.universalmedialibrary.services.reader.ReaderType
+import com.universalmedialibrary.services.reader.UnifiedReaderService
 import com.universalmedialibrary.services.reader.core.BookSource
 import com.universalmedialibrary.services.webfiction.WebFictionService
-import com.universalmedialibrary.services.epub.EpubChapter
-import com.universalmedialibrary.services.epub.EpubReaderService
 import com.universalmedialibrary.ui.media.player.*
+import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
+import com.universalmedialibrary.ui.reader.typography.ReaderFontResolver
+import com.universalmedialibrary.ui.reader.typography.ReaderTypefaceCache
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
+import java.util.Locale
 import org.jsoup.Jsoup
 import javax.inject.Inject
 
 private const val TAG = "ReaderViewModel"
+private const val SCROLL_SAVE_DEBOUNCE_MS = 500L
+private const val PERCENT_SCALE = 100f
 
 /**
  * ViewModel for Media-centric Reader Screen
@@ -42,6 +51,7 @@ private const val TAG = "ReaderViewModel"
  * Properly integrated with actual repositories.
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
@@ -53,11 +63,14 @@ class ReaderViewModel @Inject constructor(
     private val unifiedReaderService: UnifiedReaderService,
     private val epubReaderService: EpubReaderService,
     private val comicReaderEngine: ComicReaderEngine,
-    private val webFictionService: WebFictionService
+    private val webFictionService: WebFictionService,
+    private val readerSettingsRepository: ReaderSettingsRepository,
+    private val epubPositionCoordinator: EpubPositionCoordinator
 ) : ViewModel() {
     
     private val mediaId: String = savedStateHandle.get<String>("mediaId") ?: ""
     private val mediaType: String = savedStateHandle.get<String>("mediaType") ?: "book"
+    private val numericMediaId: Long? = mediaId.toLongOrNull()?.takeIf { it > 0L }
     
     private val _uiState = MutableStateFlow(ReaderState(
         title = "Loading...",
@@ -66,15 +79,67 @@ class ReaderViewModel @Inject constructor(
         currentPage = 1,
         totalPages = 1,
         chapters = emptyList(),
-        currentChapterIndex = 0
+        currentChapterIndex = 0,
+        canUseBookSpecificSettings = numericMediaId != null
     ))
     val uiState: StateFlow<ReaderState> = _uiState.asStateFlow()
 
+    internal var ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private var chapterContents: List<ReaderContent> = emptyList()
     private var textPages: List<ReaderContent> = emptyList()
+    private var scrollSaveJob: Job? = null
+    private var currentScrollRatio: Float = 0f
+    private var scrollRestoreCounter: Long = 0L
     
     init {
+        observeReaderSettings()
         loadContent()
+    }
+
+    private fun observeReaderSettings() {
+        val settingsFlow = if (numericMediaId != null) {
+            readerSettingsRepository.getReaderSettingsFlow(numericMediaId)
+        } else {
+            readerSettingsRepository.getGlobalSettingsFlow().map { global ->
+                ReaderSettings.fromEntity(global)
+            }
+        }
+
+        viewModelScope.launch {
+            combine(
+                settingsFlow,
+                readerSettingsRepository.getCustomFontsFlow()
+            ) { settings, customFonts ->
+                settings to customFonts
+            }.collectLatest { (settings, customFonts) ->
+                val resolvedFont = ReaderFontResolver.resolve(
+                    fontKey = settings.fontFamily,
+                    customFonts = customFonts,
+                    defaultKey = ReaderFontConstants.FONT_SERIF
+                )
+                val composeFontFamily = ReaderTypefaceCache.resolveComposeFontFamily(resolvedFont)
+                val mappedTheme = mapThemeNameToReaderTheme(settings.theme)
+                val mappedAlign = mapPersistedAlignment(settings.textAlignment)
+
+                _uiState.update { state ->
+                    state.copy(
+                        theme = mappedTheme,
+                        typography = state.typography.copy(
+                            fontSize = settings.fontSize,
+                            lineHeight = settings.lineHeight,
+                            marginHorizontal = settings.marginLeft,
+                            marginVertical = settings.marginTop,
+                            textAlign = mappedAlign,
+                            fontFamilyKey = settings.fontFamily,
+                            fontFamily = composeFontFamily
+                        ),
+                        customFonts = customFonts,
+                        canUseBookSpecificSettings = numericMediaId != null
+                    )
+                }
+            }
+        }
     }
     
     private fun loadContent() {
@@ -161,8 +226,13 @@ class ReaderViewModel @Inject constructor(
                 
                 when (readerType) {
                     is ReaderType.Epub -> {
-                        // Extract TOC and content from EPUB
-                        val epubLoaded = epubReaderService.loadEPUB(File(book.filePath))
+                        // Restore saved chapter before loading EPUB so it opens directly at the saved chapter
+                        val savedPosition = epubPositionCoordinator.loadPosition(itemId)
+                        val initialChapter = savedPosition?.chapterIndex ?: 0
+                        val epubLoaded = epubReaderService.loadEPUB(
+                            file = File(book.filePath),
+                            initialChapter = initialChapter
+                        )
                         if (!epubLoaded) {
                             _uiState.update {
                                 it.copy(
@@ -201,12 +271,17 @@ class ReaderViewModel @Inject constructor(
                             )
                         }.ifEmpty { generateChaptersFromPageCount(10) }
 
-                        val initialContent = chapterContents.firstOrNull()
+                        val clampedChapter = epubState.currentChapter.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+                        val initialContent = chapterContents.getOrNull(clampedChapter)
+                            ?: chapterContents.firstOrNull()
                             ?: ReaderContent(text = epubState.currentContent.ifBlank { "No EPUB content found." })
 
                         _uiState.update {
                             it.copy(
                                 totalPages = chapters.size.coerceAtLeast(1),
+                                currentPage = clampedChapter + 1,
+                                currentChapterIndex = clampedChapter,
+                                currentChapter = chapters.getOrNull(clampedChapter),
                                 currentContent = initialContent,
                                 chapters = chapters,
                                 degradedParseWarning = null
@@ -217,12 +292,11 @@ class ReaderViewModel @Inject constructor(
                         val pageCount = readerType.metadata.numberOfPages
                         _uiState.update {
                             it.copy(
+                                title = readerType.metadata.title.ifBlank { book.title },
                                 totalPages = pageCount.coerceAtLeast(1),
-                                currentContent = ReaderContent(
-                                    text = "PDF loaded: ${readerType.metadata.title}",
-                                    htmlContent = null
-                                ),
-                                chapters = generateChaptersFromPageCount(pageCount),
+                                pdfFilePath = readerType.filePath,
+                                currentContent = ReaderContent(text = "", htmlContent = null),
+                                chapters = generateChaptersFromPageCount(pageCount.coerceAtLeast(1)),
                                 degradedParseWarning = null
                             )
                         }
@@ -523,13 +597,48 @@ class ReaderViewModel @Inject constructor(
     
     private suspend fun loadProgress(itemId: Long) {
         try {
-            val progress = readingProgressRepository.getProgress(itemId).first()
-            if (progress != null) {
-                _uiState.update {
-                    it.copy(
-                        currentPage = progress.currentPage,
-                        overallProgress = progress.percentage / 100f // Convert from percentage
+            val savedPosition = epubPositionCoordinator.loadPosition(itemId)
+                ?: readingProgressRepository.getProgress(itemId).firstOrNull()?.let {
+                    epubPositionCoordinator.decodeProgress(it)
+                }
+            if (savedPosition != null) {
+                val restoredScrollRatio = savedPosition.scrollRatio.coerceIn(0f, 1f)
+                currentScrollRatio = restoredScrollRatio
+                val restoreVersion = ++scrollRestoreCounter
+                var syncedChapterIndex = 0
+                _uiState.update { state ->
+                    val safeTotal = state.totalPages.coerceAtLeast(1)
+                    val targetPage = if (chapterContents.isNotEmpty()) {
+                        (savedPosition.chapterIndex + 1).coerceIn(1, safeTotal)
+                    } else {
+                        savedPosition.currentPage.coerceIn(1, safeTotal)
+                    }
+                    val newChapterIndex = state.chapters.indexOfLast { it.startPage <= targetPage }
+                        .coerceAtLeast(0)
+                    syncedChapterIndex = newChapterIndex
+                    val updatedContent = when {
+                        chapterContents.isNotEmpty() ->
+                            chapterContents.getOrNull(targetPage - 1) ?: state.currentContent
+                        textPages.isNotEmpty() ->
+                            textPages.getOrNull(targetPage - 1) ?: state.currentContent
+                        else -> state.currentContent
+                    }
+                    state.copy(
+                        currentPage = targetPage,
+                        currentChapterIndex = newChapterIndex,
+                        currentChapter = state.chapters.getOrNull(newChapterIndex),
+                        currentContent = updatedContent,
+                        chapterProgress = restoredScrollRatio,
+                        overallProgress = (savedPosition.percentage / PERCENT_SCALE).coerceIn(0f, 1f),
+                        isCurrentPageBookmarked = state.bookmarks.any { b -> b.page == targetPage },
+                        pendingScrollRatio = restoredScrollRatio,
+                        scrollRestoreVersion = restoreVersion
                     )
+                }
+                if (chapterContents.isNotEmpty() &&
+                    epubReaderService.readerState.value.currentChapter != syncedChapterIndex
+                ) {
+                    epubReaderService.jumpToChapter(syncedChapterIndex)
                 }
             }
         } catch (e: Exception) {
@@ -577,7 +686,12 @@ class ReaderViewModel @Inject constructor(
     
     fun goToPage(page: Int) {
         if (page < 1 || page > _uiState.value.totalPages) return
-        
+
+        scrollSaveJob?.cancel()
+        scrollSaveJob = null
+        currentScrollRatio = 0f
+        val restoreVersion = ++scrollRestoreCounter
+
         viewModelScope.launch {
             _uiState.update { state ->
                 val newChapterIndex = state.chapters.indexOfLast { it.startPage <= page }
@@ -594,13 +708,38 @@ class ReaderViewModel @Inject constructor(
                     currentChapterIndex = newChapterIndex,
                     currentChapter = state.chapters.getOrNull(newChapterIndex),
                     currentContent = updatedContent,
+                    chapterProgress = 0f,
                     overallProgress = page.toFloat() / state.totalPages,
-                    isCurrentPageBookmarked = state.bookmarks.any { it.page == page }
+                    isCurrentPageBookmarked = state.bookmarks.any { it.page == page },
+                    pendingScrollRatio = 0f,
+                    scrollRestoreVersion = restoreVersion
                 )
             }
             
             // Save progress
             saveProgressInternal()
+        }
+    }
+
+    fun onScrollRatioChanged(ratio: Float) {
+        val clamped = ratio.coerceIn(0f, 1f)
+        currentScrollRatio = clamped
+        _uiState.update { it.copy(chapterProgress = clamped) }
+        scrollSaveJob?.cancel()
+        scrollSaveJob = viewModelScope.launch {
+            delay(SCROLL_SAVE_DEBOUNCE_MS)
+            saveProgressInternal()
+        }
+    }
+
+    fun flushReadingProgress() {
+        scrollSaveJob?.cancel()
+        scrollSaveJob = null
+        val itemId = mediaId.toLongOrNull() ?: return
+        val stateSnapshot = _uiState.value
+        val ratioSnapshot = currentScrollRatio
+        ioScope.launch {
+            persistPositionSnapshot(itemId, stateSnapshot, ratioSnapshot)
         }
     }
     
@@ -688,12 +827,127 @@ class ReaderViewModel @Inject constructor(
         return pages
     }
     
+    fun setBookSpecificScope(bookSpecific: Boolean) {
+        _uiState.update { it.copy(useBookSpecificSettings = bookSpecific && numericMediaId != null) }
+    }
+
     fun updateTheme(theme: ReaderTheme) {
         _uiState.update { it.copy(theme = theme) }
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            readerSettingsRepository.updateTheme(targetId, theme.name)
+        }
     }
-    
+
     fun updateTypography(typography: ReaderTypography) {
-        _uiState.update { it.copy(typography = typography) }
+        val previous = _uiState.value.typography
+        val customFonts = _uiState.value.customFonts
+        val resolvedComposeFont = ReaderTypefaceCache.resolveComposeFontFamily(
+            fontKey = typography.fontFamilyKey,
+            customFonts = customFonts,
+            defaultKey = ReaderFontConstants.FONT_SERIF
+        )
+        val updatedTypography = typography.copy(fontFamily = resolvedComposeFont)
+        _uiState.update { it.copy(typography = updatedTypography) }
+
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            persistTypographyChanges(previous, updatedTypography, targetId)
+        }
+    }
+
+    fun updateFontFamily(fontFamilyKey: String) {
+        val customFonts = _uiState.value.customFonts
+        val resolvedComposeFont = ReaderTypefaceCache.resolveComposeFontFamily(
+            fontKey = fontFamilyKey,
+            customFonts = customFonts,
+            defaultKey = ReaderFontConstants.FONT_SERIF
+        )
+        _uiState.update { state ->
+            state.copy(
+                typography = state.typography.copy(
+                    fontFamilyKey = fontFamilyKey,
+                    fontFamily = resolvedComposeFont
+                )
+            )
+        }
+
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            readerSettingsRepository.updateFontFamily(targetId, fontFamilyKey)
+        }
+    }
+
+    fun importCustomFont(uri: Uri) {
+        val targetId = targetSettingsMediaId()
+        viewModelScope.launch {
+            runCatching {
+                val imported = readerSettingsRepository.importCustomFont(uri)
+                readerSettingsRepository.updateFontFamily(targetId, imported.id)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to import custom font", error)
+            }
+        }
+    }
+
+    private suspend fun persistTypographyChanges(
+        previous: ReaderTypography,
+        updated: ReaderTypography,
+        targetId: Long?
+    ) {
+        if (updated.fontSize != previous.fontSize) {
+            readerSettingsRepository.updateFontSize(targetId, updated.fontSize)
+        }
+        if (updated.lineHeight != previous.lineHeight) {
+            readerSettingsRepository.updateLineHeight(targetId, updated.lineHeight)
+        }
+        if (updated.fontFamilyKey != previous.fontFamilyKey) {
+            readerSettingsRepository.updateFontFamily(targetId, updated.fontFamilyKey)
+        }
+        if (updated.marginHorizontal != previous.marginHorizontal || updated.marginVertical != previous.marginVertical) {
+            readerSettingsRepository.updateGlobalSetting { current ->
+                current.copy(
+                    marginLeft = updated.marginHorizontal,
+                    marginRight = updated.marginHorizontal,
+                    marginTop = updated.marginVertical,
+                    marginBottom = updated.marginVertical
+                )
+            }
+        }
+        if (updated.textAlign != previous.textAlign) {
+            readerSettingsRepository.updateTextAlignment(targetId, formatPersistedAlignment(updated.textAlign))
+        }
+    }
+
+    private fun targetSettingsMediaId(): Long? {
+        return if (_uiState.value.useBookSpecificSettings) numericMediaId else null
+    }
+
+    private fun mapThemeNameToReaderTheme(themeName: String): ReaderTheme {
+        return when (themeName.trim().lowercase(Locale.ROOT)) {
+            "light", "auto", "system" -> ReaderTheme.Light
+            "sepia" -> ReaderTheme.Sepia
+            "black", "night" -> ReaderTheme.Black
+            else -> ReaderTheme.Dark
+        }
+    }
+
+    private fun mapPersistedAlignment(alignment: String): TextAlignment {
+        return when (alignment.trim().lowercase(Locale.ROOT)) {
+            "center" -> TextAlignment.CENTER
+            "right" -> TextAlignment.RIGHT
+            "justify" -> TextAlignment.JUSTIFY
+            else -> TextAlignment.LEFT
+        }
+    }
+
+    private fun formatPersistedAlignment(alignment: TextAlignment): String {
+        return when (alignment) {
+            TextAlignment.LEFT -> "Left"
+            TextAlignment.CENTER -> "Center"
+            TextAlignment.RIGHT -> "Right"
+            TextAlignment.JUSTIFY -> "Justify"
+        }
     }
     
     fun selectText(text: String, startIndex: Int, endIndex: Int) {
@@ -701,18 +955,22 @@ class ReaderViewModel @Inject constructor(
     }
     
     private suspend fun saveProgressInternal() {
+        val itemId = mediaId.toLongOrNull() ?: return
+        persistPositionSnapshot(itemId, _uiState.value, currentScrollRatio)
+    }
+
+    private suspend fun persistPositionSnapshot(
+        itemId: Long,
+        state: ReaderState,
+        scrollRatio: Float
+    ) {
         try {
-            val itemId = mediaId.toLongOrNull() ?: return
-            val state = _uiState.value
-            
-            // Compute percentage directly from currentPage/totalPages to avoid stale overallProgress
-            val percentage = (state.currentPage.toFloat() / state.totalPages.coerceAtLeast(1)) * 100f
-            
-            readingProgressRepository.updateProgress(
+            epubPositionCoordinator.savePosition(
                 itemId = itemId,
-                currentPage = state.currentPage,
-                percentage = percentage,
-                currentChapter = state.currentChapterIndex + 1
+                chapterIndex = state.currentChapterIndex,
+                totalChapters = state.totalPages.coerceAtLeast(1),
+                scrollRatio = scrollRatio,
+                currentPage = state.currentPage
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to save progress", e)
@@ -720,9 +978,7 @@ class ReaderViewModel @Inject constructor(
     }
     
     override fun onCleared() {
+        flushReadingProgress()
         super.onCleared()
-        // Progress is saved on every page change in goToPage(), so no additional
-        // save is needed here. Removing GlobalScope to avoid lifecycle-unsafe
-        // operations that could outlive app components.
     }
 }

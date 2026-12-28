@@ -25,7 +25,9 @@ import com.universalmedialibrary.ui.media.theme.*
 @Composable
 internal fun BreadcrumbNavigation(
     path: String,
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    rootLabel: String = "Storage",
+    rootPath: String = "/storage"
 ) {
     val pathParts = path.split("/").filter { it.isNotEmpty() }
     
@@ -38,9 +40,9 @@ internal fun BreadcrumbNavigation(
         // Root
         item {
             BreadcrumbChip(
-                text = "Storage",
+                text = rootLabel,
                 isLast = pathParts.isEmpty(),
-                onClick = { onNavigate("/storage") }
+                onClick = { onNavigate(rootPath) }
             )
         }
         

@@ -1,5 +1,8 @@
 package com.universalmedialibrary.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.cleverferret.core.designsystem.minScalableHeight
+
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -217,7 +220,8 @@ fun QuickAccessCard(
 ) {
     Card(
         modifier = modifier
-            .height(100.dp)
+            .minScalableHeight(100.dp)
+            .height(IntrinsicSize.Min)
             .clickable(onClick = onClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         shape = RoundedCornerShape(12.dp)

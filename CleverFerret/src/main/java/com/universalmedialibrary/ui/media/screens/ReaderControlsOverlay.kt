@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cleverferret.core.designsystem.EllipsizedText
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 import kotlinx.coroutines.launch
@@ -66,14 +67,14 @@ internal fun ReaderControlsOverlay(
                 }
                 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    EllipsizedText(
                         text = state.bookTitle,
                         style = MediaTypography.TitleSmall,
                         color = MediaColors.TextPrimary,
                         maxLines = 1
                     )
                     state.currentChapter?.title?.let { chapter ->
-                        Text(
+                        EllipsizedText(
                             text = chapter,
                             style = MediaTypography.LabelSmall,
                             color = MediaColors.TextSecondary,

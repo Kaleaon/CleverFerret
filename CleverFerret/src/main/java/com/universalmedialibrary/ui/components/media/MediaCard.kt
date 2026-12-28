@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.components.media
 
+import com.cleverferret.core.designsystem.minScalableHeight
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -564,7 +566,7 @@ private fun LibraryMediaCardContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .minScalableHeight(120.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
