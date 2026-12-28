@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Junction table for many-to-many relationship between items and collections
@@ -11,6 +12,7 @@ import androidx.room.PrimaryKey
  * Allows any media item to belong to multiple collections, and collections
  * can contain multiple items with custom ordering.
  */
+@Serializable
 @Entity(
     tableName = "item_collections",
     foreignKeys = [

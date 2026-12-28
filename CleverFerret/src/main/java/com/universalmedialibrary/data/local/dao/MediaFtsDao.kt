@@ -56,7 +56,7 @@ interface MediaFtsDao {
         SELECT mi.*
         FROM media_items mi
         JOIN media_fts fts ON mi.itemId = fts.rowid AND fts.item_source = 'LOCAL'
-        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId
+        LEFT JOIN metadata_common mc ON mi.itemId = mc.itemId AND mc.isVerified = 1
         WHERE media_fts MATCH :query
         AND (:mediaTypes IS NULL OR mi.mediaType IN (:mediaTypes))
         AND (:minRating IS NULL OR mc.rating >= :minRating OR mc.userRating >= :minRating)

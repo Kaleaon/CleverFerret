@@ -1,10 +1,12 @@
 package com.universalmedialibrary.services.comic
 
 import android.util.Xml
+import com.universalmedialibrary.services.FileSafetyGuardrail
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlSerializer
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.StringWriter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -36,40 +38,85 @@ class ComicInfoHandler @Inject constructor() {
     }
     
     /**
-     * Write ComicInfo.xml to a CBZ file
+     * Write ComicInfo.xml to a CBZ file using staged validation and atomic replacement.
      */
     fun writeToCBZ(cbzPath: String, comicInfo: ComicInfo) {
+        writeToCBZInternal(cbzPath = cbzPath, comicInfo = comicInfo)
+    }
+
+    internal fun writeToCBZInternal(
+        cbzPath: String,
+        comicInfo: ComicInfo,
+        renameOp: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+        stagingHook: (File) -> Unit = {}
+    ) {
+        val targetFile = File(cbzPath)
+        val parentDir = targetFile.parentFile
+            ?: throw IOException("Failed to write ComicInfo.xml: Invalid CBZ path $cbzPath")
+        var stagedFile: File? = null
         try {
             val xml = generateComicInfoXml(comicInfo)
-            val tempFile = File.createTempFile("comic", ".cbz")
-            
-            // Create new ZIP with ComicInfo.xml
-            ZipOutputStream(FileOutputStream(tempFile)).use { zipOut ->
-                // Copy existing entries except ComicInfo.xml
-                ZipFile(cbzPath).use { zipIn ->
-                    zipIn.entries().asSequence()
-                        .filter { it.name != "ComicInfo.xml" }
-                        .forEach { entry ->
-                            zipOut.putNextEntry(ZipEntry(entry.name))
-                            zipIn.getInputStream(entry).use { inputStream ->
-                                inputStream.copyTo(zipOut)
-                            }
-                            zipOut.closeEntry()
-                        }
-                }
-                
-                // Add new ComicInfo.xml
-                zipOut.putNextEntry(ZipEntry("ComicInfo.xml"))
-                zipOut.write(xml.toByteArray())
-                zipOut.closeEntry()
-            }
-            
-            // Replace original file
-            File(cbzPath).delete()
-            tempFile.renameTo(File(cbzPath))
+            val tempFile = File.createTempFile(".comicinfo_", ".cbz.tmp", parentDir)
+            stagedFile = tempFile
+
+            writeStagedCbz(targetFile, tempFile, xml)
+            stagingHook(tempFile)
+
+            val replaceResult = FileSafetyGuardrail.atomicReplaceFile(
+                stagedFile = tempFile,
+                targetFile = targetFile,
+                validateStaged = ::isValidCbzArchive,
+                renameOp = renameOp
+            )
+            replaceResult.getOrThrow()
         } catch (e: Exception) {
-            throw Exception("Failed to write ComicInfo.xml: ${e.message}", e)
+            stagedFile?.let { file ->
+                if (file.exists()) runCatching { file.delete() }
+            }
+            throw IOException("Failed to write ComicInfo.xml: ${e.message}", e)
         }
+    }
+
+    private fun writeStagedCbz(sourceFile: File, tempFile: File, xml: String) {
+        ZipOutputStream(FileOutputStream(tempFile)).use { zipOut ->
+            copyExistingZipEntries(sourceFile, zipOut)
+            zipOut.putNextEntry(ZipEntry("ComicInfo.xml"))
+            zipOut.write(xml.toByteArray(Charsets.UTF_8))
+            zipOut.closeEntry()
+        }
+    }
+
+    private fun copyExistingZipEntries(sourceFile: File, zipOut: ZipOutputStream) {
+        ZipFile(sourceFile).use { zipIn ->
+            zipIn.entries().asSequence()
+                .filter { it.name != "ComicInfo.xml" }
+                .forEach { entry ->
+                    zipOut.putNextEntry(ZipEntry(entry.name))
+                    zipIn.getInputStream(entry).use { inputStream ->
+                        inputStream.copyTo(zipOut)
+                    }
+                    zipOut.closeEntry()
+                }
+        }
+    }
+
+    internal fun isValidCbzArchive(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return false
+        return runCatching {
+            ZipFile(file).use { zip ->
+                val infoEntry = zip.getEntry("ComicInfo.xml") ?: return@use false
+                val hasInfoContent = zip.getInputStream(infoEntry).use { stream ->
+                    stream.readBytes().isNotEmpty()
+                }
+                if (!hasInfoContent) return@use false
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    zip.getInputStream(entry).use { it.read() }
+                }
+                true
+            }
+        }.getOrDefault(false)
     }
     
     /**

@@ -10,10 +10,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,7 +24,9 @@ import javax.inject.Singleton
  */
 @Singleton
 class BookMetadataService @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val centralizedApiClient: CentralizedMetadataApiClient,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) {
     private val json = Json { 
         ignoreUnknownKeys = true 
@@ -45,9 +43,6 @@ class BookMetadataService @Inject constructor(
         
         // Google Books endpoints (like Calibre's google.py)
         private const val GOOGLE_BOOKS_API = "https://www.googleapis.com/books/v1/volumes"
-        
-        // Timeout in milliseconds
-        private const val TIMEOUT = 15000
     }
     
     /**
@@ -58,8 +53,14 @@ class BookMetadataService @Inject constructor(
         isbn: String? = null,
         title: String? = null,
         authors: List<String>? = null,
-        filename: String? = null
+        filename: String? = null,
+        isUserInitiated: Boolean = true
     ): ScrapedBookMetadata? = withContext(Dispatchers.IO) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = isUserInitiated)) {
+            Log.d(TAG, "Skipping remote book metadata lookup due to privacy/offline policy")
+            return@withContext null
+        }
+
         Log.d(TAG, "Fetching metadata - ISBN: $isbn, Title: $title, Authors: $authors")
         
         // Extract info from filename if no other data
@@ -451,27 +452,15 @@ class BookMetadataService @Inject constructor(
     }
     
     private fun makeHttpRequest(urlString: String): String? {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlString)
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = TIMEOUT
-            connection.readTimeout = TIMEOUT
-            connection.setRequestProperty("User-Agent", "CleverFerret/1.0 (Android; Ebook Manager)")
-            
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = reader.readText()
-                reader.close()
-                return response
-            }
+        return try {
+            centralizedApiClient.executeGet(urlString)
+        } catch (e: OfflineModeBlockedException) {
+            Log.d(TAG, "Blocked book metadata HTTP request while Offline-only mode is active: $urlString", e)
+            null
         } catch (e: Exception) {
             Log.e(TAG, "HTTP request failed: $urlString", e)
-        } finally {
-            connection?.disconnect()
+            null
         }
-        return null
     }
 }
 

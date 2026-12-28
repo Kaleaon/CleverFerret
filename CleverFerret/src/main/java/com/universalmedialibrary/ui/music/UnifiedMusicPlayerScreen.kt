@@ -1,9 +1,11 @@
 package com.universalmedialibrary.ui.music
 
+import com.universalmedialibrary.utils.media.formatAsMediaTime
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.music.PlaylistMode
+import com.universalmedialibrary.ui.components.BookmarksDialog
 import com.universalmedialibrary.ui.icons.PhosphorIcons
+import com.universalmedialibrary.ui.media.theme.MediaSpacing
 import com.universalmedialibrary.ui.music.components.CreatePlaylistDialog
 import com.universalmedialibrary.ui.player.SyncedLyricsDisplay
 import com.universalmedialibrary.ui.player.SyncedLyricsViewModel
@@ -30,15 +34,19 @@ import kotlinx.coroutines.isActive
  * - Audio metadata and track details views
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @Composable
 fun UnifiedMusicPlayerScreen(
     onNavigateBack: () -> Unit,
     onNavigateToQueue: () -> Unit,
     onNavigateToAlbum: (String) -> Unit = {},
     onNavigateToVisualizer: () -> Unit = {},
+    playerType: String = "music",
+    mediaId: String? = null,
     viewModel: MusicPlayerViewModel = hiltViewModel(),
     lyricsViewModel: SyncedLyricsViewModel = hiltViewModel()
 ) {
+    val isAudiobookMode = playerType.equals("audiobook", ignoreCase = true)
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
@@ -48,8 +56,14 @@ fun UnifiedMusicPlayerScreen(
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
     val equalizerPreset by viewModel.equalizerPreset.collectAsStateWithLifecycle()
+    val voiceBoostEnabled by viewModel.voiceBoostEnabled.collectAsStateWithLifecycle()
+    val voiceBoostGainMb by viewModel.voiceBoostGainMb.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+    val hasSavedBookSpeed by viewModel.hasSavedBookSpeed.collectAsStateWithLifecycle()
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val audioPlaybackPreferences by viewModel.audioPlaybackPreferences.collectAsStateWithLifecycle()
     val lyricsUiState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
 
     var currentPosition by remember { mutableLongStateOf(0L) }
@@ -60,13 +74,32 @@ fun UnifiedMusicPlayerScreen(
     var showVolumeDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
+    var showChaptersSheet by remember { mutableStateOf(false) }
+    var showSkipIntervalsSheet by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showTrackDetailsDialog by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
 
+    val activeChapterIndex = remember(chapters, currentPosition, currentTrack?.id) {
+        viewModel.getActiveChapterIndex(currentPosition)
+    }
+    val activeChapter = chapters.getOrNull(activeChapterIndex)
+
+    LaunchedEffect(isAudiobookMode) {
+        viewModel.setAudiobookMode(isAudiobookMode)
+    }
+
+    LaunchedEffect(mediaId) {
+        val requestedId = mediaId?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        viewModel.setAudiobookMode(isAudiobookMode)
+        viewModel.loadAndPlayMediaById(requestedId)
+    }
+
     LaunchedEffect(currentTrack?.id) {
         if (currentTrack != null) {
+            currentPosition = viewModel.getCurrentPosition()
             viewModel.loadEnhancedMetadata()
         }
     }
@@ -117,10 +150,35 @@ fun UnifiedMusicPlayerScreen(
                         }
                     }
                     
-                    com.universalmedialibrary.ui.visualizer.VisualizerButton(
-                        onClick = onNavigateToVisualizer
-                    )
-                    
+                    if (isAudiobookMode) {
+                        IconButton(onClick = { showChaptersSheet = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Chapters"
+                            )
+                        }
+                        IconButton(onClick = { showBookmarksDialog = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (bookmarks.isNotEmpty()) {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ) {
+                                            Text("${bookmarks.size}")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = "Bookmarks")
+                            }
+                        }
+                    } else {
+                        com.universalmedialibrary.ui.visualizer.VisualizerButton(
+                            onClick = onNavigateToVisualizer
+                        )
+                    }
+
                     if (sleepTimerState.isActive) {
                         IconButton(onClick = { showSleepTimerDialog = true }) {
                             BadgedBox(
@@ -163,6 +221,32 @@ fun UnifiedMusicPlayerScreen(
                                 },
                                 leadingIcon = { Icon(Icons.Default.Add, null) }
                             )
+                            if (isAudiobookMode) {
+                                DropdownMenuItem(
+                                    text = { Text("Chapters") },
+                                    onClick = {
+                                        showChaptersSheet = true
+                                        showMoreMenu = false
+                                    },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Skip Intervals") },
+                                    onClick = {
+                                        showSkipIntervalsSheet = true
+                                        showMoreMenu = false
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Tune, null) }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Bookmarks") },
+                                onClick = {
+                                    showBookmarksDialog = true
+                                    showMoreMenu = false
+                                },
+                                leadingIcon = { Icon(Icons.Default.Bookmark, null) }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Sleep Timer") },
                                 onClick = {
@@ -181,19 +265,45 @@ fun UnifiedMusicPlayerScreen(
         }
     ) { paddingValues ->
         if (currentTrack != null) {
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+            val backgroundBrush = remember(surfaceColor, surfaceVariantColor) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        surfaceColor,
+                        surfaceVariantColor.copy(alpha = 0.3f)
+                    )
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            )
-                        )
-                    )
+                    .background(brush = backgroundBrush)
             ) {
+                val isTimedSleepTimerActive = sleepTimerState.isActive && !sleepTimerState.isEndOfChapter
+                val showShakeToExtendPill = isTimedSleepTimerActive &&
+                    audioPlaybackPreferences.shakeToExtendEnabled &&
+                    viewModel.isShakeToExtendAvailable
+                if (showShakeToExtendPill) {
+                    AssistChip(
+                        onClick = { showSleepTimerDialog = true },
+                        label = {
+                            Text("Shake to extend (+${audioPlaybackPreferences.shakeExtendMinutes}m)")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Vibration,
+                                contentDescription = null,
+                                modifier = Modifier.size(AssistChipDefaults.IconSize)
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = MediaSpacing.SM)
+                    )
+                }
+
                 currentTrack?.let { track ->
                     AlbumArtSection(
                         track = track,
@@ -209,12 +319,22 @@ fun UnifiedMusicPlayerScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 currentTrack?.let { track ->
-                    EnhancedTrackInfoSection(
-                        track = track,
-                        metadata = currentTrackMetadata,
-                        onShowDetails = { showTrackDetailsDialog = true },
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                    )
+                    if (isAudiobookMode) {
+                        AudiobookTrackInfoSection(
+                            track = track,
+                            activeChapter = activeChapter,
+                            activeChapterIndex = activeChapterIndex,
+                            onOpenChapters = { showChaptersSheet = true },
+                            modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                        )
+                    } else {
+                        EnhancedTrackInfoSection(
+                            track = track,
+                            metadata = currentTrackMetadata,
+                            onShowDetails = { showTrackDetailsDialog = true },
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -239,12 +359,12 @@ fun UnifiedMusicPlayerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = formatTime(currentPosition),
+                            text = currentPosition.formatAsMediaTime(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = formatTime(currentTrack?.duration ?: 0L),
+                            text = currentTrack?.duration.formatAsMediaTime(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -253,88 +373,128 @@ fun UnifiedMusicPlayerScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                EnhancedControlButtonsSection(
-                    isPlaying = playbackState.isPlaying,
-                    playlistMode = playlistMode,
-                    canSkipPrevious = true,
-                    canSkipNext = queue.size > 1,
-                    onPlayPause = viewModel::togglePlayPause,
-                    onSkipPrevious = viewModel::skipToPrevious,
-                    onSkipNext = viewModel::skipToNext,
-                    onSeekBackward = { viewModel.seekBackward() },
-                    onSeekForward = { viewModel.seekForward() },
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onToggleRepeat = viewModel::toggleRepeat,
-                    isFavorite = isFavorite,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+                if (isAudiobookMode) {
+                    AudiobookTransportControls(
+                        isPlaying = playbackState.isPlaying,
+                        skipBackwardSec = audioPlaybackPreferences.skipBackwardIntervalSec,
+                        skipForwardSec = audioPlaybackPreferences.skipForwardIntervalSec,
+                        canSkipPreviousChapter = true,
+                        canSkipNextChapter = activeChapterIndex < chapters.lastIndex || queue.size > 1,
+                        onPreviousChapter = {
+                            viewModel.previousChapter(currentPosition)?.let { currentPosition = it }
+                        },
+                        onSkipBackward = {
+                            viewModel.seekBackward()
+                            currentPosition = viewModel.getCurrentPosition()
+                        },
+                        onPlayPause = viewModel::togglePlayPause,
+                        onSkipForward = {
+                            viewModel.seekForward()
+                            currentPosition = viewModel.getCurrentPosition()
+                        },
+                        onNextChapter = {
+                            viewModel.nextChapter(currentPosition)?.let { currentPosition = it }
+                        },
+                        modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(MediaSpacing.MD))
 
-                CompactSecondaryControls(
-                    volume = volume,
-                    speed = playbackSpeed,
-                    onVolumeClick = { showVolumeDialog = true },
-                    onSpeedClick = { showSpeedDialog = true },
-                    onEqualizerClick = { showEqualizerDialog = true },
-                    onShareClick = viewModel::shareTrack,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+                    AudiobookSecondaryControls(
+                        playbackSpeed = playbackSpeed,
+                        hasSavedBookSpeed = hasSavedBookSpeed,
+                        skipSilenceEnabled = audioPlaybackPreferences.skipSilence,
+                        sleepTimerActive = sleepTimerState.isActive,
+                        onSpeedClick = { showSpeedDialog = true },
+                        onToggleSkipSilence = viewModel::toggleSkipSilence,
+                        onIntervalsClick = { showSkipIntervalsSheet = true },
+                        onSleepTimerClick = { showSleepTimerDialog = true },
+                        modifier = Modifier.padding(horizontal = MediaSpacing.XL)
+                    )
+                } else {
+                    EnhancedControlButtonsSection(
+                        isPlaying = playbackState.isPlaying,
+                        playlistMode = playlistMode,
+                        canSkipPrevious = true,
+                        canSkipNext = queue.size > 1,
+                        onPlayPause = viewModel::togglePlayPause,
+                        onSkipPrevious = viewModel::skipToPrevious,
+                        onSkipNext = viewModel::skipToNext,
+                        onSeekBackward = { viewModel.seekBackward() },
+                        onSeekForward = { viewModel.seekForward() },
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onToggleRepeat = viewModel::toggleRepeat,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { showLyrics = !showLyrics }) {
-                        Icon(
-                            imageVector = if (showLyrics) Icons.Default.MusicNote else Icons.Default.Lyrics,
-                            contentDescription = "Lyrics"
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (showLyrics) "Hide Lyrics" else "Show Lyrics")
-                    }
+                    CompactSecondaryControls(
+                        volume = volume,
+                        speed = playbackSpeed,
+                        onVolumeClick = { showVolumeDialog = true },
+                        onSpeedClick = { showSpeedDialog = true },
+                        onEqualizerClick = { showEqualizerDialog = true },
+                        onShareClick = viewModel::shareTrack,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
 
-                    if (showLyrics) {
-                        if (lyricsUiState.isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showLyrics = !showLyrics }) {
+                            Icon(
+                                imageVector = if (showLyrics) Icons.Default.MusicNote else Icons.Default.Lyrics,
+                                contentDescription = "Lyrics"
                             )
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    if (currentTrack != null) {
-                                        lyricsViewModel.refreshLyrics()
-                                    }
-                                },
-                                enabled = currentTrack != null
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Refresh Lyrics")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (showLyrics) "Hide Lyrics" else "Show Lyrics")
+                        }
+
+                        if (showLyrics) {
+                            if (lyricsUiState.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        if (currentTrack != null) {
+                                            lyricsViewModel.refreshLyrics()
+                                        }
+                                    },
+                                    enabled = currentTrack != null
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Lyrics")
+                                }
                             }
                         }
                     }
-                }
 
-                if (showLyrics) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ElevatedCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 260.dp)
-                            .padding(horizontal = 24.dp)
-                    ) {
-                        SyncedLyricsDisplay(
-                            track = currentTrack,
-                            currentPositionMs = currentPosition,
-                            modifier = Modifier.fillMaxSize(),
-                            viewModel = lyricsViewModel
-                        )
+                    if (showLyrics) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ElevatedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 260.dp)
+                                .padding(horizontal = 24.dp)
+                        ) {
+                            SyncedLyricsDisplay(
+                                track = currentTrack,
+                                currentPositionMs = currentPosition,
+                                modifier = Modifier.fillMaxSize(),
+                                viewModel = lyricsViewModel
+                            )
+                        }
                     }
                 }
 
@@ -401,14 +561,68 @@ fun UnifiedMusicPlayerScreen(
         EqualizerDialog(
             currentPreset = equalizerPreset,
             onPresetSelected = viewModel::setEqualizerPreset,
-            onDismiss = { showEqualizerDialog = false }
+            onDismiss = { showEqualizerDialog = false },
+            voiceBoostEnabled = voiceBoostEnabled,
+            voiceBoostGainMb = voiceBoostGainMb,
+            onVoiceBoostEnabledChange = viewModel::setVoiceBoostEnabled,
+            onVoiceBoostGainChange = viewModel::setVoiceBoostGainMb
         )
     }
 
     if (showSleepTimerDialog) {
         SleepTimerDialog(
             onTimerSet = viewModel::startSleepTimer,
-            onDismiss = { showSleepTimerDialog = false }
+            onDismiss = { showSleepTimerDialog = false },
+            sleepTimerState = sleepTimerState,
+            onAddTime = viewModel::addSleepTimerMinutes,
+            onCancelTimer = viewModel::stopSleepTimer,
+            shakeConfig = ShakeToExtendConfig(
+                enabled = audioPlaybackPreferences.shakeToExtendEnabled,
+                extendMinutes = audioPlaybackPreferences.shakeExtendMinutes,
+                isSensorAvailable = viewModel.isShakeToExtendAvailable,
+                onEnabledChange = viewModel::setShakeToExtendEnabled,
+                onExtendMinutesChange = viewModel::setShakeExtendMinutes
+            )
+        )
+    }
+
+    if (showChaptersSheet) {
+        AudiobookChapterListSheet(
+            chapters = chapters,
+            activeChapterIndex = activeChapterIndex,
+            onChapterSelected = { index ->
+                viewModel.selectChapter(index)?.let { targetPos ->
+                    currentPosition = targetPos
+                }
+            },
+            onDismiss = { showChaptersSheet = false }
+        )
+    }
+
+    if (showSkipIntervalsSheet) {
+        SkipIntervalsBottomSheet(
+            skipBackwardSec = audioPlaybackPreferences.skipBackwardIntervalSec,
+            skipForwardSec = audioPlaybackPreferences.skipForwardIntervalSec,
+            onSkipBackwardSelected = viewModel::setSkipBackwardIntervalSec,
+            onSkipForwardSelected = viewModel::setSkipForwardIntervalSec,
+            onDismiss = { showSkipIntervalsSheet = false }
+        )
+    }
+
+    if (showBookmarksDialog) {
+        BookmarksDialog(
+            bookmarks = bookmarks,
+            onBookmarkSelect = { bookmark ->
+                currentPosition = bookmark.position
+                viewModel.jumpToBookmark(bookmark)
+            },
+            onBookmarkDelete = { bookmark ->
+                viewModel.deleteBookmark(bookmark.bookmarkId)
+            },
+            onDismiss = { showBookmarksDialog = false },
+            onAddBookmark = { note ->
+                viewModel.addBookmark(note)
+            }
         )
     }
 
@@ -446,11 +660,4 @@ fun UnifiedMusicPlayerScreen(
             }
         )
     }
-}
-
-private fun formatTime(timeMs: Long): String {
-    val totalSeconds = timeMs / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
 }

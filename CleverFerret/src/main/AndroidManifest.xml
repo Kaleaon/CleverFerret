@@ -34,17 +34,29 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     
+    <!-- Custom permission for isolated plugin service binding -->
+    <permission android:name="com.universalmedialibrary.permission.BIND_PLUGIN_SERVICE" android:protectionLevel="normal" />
+    <uses-permission android:name="com.universalmedialibrary.permission.BIND_PLUGIN_SERVICE" />
+    
     <!-- Android Auto - MEDIA_CONTENT_CONTROL removed as it's only granted to system apps -->
+
+    <!-- Package visibility for Poweramp ContentProvider catalog sync (Android 11+) -->
+    <queries>
+        <package android:name="com.maxmpz.audioplayer" />
+        <provider android:authorities="com.maxmpz.audioplayer.data" />
+    </queries>
 
     <application
         android:name=".CleverFerretApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.CleverFerretMediaLibrary"
         android:networkSecurityConfig="@xml/network_security_config"
-        tools:targetApi="30">
+        tools:targetApi="31">
 
         <!-- FileProvider for secure widget artwork sharing -->
         <provider
@@ -164,6 +176,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <service
+            android:name=".services.tts.TextToSpeechForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
             android:name=".services.media.MediaNotificationService"
             android:enabled="true"
             android:exported="true"
@@ -177,6 +193,17 @@
             android:name=".services.MediaScannerService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Isolated Out-of-process Plugin Service Host -->
+        <service
+            android:name=".api.plugin.grpc.IsolatedPluginServiceHost"
+            android:exported="true"
+            android:process=":isolated_plugin"
+            android:permission="com.universalmedialibrary.permission.BIND_PLUGIN_SERVICE">
+            <intent-filter>
+                <action android:name="com.universalmedialibrary.api.plugin.BIND_ISOLATED_PLUGIN" />
+            </intent-filter>
+        </service>
         
         <!-- App widgets are declared in src/debug and src/release manifests. -->
 
