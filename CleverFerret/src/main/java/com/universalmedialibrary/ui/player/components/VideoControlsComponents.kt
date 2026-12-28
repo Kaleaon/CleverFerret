@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.ui.viewer.common.VideoSettings
 import java.util.Locale
+import com.cleverferret.core.designsystem.minScalableHeight
 
 @Composable
 fun TopControlsBar(
@@ -32,7 +33,7 @@ fun TopControlsBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(80.dp)
+            .minScalableHeight(80.dp)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(

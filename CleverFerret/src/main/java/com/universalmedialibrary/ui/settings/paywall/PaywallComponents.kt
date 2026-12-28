@@ -54,6 +54,7 @@ import com.universalmedialibrary.ui.components.AppCornerRadius
 import com.universalmedialibrary.ui.components.AppElevation
 import com.universalmedialibrary.ui.components.AppSizes
 import com.universalmedialibrary.ui.components.AppSpacing
+import com.cleverferret.core.designsystem.minScalableHeight
 
 private const val OUTLINE_ALPHA = 0.4f
 private const val BADGE_BG_ALPHA = 0.2f
@@ -542,7 +543,7 @@ fun RestorePurchasesButton(
         onClick = action,
         modifier = modifier
             .fillMaxWidth()
-            .height(AppSizes.ButtonHeightLarge),
+            .minScalableHeight(AppSizes.ButtonHeightLarge),
         shape = RoundedCornerShape(AppCornerRadius.Full),
         enabled = enabled && !isProcessing
     ) {
@@ -714,7 +715,7 @@ private fun PaywallPlansAndActions(
         onClick = { uiState.selectedProductId?.let(actions.onBuy) },
         modifier = Modifier
             .fillMaxWidth()
-            .height(AppSizes.ButtonHeightLarge),
+            .minScalableHeight(AppSizes.ButtonHeightLarge),
         shape = RoundedCornerShape(AppCornerRadius.Full),
         enabled = uiState.selectedProductId != null &&
             uiState.products.isNotEmpty() &&

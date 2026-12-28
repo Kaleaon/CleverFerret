@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.media.screens
 
+import com.cleverferret.core.designsystem.minScalableHeight
+
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -36,7 +38,8 @@ internal fun CategoryCard(
     Surface(
         modifier = Modifier
             .width(120.dp)
-            .height(80.dp)
+            .minScalableHeight(80.dp)
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(MediaCorners.MD))
             .clickable(onClick = onClick),
         color = category.color.copy(alpha = 0.3f)

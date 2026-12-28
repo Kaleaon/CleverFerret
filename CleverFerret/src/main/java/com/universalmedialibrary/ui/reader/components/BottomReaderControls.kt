@@ -38,6 +38,7 @@ import com.universalmedialibrary.ui.viewer.common.ReadingDirection
 import com.universalmedialibrary.ui.viewer.common.ReadingMode
 import com.universalmedialibrary.ui.viewer.common.TextAlignment
 import com.universalmedialibrary.ui.viewer.common.ViewerSettings
+import com.cleverferret.core.designsystem.minScalableHeight
 
 @Composable
 fun BottomReaderControls(
@@ -55,7 +56,7 @@ fun BottomReaderControls(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(100.dp)
+            .minScalableHeight(100.dp)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(

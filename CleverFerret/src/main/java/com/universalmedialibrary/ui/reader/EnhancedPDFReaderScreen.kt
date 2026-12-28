@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.components.AppSpacing
+import androidx.compose.ui.text.style.TextOverflow
 
 private const val PDF_MIN_ZOOM = 0.5f
 private const val PDF_MAX_ZOOM = 5f
@@ -321,6 +322,7 @@ fun EnhancedPDFReaderScreen(
                             Text(
                                 text = uiState.documentTitle.ifEmpty { "PDF Document" },
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(

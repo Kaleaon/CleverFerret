@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.data.local.entity.CustomFontEntity
 import com.universalmedialibrary.data.local.entity.ReaderSettings
 import java.util.Locale
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * Reader Settings Screen
@@ -199,7 +200,7 @@ private fun PreviewSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .minScalableHeight(120.dp)
                     .background(Color(android.graphics.Color.parseColor(readerSettings.backgroundColor)))
                     .padding(
                         // Clamp preview margins so text remains visible

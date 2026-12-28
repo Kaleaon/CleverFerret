@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.components.PinAccessDialog
 import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.services.webfiction.*
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Universal tag browser that works for ANY fanfiction site
@@ -605,7 +606,8 @@ private fun StoryResultCard(
                 Text(
                     text = story.description,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 5
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 

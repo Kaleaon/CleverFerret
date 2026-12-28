@@ -100,6 +100,11 @@ jobs:
         python3 scripts/ci/check_compose_semantic_tokens.py \
           --report CleverFerret/build/reports/compose-semantic-tokens-report.txt
 
+    - name: Enforce Compose text clipping and resize-safe layout guard
+      run: |
+        python3 scripts/ci/check_compose_text_clipping.py \
+          --report CleverFerret/build/reports/compose-text-clipping-report.txt
+
     - name: Validate spatial interaction tokens against Ktheme schema
       run: python3 scripts/ci/check_spatial_tokens_consistency.py
 
@@ -132,6 +137,7 @@ jobs:
         name: quality-gate-results
         path: |
           CleverFerret/build/reports/compose-semantic-tokens-report.txt
+          CleverFerret/build/reports/compose-text-clipping-report.txt
           CleverFerret/build/reports/lint-results-*.html
           CleverFerret/build/reports/lint-results-*.xml
           CleverFerret/build/reports/lint-results-*.txt

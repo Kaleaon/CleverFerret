@@ -40,6 +40,7 @@ import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerState
 import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
 import com.universalmedialibrary.ui.reader.typography.WebViewScrollPositionHelper
 import java.util.Locale
+import com.cleverferret.core.designsystem.minScalableHeight
 
 private val SEARCH_RESULTS_MAX_HEIGHT = 280.dp
 private val SEARCH_CONTENT_SPACING = 12.dp
@@ -184,7 +185,7 @@ fun EPUBReaderScreen(
         bottomBar = {
             if (readerState.isLoaded) {
                 BottomAppBar(
-                    modifier = Modifier.height(64.dp)
+                    modifier = Modifier.minScalableHeight(64.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
