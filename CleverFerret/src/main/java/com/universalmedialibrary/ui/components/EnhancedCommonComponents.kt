@@ -12,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.LocalSemanticTheme
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+import com.universalmedialibrary.ui.media.theme.MediaColors
 
 /**
  * Enhanced Common Components with Metallic Styling
@@ -19,6 +23,62 @@ import androidx.compose.ui.unit.dp
  * Additional UI components that complement the existing StateCards.kt
  * Note: EmptyStateCard, InfoBanner, SectionHeader, and StatsCard exist in StateCards.kt
  */
+
+@Immutable
+internal data class BannerColors(
+    val containerColor: Color,
+    val iconColor: Color,
+    val textColor: Color,
+)
+
+internal fun resolveBannerColors(
+    type: BannerType,
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme? = null,
+): BannerColors {
+    val (container, rawContent) = resolveBannerPair(type, colorScheme, semanticTheme)
+    val content = WcagContrastCorrector.resolveAccessibleContentColor(
+        container = container,
+        preferred = rawContent,
+        minContrast = WcagContrastCorrector.MIN_TEXT_CONTRAST,
+    )
+    return BannerColors(
+        containerColor = container,
+        iconColor = content,
+        textColor = content,
+    )
+}
+
+private fun resolveBannerPair(
+    type: BannerType,
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme?,
+): Pair<Color, Color> {
+    if (semanticTheme != null) {
+        val (stateRole, contentRole) = when (type) {
+            BannerType.INFO -> KthemeThemeAdapterV1.SemanticRole.STATE_INFO to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_INFO
+            BannerType.SUCCESS -> KthemeThemeAdapterV1.SemanticRole.STATE_SUCCESS to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_SUCCESS
+            BannerType.WARNING -> KthemeThemeAdapterV1.SemanticRole.STATE_WARNING to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_WARNING
+            BannerType.ERROR -> KthemeThemeAdapterV1.SemanticRole.STATE_ERROR to
+                KthemeThemeAdapterV1.SemanticRole.CONTENT_ERROR
+        }
+        val stateColor = WcagContrastCorrector.parseHexColor(semanticTheme.color(stateRole))
+        val contentColor = WcagContrastCorrector.parseHexColor(semanticTheme.color(contentRole))
+        if (stateColor != null && contentColor != null) {
+            return stateColor to contentColor
+        }
+    }
+    val palette = MediaColors.MediaColorPalette.fromColorScheme(colorScheme)
+    return when (type) {
+        BannerType.INFO -> palette.info to palette.onInfo
+        BannerType.SUCCESS -> palette.success to palette.onSuccess
+        BannerType.WARNING -> palette.warning to palette.onWarning
+        BannerType.ERROR -> palette.error to palette.onError
+    }
+}
 
 /**
  * Enhanced Info Banner - dismissible notification/message banner with types
@@ -32,7 +92,12 @@ fun DismissibleInfoBanner(
     modifier: Modifier = Modifier
 ) {
     var visible by remember { mutableStateOf(true) }
-    
+    val colorScheme = MaterialTheme.colorScheme
+    val semanticTheme = LocalSemanticTheme.current
+    val bannerColors = remember(type, colorScheme, semanticTheme) {
+        resolveBannerColors(type, colorScheme, semanticTheme)
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = expandVertically() + fadeIn(),
@@ -42,9 +107,7 @@ fun DismissibleInfoBanner(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = type.backgroundColor
-            ),
+            colors = CardDefaults.cardColors(containerColor = bannerColors.containerColor),
             shape = RoundedCornerShape(8.dp)
         ) {
             Row(
@@ -56,19 +119,19 @@ fun DismissibleInfoBanner(
                 Icon(
                     imageVector = type.icon,
                     contentDescription = "Media image",
-                    tint = type.iconColor,
+                    tint = bannerColors.iconColor,
                     modifier = Modifier.size(24.dp)
                 )
-                
+
                 Spacer(modifier = Modifier.width(12.dp))
-                
+
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = type.textColor,
+                    color = bannerColors.textColor,
                     modifier = Modifier.weight(1f)
                 )
-                
+
                 if (dismissible) {
                     IconButton(
                         onClick = {
@@ -79,7 +142,7 @@ fun DismissibleInfoBanner(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Dismiss",
-                            tint = type.iconColor
+                            tint = bannerColors.iconColor
                         )
                     }
                 }
@@ -99,27 +162,27 @@ enum class BannerType(
 ) {
     INFO(
         icon = Icons.Default.Info,
-        backgroundColor = Color(0xFF1976D2),
-        iconColor = Color.White,
-        textColor = Color.White
+        backgroundColor = MediaColors.Info,
+        iconColor = MediaColors.OnInfo,
+        textColor = MediaColors.OnInfo
     ),
     SUCCESS(
         icon = Icons.Default.CheckCircle,
-        backgroundColor = Color(0xFF388E3C),
-        iconColor = Color.White,
-        textColor = Color.White
+        backgroundColor = MediaColors.Success,
+        iconColor = MediaColors.OnSuccess,
+        textColor = MediaColors.OnSuccess
     ),
     WARNING(
         icon = Icons.Default.Warning,
-        backgroundColor = Color(0xFFF57C00),
-        iconColor = Color.White,
-        textColor = Color.White
+        backgroundColor = MediaColors.Warning,
+        iconColor = MediaColors.OnWarning,
+        textColor = MediaColors.OnWarning
     ),
     ERROR(
         icon = Icons.Default.Error,
-        backgroundColor = Color(0xFFD32F2F),
-        iconColor = Color.White,
-        textColor = Color.White
+        backgroundColor = MediaColors.Error,
+        iconColor = MediaColors.OnError,
+        textColor = MediaColors.OnError
     )
 }
 

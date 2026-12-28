@@ -9,12 +9,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.ui.theme.*
+
+internal fun resolveAncientButtonContentColor(
+    metalPrimary: Color,
+    colorScheme: ColorScheme,
+): Color = WcagContrastCorrector.resolveAccessibleContentColor(
+    container = metalPrimary,
+    preferred = colorScheme.onPrimary,
+    fallbacks = listOf(colorScheme.onSurface, colorScheme.surface),
+    minContrast = WcagContrastCorrector.MIN_TEXT_CONTRAST,
+)
 
 /**
  * Ancient Architect Button - Enhanced button with metallic gradient and geometric shape
@@ -40,18 +51,25 @@ fun AncientArchitectButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val metallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.linearGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     Button(
         onClick = onClick,
         modifier = modifier
             .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        ancientColors.metal.primaryLight,
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                ),
+                brush = metallicBrush,
                 shape = shape
             ),
         enabled = enabled,
@@ -76,25 +94,30 @@ fun AncientArchitectPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val colorScheme = MaterialTheme.colorScheme
+    val resolvedContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
     
     Button(
         onClick = onClick,
         modifier = modifier
-            .drawBehind {
-                // Metallic gradient background
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            ancientColors.metal.primaryLight,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryDark,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryLight
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, size.height)
-                    )
+            .drawWithCache {
+                val metallicBrush = Brush.linearGradient(
+                    colors = listOf(
+                        ancientColors.metal.primaryLight,
+                        ancientColors.metal.primary,
+                        ancientColors.metal.primaryDark,
+                        ancientColors.metal.primary,
+                        ancientColors.metal.primaryLight
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
                 )
+                onDrawBehind {
+                    // Metallic gradient background
+                    drawRect(brush = metallicBrush)
+                }
             }
             .border(
                 width = 1.dp,
@@ -105,7 +128,7 @@ fun AncientArchitectPrimaryButton(
         shape = AncientArchitectShapes.beveledMedium,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = Color.Black
+            contentColor = resolvedContentColor
         ),
         elevation = ButtonDefaults.buttonElevation(
             defaultElevation = 4.dp,
@@ -127,18 +150,24 @@ fun AncientArchitectSecondaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val borderBrush = remember(
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.linearGradient(
+            colors = listOf(
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .border(
                 width = 2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                ),
+                brush = borderBrush,
                 shape = AncientArchitectShapes.beveledMedium
             ),
         enabled = enabled,
@@ -164,21 +193,30 @@ fun AncientArchitectIconButton(
     content: @Composable () -> Unit
 ) {
     val ancientColors = ancientArchitectColors()
+    val colorScheme = MaterialTheme.colorScheme
+    val resolvedContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
+    val radialMetallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.radialGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     IconButton(
         onClick = onClick,
         modifier = modifier
             .size(48.dp)
             .clip(AncientArchitectShapes.hexagon)
-            .background(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ancientColors.metal.primaryLight,
-                        ancientColors.metal.primary,
-                        ancientColors.metal.primaryDark
-                    )
-                )
-            )
+            .background(brush = radialMetallicBrush)
             .border(
                 width = 1.dp,
                 color = ancientColors.metal.primaryLight.copy(alpha = 0.6f),
@@ -187,7 +225,7 @@ fun AncientArchitectIconButton(
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent,
-            contentColor = Color.Black
+            contentColor = resolvedContentColor
         ),
         content = content
     )
@@ -208,6 +246,23 @@ fun AncientArchitectFloatingActionButton(
 ) {
     val ancientColors = ancientArchitectColors()
     val glowEnabled = crystalGlowEnabled()
+    val colorScheme = MaterialTheme.colorScheme
+    val defaultContentColor = remember(ancientColors.metal.primary, colorScheme) {
+        resolveAncientButtonContentColor(ancientColors.metal.primary, colorScheme)
+    }
+    val fabMetallicBrush = remember(
+        ancientColors.metal.primaryLight,
+        ancientColors.metal.primary,
+        ancientColors.metal.primaryDark
+    ) {
+        Brush.radialGradient(
+            colors = listOf(
+                ancientColors.metal.primaryLight,
+                ancientColors.metal.primary,
+                ancientColors.metal.primaryDark
+            )
+        )
+    }
     
     Box(
         modifier = modifier
@@ -223,15 +278,7 @@ fun AncientArchitectFloatingActionButton(
             modifier = Modifier
                 .size(56.dp)
                 .clip(shape)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ancientColors.metal.primaryLight,
-                            ancientColors.metal.primary,
-                            ancientColors.metal.primaryDark
-                        )
-                    )
-                )
+                .background(brush = fabMetallicBrush)
                 .border(
                     width = 2.dp,
                     color = ancientColors.crystal.primary.copy(alpha = 0.6f),
@@ -239,7 +286,7 @@ fun AncientArchitectFloatingActionButton(
                 ),
             shape = shape,
             containerColor = if (containerColor == Color.Unspecified) Color.Transparent else containerColor,
-            contentColor = if (contentColor == Color.Unspecified) Color.Black else contentColor,
+            contentColor = if (contentColor == Color.Unspecified) defaultContentColor else contentColor,
             elevation = elevation,
             content = content
         )

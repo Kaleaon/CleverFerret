@@ -9,58 +9,58 @@ could be resolved statically (dynamic targets such as `item.route` are not liste
 
 ## Summary
 
-- Registered routes: 90 current, 45 legacy
-- Resolvable `navigate` calls: 156 (156 reach a current route, 0 reach only a legacy route, 0 match no registered route)
+- Registered routes: 96 current, 45 legacy
+- Resolvable `navigate` calls: 168 (168 reach a current route, 0 reach only a legacy route, 0 match no registered route)
 
 ## Legacy routes
 
 | Route | Replacement | Kind | Registered in | Call sites reaching only legacy |
 | --- | --- | --- | --- | --- |
-| `album/{albumId}` | `MediaRoutes.mediaDetailRoute("album", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:201` | _none_ |
-| `ambient` | `MediaRoutes.AMBIENT_SOUNDS` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:282` | _none_ |
-| `artist/{artistId}` | `MediaRoutes.mediaDetailRoute("artist", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:231` | _none_ |
-| `audio_player/{path}` | `MediaRoutes.audioPlayerRoute("music")` | unclear | `ui/media/navigation/graphs/LegacyRoutes.kt:112` | _none_ |
-| `audioplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("audiobook")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:339` | _none_ |
-| `book_details/{bookId}` | `MediaRoutes.mediaDetailRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:171` | _none_ |
-| `bookshelf` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:50` | _none_ |
-| `collections` | `MediaRoutes.COLLECTIONS` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:304` | _none_ |
-| `comic_reader/{uriString}/{fileName}` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:68` | _none_ |
-| `detail/{itemId}` | `MediaRoutes.mediaDetailRoute(type, id)` | remap | `ui/media/navigation/graphs/LegacyContentRoutes.kt:360` | _none_ |
-| `documentviewer/{mediaId}` | `MediaRoutes.readerRoute("document", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:432` | _none_ |
-| `epub_reader/{path}` | `MediaRoutes.epubReaderRoute(path)` | new-route | `ui/media/navigation/graphs/LegacyRoutes.kt:300` | _none_ |
-| `ereader/{mediaId}` | `MediaRoutes.readerRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:320` | _none_ |
-| `fanfiction_download` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:400` | _none_ |
-| `free_audiobooks` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:228` | _none_ |
+| `album/{albumId}` | `MediaRoutes.mediaDetailRoute("album", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:179` | _none_ |
+| `ambient` | `MediaRoutes.AMBIENT_SOUNDS` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:333` | _none_ |
+| `artist/{artistId}` | `MediaRoutes.mediaDetailRoute("artist", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:196` | _none_ |
+| `audio_player/{path}` | `MediaRoutes.audioPlayerRoute("music")` | unclear | `ui/media/navigation/graphs/LegacyRoutes.kt:115` | _none_ |
+| `audioplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("audiobook")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:319` | _none_ |
+| `book_details/{bookId}` | `MediaRoutes.mediaDetailRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:162` | _none_ |
+| `bookshelf` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:58` | _none_ |
+| `collections` | `MediaRoutes.COLLECTIONS` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:355` | _none_ |
+| `comic_reader/{uriString}/{fileName}` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:76` | _none_ |
+| `detail/{itemId}` | `MediaRoutes.mediaDetailRoute(type, id)` | remap | `ui/media/navigation/graphs/LegacyContentRoutes.kt:418` | _none_ |
+| `documentviewer/{mediaId}` | `MediaRoutes.readerRoute("document", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:426` | _none_ |
+| `epub_reader/{path}` | `MediaRoutes.epubReaderRoute(path)` | new-route | `ui/media/navigation/graphs/LegacyRoutes.kt:271` | _none_ |
+| `ereader/{mediaId}` | `MediaRoutes.readerRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:289` | _none_ |
+| `fanfiction_download` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:445` | _none_ |
+| `free_audiobooks` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:225` | _none_ |
 | `free_media` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:243` | _none_ |
 | `free_music` | `MediaRoutes.MUSIC` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:235` | _none_ |
-| `genre/{genreId}` | `MediaRoutes.libraryRoute("music")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:261` | _none_ |
-| `hivefy_music` | `MediaRoutes.MUSIC` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:137` | _none_ |
-| `library_details/{typeId}` | `MediaRoutes.libraryRoute(type)` | remap | `ui/media/navigation/graphs/LegacyContentRoutes.kt:319` | _none_ |
-| `magazinereader/{mediaId}` | `MediaRoutes.readerRoute("document", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:414` | _none_ |
-| `metabods_tag_browser` | `MediaRoutes.discoveryRoute(type = "WEB_FICTION")` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:121` | _none_ |
-| `metadata_editor/{itemId}` | `MediaRoutes.metadataEditorRoute(id)` | new-route | `ui/media/navigation/graphs/LegacyContentRoutes.kt:391` | _none_ |
-| `music` | `MediaRoutes.MUSIC` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:296` | _none_ |
-| `music_player` | `MediaRoutes.audioPlayerRoute("music")` | redirect | `ui/media/navigation/graphs/LegacyRoutes.kt:76` | _none_ |
-| `musicplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("music")` | redirect | `ui/media/navigation/graphs/LegacyRoutes.kt:383` | _none_ |
-| `opds_catalog` | `MediaRoutes.OPDS_BROWSER` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:145` | _none_ |
-| `otr_series_detail/{seriesTitle}` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:57` | _none_ |
-| `pdf_reader/{path}` | `MediaRoutes.pdfReaderRoute(path)` | new-route | `ui/media/navigation/graphs/LegacyRoutes.kt:308` | _none_ |
-| `podcast_detail/{podcastId}` | `MediaRoutes.mediaDetailRoute("podcast", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:141` | _none_ |
-| `podcast_player/{episodeId}` | `MediaRoutes.audioPlayerRoute("podcast")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:84` | _none_ |
-| `podcastplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("podcast")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:391` | _none_ |
+| `genre/{genreId}` | `MediaRoutes.libraryRoute("music")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:213` | _none_ |
+| `hivefy_music` | `MediaRoutes.MUSIC` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:146` | _none_ |
+| `library_details/{typeId}` | `MediaRoutes.libraryRoute(type)` | remap | `ui/media/navigation/graphs/LegacyContentRoutes.kt:369` | _none_ |
+| `magazinereader/{mediaId}` | `MediaRoutes.readerRoute("document", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:397` | _none_ |
+| `metabods_tag_browser` | `MediaRoutes.discoveryRoute(type = "WEB_FICTION")` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:133` | _none_ |
+| `metadata_editor/{itemId}` | `MediaRoutes.metadataEditorRoute(id)` | new-route | `ui/media/navigation/graphs/LegacyContentRoutes.kt:436` | _none_ |
+| `music` | `MediaRoutes.MUSIC` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:347` | _none_ |
+| `music_player` | `MediaRoutes.audioPlayerRoute("music")` | redirect | `ui/media/navigation/graphs/LegacyRoutes.kt:78` | _none_ |
+| `musicplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("music")` | redirect | `ui/media/navigation/graphs/LegacyRoutes.kt:364` | _none_ |
+| `opds_catalog` | `MediaRoutes.OPDS_BROWSER` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:154` | _none_ |
+| `otr_series_detail/{seriesTitle}` | `(none yet)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:65` | _none_ |
+| `pdf_reader/{path}` | `MediaRoutes.pdfReaderRoute(path)` | new-route | `ui/media/navigation/graphs/LegacyRoutes.kt:279` | _none_ |
+| `podcast_detail/{podcastId}` | `MediaRoutes.mediaDetailRoute("podcast", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:145` | _none_ |
+| `podcast_player/{episodeId}` | `MediaRoutes.audioPlayerRoute("podcast")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:86` | _none_ |
+| `podcastplayer/{mediaId}` | `MediaRoutes.audioPlayerRoute("podcast")` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:373` | _none_ |
 | `podcasts` | `MediaRoutes.PODCASTS` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:249` | _none_ |
-| `radio` | `MediaRoutes.RADIO` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:270` | _none_ |
-| `reader/{mediaId}` | `MediaRoutes.readerRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:281` | _none_ |
-| `reading_statistics` | `(delete)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:210` | _none_ |
-| `storage_browser` | `MediaRoutes.ENHANCED_FILE_BROWSER` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:169` | _none_ |
-| `story_manager` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:86` | _none_ |
-| `universal_tag_browser` | `MediaRoutes.discoveryRoute(type = "WEB_FICTION")` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:129` | _none_ |
-| `video_player/{videoId}` | `MediaRoutes.videoPlayerRoute(id)` | duplicate | `ui/media/navigation/graphs/LegacyRoutes.kt:49` | _none_ |
-| `videoplayer/{mediaId}` | `MediaRoutes.videoPlayerRoute(id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:362` | _none_ |
-| `visualizer` | `MediaRoutes.VISUALIZER` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:276` | _none_ |
-| `web_comic_downloader` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:113` | _none_ |
-| `webfiction_manager` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:78` | _none_ |
-| `webfiction_story/{storyId}` | `MediaRoutes.readerRoute("webfiction", id)` | remap | `ui/media/navigation/graphs/LegacyContentRoutes.kt:94` | _none_ |
+| `radio` | `MediaRoutes.RADIO` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:321` | _none_ |
+| `reader/{mediaId}` | `MediaRoutes.readerRoute("book", id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:241` | _none_ |
+| `reading_statistics` | `(delete)` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:204` | _none_ |
+| `storage_browser` | `MediaRoutes.ENHANCED_FILE_BROWSER` | unclear | `ui/media/navigation/graphs/LegacyContentRoutes.kt:163` | _none_ |
+| `story_manager` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:94` | _none_ |
+| `universal_tag_browser` | `MediaRoutes.discoveryRoute(type = "WEB_FICTION")` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:140` | _none_ |
+| `video_player/{videoId}` | `MediaRoutes.videoPlayerRoute(id)` | duplicate | `ui/media/navigation/graphs/LegacyRoutes.kt:51` | _none_ |
+| `videoplayer/{mediaId}` | `MediaRoutes.videoPlayerRoute(id)` | remap | `ui/media/navigation/graphs/LegacyRoutes.kt:343` | _none_ |
+| `visualizer` | `MediaRoutes.VISUALIZER` | duplicate | `ui/media/navigation/graphs/LegacyContentRoutes.kt:327` | _none_ |
+| `web_comic_downloader` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:125` | _none_ |
+| `webfiction_manager` | `MediaRoutes.WEB_FICTION` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:86` | _none_ |
+| `webfiction_story/{mediaId}` | `MediaRoutes.readerRoute("webfiction", id)` | redirect | `ui/media/navigation/graphs/LegacyContentRoutes.kt:102` | _none_ |
 
 Kinds: `redirect` (already forwards to the live route), `duplicate` (live route hosts the
 same destination), `remap` (live route exists but arguments differ), `new-route` (live
@@ -110,7 +110,7 @@ route added for this migration), `unclear` (needs a decision; see the note in
 - `visualizer`: Same path as the live route. Shadowing: see inventory
 - `web_comic_downloader`: Already redirects
 - `webfiction_manager`: Already redirects
-- `webfiction_story/{storyId}`: Legacy view model reads mediaId, which this route does not supply
+- `webfiction_story/{mediaId}`: Already redirects to the canonical reader; route arguments aligned with ReaderViewModel (mediaId, default mediaType=webfiction)
 
 ### Legacy routes sharing a path with a live route
 
@@ -135,93 +135,99 @@ These would throw `IllegalArgumentException` at runtime. They are tracked in
 
 | Route | Registered in |
 | --- | --- |
-| `activity` | `ui/media/navigation/graphs/MainSectionRoutes.kt:191` |
-| `advanced_effects_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:103` |
-| `ambient` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:155` |
-| `ambient/import` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:257` |
-| `ambient/theme_manager` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:252` |
+| `activity` | `ui/media/navigation/graphs/MainSectionRoutes.kt:203` |
+| `advanced_effects_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:168` |
+| `ambient` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:142` |
+| `ambient/import` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:310` |
+| `ambient/theme_manager` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:304` |
 | `collection/{collectionId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:59` |
-| `collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:45` |
+| `collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:46` |
 | `debug` | `ui/media/navigation/graphs/DebugMenuRoutes.kt:46` |
-| `detail/{mediaType}/{mediaId}` | `ui/media/navigation/graphs/DetailRoutes.kt:45` |
-| `discover` | `ui/media/navigation/graphs/MainSectionRoutes.kt:137` |
-| `discover/podcasts` | `ui/media/navigation/graphs/MainSectionRoutes.kt:151` |
-| `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:73` |
-| `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:83` |
-| `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:158` |
-| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:133` |
-| `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:74` |
-| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:122` |
-| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:149` |
-| `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:263` |
-| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:98` |
-| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:70` |
-| `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:49` |
-| `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:57` |
-| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:57` |
-| `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:61` |
-| `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:49` |
-| `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:110` |
-| `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:131` |
-| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:160` |
-| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:153` |
-| `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:75` |
-| `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:104` |
-| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:81` |
-| `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:169` |
-| `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:115` |
+| `detail/podcast/{podcastId}` | `ui/media/navigation/graphs/DetailRoutes.kt:46` |
+| `detail/{mediaType}/{mediaId}` | `ui/media/navigation/graphs/DetailRoutes.kt:60` |
+| `discover` | `ui/media/navigation/graphs/MainSectionRoutes.kt:143` |
+| `discover/podcasts` | `ui/media/navigation/graphs/MainSectionRoutes.kt:160` |
+| `discover/webfiction` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:60` |
+| `discover/webfiction/{source}` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:70` |
+| `discovery?query={query}&tags={tags}&type={type}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:170` |
+| `document-reader/{uri}/{name}` | `ui/media/navigation/graphs/PlayerRoutes.kt:206` |
+| `enhanced-file-browser` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:77` |
+| `enhanced_search?query={query}&tags={tags}&mediaTypes={mediaTypes}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:127` |
+| `epub-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:229` |
+| `fanfiction_hub` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:316` |
+| `file-browser` | `ui/media/navigation/graphs/SyncImportRoutes.kt:88` |
+| `folder-import` | `ui/media/navigation/graphs/SyncImportRoutes.kt:45` |
+| `home` | `ui/media/navigation/graphs/MainSectionRoutes.kt:51` |
+| `home/see-all/{section}` | `ui/media/navigation/graphs/LibraryRoutes.kt:65` |
+| `import-export` | `ui/media/navigation/graphs/SyncImportRoutes.kt:38` |
+| `landseek` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:64` |
+| `library` | `ui/media/navigation/graphs/LibraryRoutes.kt:57` |
+| `library/music` | `ui/media/navigation/graphs/LibraryRoutes.kt:134` |
+| `library/podcast` | `ui/media/navigation/graphs/LibraryRoutes.kt:159` |
+| `library/radio` | `ui/media/navigation/graphs/LibraryRoutes.kt:251` |
+| `library/webfiction` | `ui/media/navigation/graphs/LibraryRoutes.kt:244` |
+| `library/{mediaType}` | `ui/media/navigation/graphs/LibraryRoutes.kt:83` |
+| `metadata-editor/{itemId}` | `ui/media/navigation/graphs/DetailRoutes.kt:114` |
+| `metadata-review-queue` | `ui/media/navigation/graphs/SyncImportRoutes.kt:61` |
+| `news` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:156` |
+| `not-found?path={path}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:121` |
 | `onboarding` | `ui/media/navigation/graphs/OnboardingLandseekRoutes.kt:45` |
-| `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:46` |
-| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:160` |
-| `player/audio/{playerType}` | `ui/media/navigation/graphs/PlayerRoutes.kt:87` |
-| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:104` |
-| `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:45` |
-| `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:197` |
-| `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:183` |
-| `settings` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:15` |
-| `settings/about` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:228` |
-| `settings/api` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:23` |
-| `settings/appearance` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:29` |
-| `settings/audio-effects` | `ui/settings/AudioEffectsSettingsScreen.kt:41` |
-| `settings/audio_effects` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:149` |
-| `settings/audio_profiles` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:167` |
-| `settings/auto-scan` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:47` |
-| `settings/cache` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:69` |
-| `settings/casting` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:79` |
-| `settings/cloud` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:143` |
-| `settings/display` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:52` |
-| `settings/downloads` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:64` |
+| `opds` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:47` |
+| `pdf-reader/{path}` | `ui/media/navigation/graphs/PlayerRoutes.kt:240` |
+| `player/audio/queue` | `ui/media/navigation/graphs/PlayerRoutes.kt:153` |
+| `player/audio/{playerType}?mediaId={mediaId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:125` |
+| `player/podcast/{episodeId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:108` |
+| `player/video/{videoId}` | `ui/media/navigation/graphs/PlayerRoutes.kt:177` |
+| `reader/{mediaType}/{mediaId}?chapter={chapter}` | `ui/media/navigation/graphs/PlayerRoutes.kt:47` |
+| `room-chat/{roomName}` | `ui/media/navigation/graphs/MainSectionRoutes.kt:209` |
+| `search` | `ui/media/navigation/graphs/MainSectionRoutes.kt:195` |
+| `settings` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:18` |
+| `settings/about` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:280` |
+| `settings/accounts` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:84` |
+| `settings/api` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:78` |
+| `settings/appearance` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:90` |
+| `settings/audio-effects` | `ui/settings/AudioEffectsSettingsScreen.kt:43` |
+| `settings/audio_effects` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:228` |
+| `settings/audio_profiles` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:237` |
+| `settings/auto-scan` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:111` |
+| `settings/cache` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:130` |
+| `settings/casting` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:142` |
+| `settings/developer` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:65` |
+| `settings/display` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:117` |
+| `settings/downloads` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:124` |
+| `settings/features` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:70` |
 | `settings/features` | `ui/settings/FeatureFlagsSettings.kt:26` |
-| `settings/feedback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:84` |
-| `settings/import_export` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:119` |
-| `settings/import_history` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:113` |
-| `settings/import_sorter` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:107` |
-| `settings/lastfm` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:173` |
-| `settings/media-servers` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:131` |
-| `settings/media_servers` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:125` |
-| `settings/metadata` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:41` |
-| `settings/network_storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:137` |
-| `settings/organizer` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:203` |
-| `settings/parental` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:197` |
-| `settings/parental_controls` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:191` |
-| `settings/paywall/cloud` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:246` |
-| `settings/paywall/scanner` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:240` |
-| `settings/paywall/themes` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:234` |
-| `settings/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:158` |
-| `settings/privacy` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:74` |
-| `settings/reader` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:215` |
-| `settings/security` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:222` |
-| `settings/social` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:35` |
-| `settings/storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:209` |
-| `settings/text-size` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:58` |
-| `settings/tts` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:185` |
-| `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:179` |
-| `smart_collection/{ruleId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:110` |
-| `smart_collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:103` |
-| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:45` |
-| `tag_explorer` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:85` |
-| `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:78` |
-| `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:94` |
-| `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:90` |
-| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:154` |
-| `visualizer` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:178` |
+| `settings/feedback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:148` |
+| `settings/hub/appearance` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:27` |
+| `settings/hub/integrations` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:49` |
+| `settings/hub/library` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:35` |
+| `settings/hub/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:42` |
+| `settings/hub/system` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:56` |
+| `settings/import_export` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:184` |
+| `settings/import_history` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:178` |
+| `settings/import_sorter` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:172` |
+| `settings/lastfm` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:243` |
+| `settings/media_servers` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:190` |
+| `settings/metadata` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:104` |
+| `settings/network_storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:196` |
+| `settings/network_storage/browse/{storageType}/{storageIndex}` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:207` |
+| `settings/parental_controls` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:255` |
+| `settings/paywall/cloud` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:298` |
+| `settings/paywall/scanner` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:292` |
+| `settings/paywall/themes` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:286` |
+| `settings/playback` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:219` |
+| `settings/privacy` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:136` |
+| `settings/reader` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:267` |
+| `settings/security` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:274` |
+| `settings/social` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:97` |
+| `settings/storage` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:261` |
+| `settings/tts_provider` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:249` |
+| `smart_collection/{ruleId}` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:113` |
+| `smart_collections` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:106` |
+| `sync` | `ui/media/navigation/graphs/SyncImportRoutes.kt:29` |
+| `tag_explorer` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:88` |
+| `tag_manager` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:81` |
+| `tags` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:97` |
+| `theme_showcase` | `ui/media/navigation/MediaSettingsNavigationGraph.kt:155` |
+| `universal_search` | `ui/media/navigation/graphs/CollectionsOrgRoutes.kt:159` |
+| `visualizer` | `ui/media/navigation/graphs/DiscoveryRoutes.kt:165` |

@@ -1,5 +1,9 @@
 package com.universalmedialibrary.ui.media.player
 
+import android.net.Uri
+import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -25,10 +29,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.universalmedialibrary.ui.media.theme.*
 import androidx.compose.ui.viewinterop.AndroidView
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.universalmedialibrary.data.local.entity.CustomFontEntity
+import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.reader.typography.CustomFontWebViewClient
+import com.universalmedialibrary.ui.reader.typography.ReaderFontConstants
+import com.universalmedialibrary.ui.reader.typography.ReaderHtmlBuilder
+import com.universalmedialibrary.ui.reader.typography.ReaderHtmlStyle
+import com.universalmedialibrary.ui.reader.typography.WebViewScrollPositionHelper
 
 /**
  * Clean Media-Centric Reader Screen
@@ -47,6 +58,20 @@ import android.webkit.WebViewClient
  * with elegant controls that fade away during reading.
  */
 
+data class ReaderSettingsCallbacks(
+    val onThemeChange: (ReaderTheme) -> Unit = {},
+    val onTypographyChange: (ReaderTypography) -> Unit = {},
+    val onFontFamilyChange: (String) -> Unit = {},
+    val onImportFont: (Uri) -> Unit = {},
+    val onScopeChange: (Boolean) -> Unit = {}
+)
+
+data class ReaderScrollCallbacks(
+    val onScrollRatioChanged: (Float) -> Unit = {},
+    val onFlushProgress: () -> Unit = {}
+)
+
+@Suppress("FunctionNaming", "LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaReaderScreen(
@@ -60,11 +85,34 @@ fun MediaReaderScreen(
     onClose: () -> Unit,
     onTextSelect: (String, Int, Int) -> Unit,
     onTtsToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    settingsCallbacks: ReaderSettingsCallbacks = ReaderSettingsCallbacks(),
+    scrollCallbacks: ReaderScrollCallbacks = ReaderScrollCallbacks()
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var showTocSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestFlushProgress by rememberUpdatedState(scrollCallbacks.onFlushProgress)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                latestFlushProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            latestFlushProgress()
+        }
+    }
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { settingsCallbacks.onImportFont(it) }
+    }
     
     // Auto-hide controls after 3 seconds
     LaunchedEffect(controlsVisible) {
@@ -109,9 +157,13 @@ fun MediaReaderScreen(
             content = state.currentContent,
             theme = state.theme,
             typography = state.typography,
+            customFonts = state.customFonts,
             isComic = state.isComic,
             currentPage = state.currentPage,
-            degradedWarning = state.degradedParseWarning
+            degradedWarning = state.degradedParseWarning,
+            pendingScrollRatio = state.pendingScrollRatio,
+            scrollRestoreVersion = state.scrollRestoreVersion,
+            onScrollRatioChanged = scrollCallbacks.onScrollRatioChanged
         )
         
         // Animated top bar
@@ -201,8 +253,14 @@ fun MediaReaderScreen(
             ReaderSettingsSheet(
                 theme = state.theme,
                 typography = state.typography,
-                onThemeChange = { /* Update theme */ },
-                onTypographyChange = { /* Update typography */ }
+                customFonts = state.customFonts,
+                canUseBookSpecificScope = state.canUseBookSpecificSettings,
+                useBookSpecificScope = state.useBookSpecificSettings,
+                onThemeChange = settingsCallbacks.onThemeChange,
+                onTypographyChange = settingsCallbacks.onTypographyChange,
+                onFontSelected = settingsCallbacks.onFontFamilyChange,
+                onImportFontClick = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                onScopeChange = settingsCallbacks.onScopeChange
             )
         }
     }
@@ -213,17 +271,39 @@ fun MediaReaderScreen(
 // =============================================================================
 
 
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 internal fun HtmlReaderContent(
     htmlContent: String,
     theme: ReaderTheme,
-    typography: ReaderTypography
+    typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList(),
+    pendingScrollRatio: Float = 0f,
+    scrollRestoreVersion: Long = 0L,
+    onScrollRatioChanged: (Float) -> Unit = {}
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val latestCustomFonts by rememberUpdatedState(customFonts)
+    val latestOnScrollRatioChanged by rememberUpdatedState(onScrollRatioChanged)
+    var isRestoringScroll by remember { mutableStateOf(false) }
+    var targetScrollRatio by remember { mutableFloatStateOf(pendingScrollRatio) }
+
+    LaunchedEffect(scrollRestoreVersion) {
+        targetScrollRatio = pendingScrollRatio
+        webView?.let { view ->
+            WebViewScrollPositionHelper.restoreScrollRatio(
+                webView = view,
+                targetRatio = targetScrollRatio,
+                onRestoreStarted = { isRestoringScroll = true },
+                onRestoreFinished = { isRestoringScroll = false }
+            )
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
             webView?.apply {
+                setOnScrollChangeListener(null)
                 loadUrl("about:blank")
                 clearHistory()
                 clearCache(true)
@@ -236,75 +316,110 @@ internal fun HtmlReaderContent(
 
     AndroidView(
         factory = { context ->
-            WebView(context).apply {
-                webViewClient = WebViewClient()
-                settings.apply {
-                    javaScriptEnabled = false
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    domStorageEnabled = false
-                    setSupportZoom(true)
-                    builtInZoomControls = true
-                    displayZoomControls = false
-                    loadWithOverviewMode = true
-                    useWideViewPort = true
-                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    safeBrowsingEnabled = true
+            createHardenedReaderWebView(
+                context = context,
+                fontsProvider = { latestCustomFonts },
+                isRestoringProvider = { isRestoringScroll },
+                onPageFinished = { finishedView ->
+                    WebViewScrollPositionHelper.restoreScrollRatio(
+                        webView = finishedView,
+                        targetRatio = targetScrollRatio,
+                        onRestoreStarted = { isRestoringScroll = true },
+                        onRestoreFinished = { isRestoringScroll = false }
+                    )
+                },
+                onScrollRatioChanged = { ratio ->
+                    targetScrollRatio = ratio
+                    latestOnScrollRatioChanged(ratio)
                 }
-                webView = this
-            }
+            ).also { webView = it }
         },
         update = { view ->
-            view.loadDataWithBaseURL(
-                null,
-                buildHtmlForReader(htmlContent, theme, typography),
-                "text/html",
-                "UTF-8",
-                null
+            val renderedHtml = buildHtmlForReader(
+                content = htmlContent,
+                theme = theme,
+                typography = typography,
+                customFonts = customFonts
             )
+            if (view.tag != renderedHtml) {
+                isRestoringScroll = true
+                view.tag = renderedHtml
+                view.loadDataWithBaseURL(
+                    ReaderHtmlBuilder.BASE_URL,
+                    renderedHtml,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
         },
         modifier = Modifier.fillMaxSize()
     )
 }
 
-private fun buildHtmlForReader(
+private fun createHardenedReaderWebView(
+    context: android.content.Context,
+    fontsProvider: () -> List<CustomFontEntity>,
+    isRestoringProvider: () -> Boolean,
+    onPageFinished: (WebView) -> Unit,
+    onScrollRatioChanged: (Float) -> Unit
+): WebView {
+    return WebView(context).apply {
+        webViewClient = CustomFontWebViewClient(
+            context = context,
+            fontsProvider = fontsProvider,
+            onPageFinishedCallback = { finishedView, _ ->
+                finishedView?.let(onPageFinished)
+            }
+        )
+        settings.apply {
+            javaScriptEnabled = false
+            allowFileAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            allowContentAccess = false
+            domStorageEnabled = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            safeBrowsingEnabled = true
+        }
+        WebViewScrollPositionHelper.attachScrollListener(
+            webView = this,
+            isRestoring = isRestoringProvider,
+            onScrollRatioChanged = onScrollRatioChanged
+        )
+    }
+}
+
+internal fun buildHtmlForReader(
     content: String,
     theme: ReaderTheme,
-    typography: ReaderTypography
+    typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList()
 ): String {
-    val backgroundColor = theme.backgroundColor.toHexColor()
-    val textColor = theme.textColor.toHexColor()
-    return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                body {
-                    font-family: ${typography.fontFamily};
-                    font-size: ${typography.fontSize}px;
-                    line-height: ${typography.lineHeight};
-                    background-color: $backgroundColor;
-                    color: $textColor;
-                    padding: ${typography.marginVertical}px ${typography.marginHorizontal}px;
-                    margin: 0;
-                    text-align: ${typography.textAlign.name.lowercase()};
-                }
-                img {
-                    max-width: 100%;
-                    height: auto;
-                }
-                a {
-                    color: ${theme.linkColor.toHexColor()};
-                }
-            </style>
-        </head>
-        <body>
-            $content
-        </body>
-        </html>
-    """.trimIndent()
+    val style = ReaderHtmlStyle(
+        fontKey = typography.fontFamilyKey,
+        fontSizePx = typography.fontSize,
+        lineHeight = typography.lineHeight,
+        backgroundColorHex = theme.backgroundColor.toHexColor(),
+        textColorHex = theme.textColor.toHexColor(),
+        linkColorHex = theme.linkColor.toHexColor(),
+        marginVerticalPx = typography.marginVertical,
+        marginHorizontalPx = typography.marginHorizontal,
+        textAlignCss = typography.textAlign.name.lowercase(),
+        defaultFontKey = ReaderFontConstants.FONT_SERIF
+    )
+    return ReaderHtmlBuilder.buildHtml(
+        content = content,
+        style = style,
+        customFonts = customFonts
+    )
 }
 
 private fun Color.toHexColor(): String {
@@ -408,7 +523,13 @@ data class ReaderState(
     val isCurrentPageBookmarked: Boolean = false,
     val isTtsActive: Boolean = false,
     val isComic: Boolean = false,
-    val degradedParseWarning: String? = null
+    val pdfFilePath: String? = null,
+    val degradedParseWarning: String? = null,
+    val customFonts: List<CustomFontEntity> = emptyList(),
+    val canUseBookSpecificSettings: Boolean = false,
+    val useBookSpecificSettings: Boolean = false,
+    val pendingScrollRatio: Float = 0f,
+    val scrollRestoreVersion: Long = 0L
 )
 
 data class ReaderContent(
@@ -476,6 +597,7 @@ data class ReaderTypography(
     val marginHorizontal: Int = 16,
     val marginVertical: Int = 24,
     val textAlign: TextAlignment = TextAlignment.LEFT,
+    val fontFamilyKey: String = ReaderFontConstants.FONT_SERIF,
     val fontFamily: FontFamily = FontFamily.Serif
 )
 

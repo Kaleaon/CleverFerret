@@ -1,172 +1,179 @@
 package com.universalmedialibrary.ui.podcast
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.audio.AudioPlaybackManager
+import com.universalmedialibrary.services.podcast.AdvancedPodcastPlayerService
+import com.universalmedialibrary.services.podcast.Podcast
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import com.universalmedialibrary.services.podcast.PodcastEpisode
+import com.universalmedialibrary.services.podcast.PodcastPlaybackController
+import com.universalmedialibrary.services.podcast.PodcastPlaybackControllerState
+import com.universalmedialibrary.services.podcast.PodcastShowSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
 @HiltViewModel
-class PodcastPlayerViewModel @Inject constructor(
-    private val repository: PodcastRepository,
-    private val audioPlaybackManager: AudioPlaybackManager,
-    private val downloadManager: PodcastDownloadManager
+class PodcastPlayerViewModel private constructor(
+    private val playbackController: PodcastPlaybackController,
+    private val ownedControllerScope: CoroutineScope?
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PodcastPlayerUiState())
-    val uiState: StateFlow<PodcastPlayerUiState> = _uiState.asStateFlow()
+    @Inject
+    constructor(
+        playbackController: PodcastPlaybackController
+    ) : this(
+        playbackController = playbackController,
+        ownedControllerScope = null
+    )
 
-    private var loadEpisodeJob: Job? = null
-    private var positionUpdateJob: Job? = null
+    internal constructor(
+        repository: PodcastRepository,
+        audioPlaybackManager: AudioPlaybackManager,
+        downloadManager: PodcastDownloadManager,
+        preferencesStore: AudioPlaybackPreferencesStore? = null,
+        advancedPlayerService: AdvancedPodcastPlayerService? = null
+    ) : this(
+        controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        repository = repository,
+        audioPlaybackManager = audioPlaybackManager,
+        downloadManager = downloadManager,
+        preferencesStore = preferencesStore,
+        advancedPlayerService = advancedPlayerService
+    )
 
-    val playbackState = audioPlaybackManager.state
+    private constructor(
+        controllerScope: CoroutineScope,
+        repository: PodcastRepository,
+        audioPlaybackManager: AudioPlaybackManager,
+        downloadManager: PodcastDownloadManager,
+        preferencesStore: AudioPlaybackPreferencesStore?,
+        advancedPlayerService: AdvancedPodcastPlayerService?
+    ) : this(
+        playbackController = PodcastPlaybackController(
+            repository = repository,
+            audioPlaybackManager = audioPlaybackManager,
+            downloadManager = downloadManager,
+            preferencesStore = preferencesStore,
+            advancedPlayerService = advancedPlayerService,
+            config = PodcastPlaybackController.PlaybackControllerConfig(
+                scope = controllerScope,
+                positionPollIntervalMs = PodcastPlaybackController.DISABLE_POSITION_POLLING_MS
+            )
+        ),
+        ownedControllerScope = controllerScope
+    )
 
-    init {
-        // Track playback position updates
-        positionUpdateJob = viewModelScope.launch {
-            playbackState.collect { state ->
-                if (state.isPlaying) {
-                    _uiState.value = _uiState.value.copy(
-                        isPlaying = true,
-                        currentPosition = audioPlaybackManager.exoPlayer.currentPosition
-                    )
-                } else {
-                    _uiState.value = _uiState.value.copy(isPlaying = false)
-                }
-            }
-        }
+    companion object {
+        const val DEFAULT_FORWARD_SKIP_SEC = PodcastPlaybackController.DEFAULT_FORWARD_SKIP_SEC
+        const val DEFAULT_BACKWARD_SKIP_SEC = PodcastPlaybackController.DEFAULT_BACKWARD_SKIP_SEC
+
+        fun calculateStartPositionMs(
+            episode: PodcastEpisode,
+            skipIntroSec: Int,
+            currentUiPositionMs: Long
+        ): Long = PodcastPlaybackController.calculateStartPositionMs(
+            episode = episode,
+            skipIntroSec = skipIntroSec,
+            currentUiPositionMs = currentUiPositionMs
+        )
+
+        fun shouldTriggerOutroSkip(
+            currentPositionMs: Long,
+            durationMs: Long,
+            skipIntroSec: Int,
+            skipOutroSec: Int
+        ): Boolean = PodcastPlaybackController.shouldTriggerOutroSkip(
+            currentPositionMs = currentPositionMs,
+            durationMs = durationMs,
+            skipIntroSec = skipIntroSec,
+            skipOutroSec = skipOutroSec
+        )
     }
+
+    val uiState: StateFlow<PodcastPlayerUiState> = DerivedStateFlow(playbackController.state) { state ->
+        state.toUiState()
+    }
+
+    val playbackState: StateFlow<AudioPlaybackManager.AudioState> = playbackController.playbackState
 
     override fun onCleared() {
         super.onCleared()
-        positionUpdateJob?.cancel()
-        loadEpisodeJob?.cancel()
+        ownedControllerScope?.cancel()
     }
 
-    fun loadEpisode(episodeId: Long) {
-        loadEpisodeJob?.cancel()
-        loadEpisodeJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
+    fun loadEpisode(episodeId: Long) = playbackController.loadEpisode(episodeId)
 
-            repository.getEpisodeById(episodeId)
-                .catch { e ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = "Failed to load episode: ${e.message}"
-                    )
-                }
-                .collect { episode ->
-                    _uiState.value = _uiState.value.copy(
-                        episode = episode,
-                        isLoading = false
-                    )
-                }
-        }
-    }
+    fun play() = playbackController.play()
 
-    fun play() {
-        val episode = _uiState.value.episode ?: return
-        viewModelScope.launch {
-            var localPathToUse = episode.localFilePath
-            if (episode.downloaded && !localPathToUse.isNullOrBlank()) {
-                val isValid = downloadManager.verifyEpisodeChecksum(episode.id)
-                if (!isValid) {
-                    localPathToUse = null
-                }
-            }
+    fun refreshPlaybackPosition() = playbackController.refreshPlaybackPosition()
 
-            val uri = Uri.parse(localPathToUse ?: episode.audioUrl)
+    fun pause() = playbackController.pause()
 
-            // Create metadata for the player
-            val metadata = MediaMetadata.Builder()
-                .setTitle(episode.title)
-                .setArtist(episode.description ?: "Podcast Episode")
-                .build()
+    fun seekTo(position: Long) = playbackController.seekTo(position)
 
-            // Load and play
-            audioPlaybackManager.loadSingle(uri, metadata, playWhenReady = true)
-            _uiState.value = _uiState.value.copy(isPlaying = true)
+    fun skipForward() = playbackController.skipForward()
 
-            // Update play position in database
-            repository.updatePlayPosition(episode.id, _uiState.value.currentPosition)
-        }
-    }
+    fun skipBackward() = playbackController.skipBackward()
 
-    fun pause() {
-        audioPlaybackManager.exoPlayer.pause()
-        _uiState.value = _uiState.value.copy(isPlaying = false)
+    fun togglePlayPause() = playbackController.togglePlayPause()
 
-        // Save current position
-        _uiState.value.episode?.let { episode ->
-            viewModelScope.launch {
-                repository.updatePlayPosition(episode.id, audioPlaybackManager.exoPlayer.currentPosition)
-            }
-        }
-    }
+    fun markAsPlayed() = playbackController.markAsPlayed()
 
-    fun seekTo(position: Long) {
-        audioPlaybackManager.exoPlayer.seekTo(position)
-        _uiState.value = _uiState.value.copy(currentPosition = position)
+    fun toggleFavorite() = playbackController.toggleFavorite()
+}
 
-        // Save position to database
-        _uiState.value.episode?.let { episode ->
-            viewModelScope.launch {
-                repository.updatePlayPosition(episode.id, position)
-            }
-        }
-    }
+private fun PodcastPlaybackControllerState.toUiState(): PodcastPlayerUiState =
+    PodcastPlayerUiState(
+        episode = episode,
+        podcast = podcast,
+        isLoading = isLoading,
+        isPlaying = isPlaying,
+        currentPosition = currentPosition,
+        playbackSpeed = playbackSpeed,
+        skipIntroSec = skipIntroSec,
+        skipOutroSec = skipOutroSec,
+        error = error,
+        skipForwardIntervalSec = skipForwardIntervalSec,
+        skipBackwardIntervalSec = skipBackwardIntervalSec
+    )
 
-    fun skipForward() {
-        val newPosition = _uiState.value.currentPosition + 30000 // 30 seconds
-        seekTo(newPosition.coerceAtMost(_uiState.value.episode?.duration ?: 0))
-    }
+private class DerivedStateFlow<T, R>(
+    private val source: StateFlow<T>,
+    private val transform: (T) -> R
+) : StateFlow<R> {
+    override val replayCache: List<R>
+        get() = listOf(value)
 
-    fun skipBackward() {
-        val newPosition = _uiState.value.currentPosition - 15000 // 15 seconds
-        seekTo(newPosition.coerceAtLeast(0))
-    }
+    override val value: R
+        get() = transform(source.value)
 
-    fun togglePlayPause() {
-        if (_uiState.value.isPlaying) {
-            pause()
-        } else {
-            play()
-        }
-    }
-
-    fun markAsPlayed() {
-        viewModelScope.launch {
-            _uiState.value.episode?.let { episode ->
-                repository.markEpisodeAsPlayed(episode.id)
-            }
-        }
-    }
-
-    fun toggleFavorite() {
-        viewModelScope.launch {
-            _uiState.value.episode?.let { episode ->
-                repository.toggleEpisodeFavorite(episode.id, !episode.favorite)
-            }
-        }
+    override suspend fun collect(collector: FlowCollector<R>): Nothing {
+        source.map(transform).distinctUntilChanged().collect(collector)
+        awaitCancellation()
     }
 }
 
 data class PodcastPlayerUiState(
     val episode: PodcastEpisode? = null,
+    val podcast: Podcast? = null,
     val isLoading: Boolean = false,
     val isPlaying: Boolean = false,
     val currentPosition: Long = 0,
-    val error: String? = null
+    val playbackSpeed: Float = PodcastShowSettings.DEFAULT_PLAYBACK_SPEED,
+    val skipIntroSec: Int = PodcastShowSettings.DEFAULT_SKIP_SECONDS,
+    val skipOutroSec: Int = PodcastShowSettings.DEFAULT_SKIP_SECONDS,
+    val error: String? = null,
+    val skipForwardIntervalSec: Int = PodcastPlayerViewModel.DEFAULT_FORWARD_SKIP_SEC,
+    val skipBackwardIntervalSec: Int = PodcastPlayerViewModel.DEFAULT_BACKWARD_SKIP_SEC
 )

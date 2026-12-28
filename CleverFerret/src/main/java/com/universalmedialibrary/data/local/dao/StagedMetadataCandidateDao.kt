@@ -26,6 +26,9 @@ interface StagedMetadataCandidateDao {
     @Query("SELECT * FROM staged_metadata_candidates WHERE status = 'PENDING' ORDER BY confidenceScore DESC, createdAt DESC")
     fun observePendingCandidates(): Flow<List<StagedMetadataCandidate>>
 
+    @Query("SELECT COUNT(*) FROM staged_metadata_candidates WHERE status = 'PENDING'")
+    fun observePendingCandidateCount(): Flow<Int>
+
     @Query("SELECT * FROM staged_metadata_candidates WHERE status = 'PENDING' ORDER BY confidenceScore DESC, createdAt DESC")
     suspend fun getPendingCandidates(): List<StagedMetadataCandidate>
 

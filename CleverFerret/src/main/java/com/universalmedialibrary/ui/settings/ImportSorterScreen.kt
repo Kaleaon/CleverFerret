@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +43,7 @@ import com.universalmedialibrary.services.ImportPlanItem
 import com.universalmedialibrary.services.ImportConflictStrategy
 import com.universalmedialibrary.services.ImportSortProfile
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.ui.components.ConfirmationDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +76,10 @@ fun ImportSorterScreen(
         runCatching { ImportSortProfile.valueOf(prefs.profile) }
             .getOrDefault(ImportSortProfile.DEFAULT)
     }
+
+    var showEnableMoveConfirmation by remember { mutableStateOf(false) }
+    var showMoveScanConfirmation by remember { mutableStateOf(false) }
+    var showMoveApproveConfirmation by remember { mutableStateOf(false) }
 
     val inputPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -131,16 +138,20 @@ fun ImportSorterScreen(
 
                     Button(
                         onClick = {
-                            viewModel.approveAndExecute(
-                                context = appContext,
-                                moveFiles = moveFiles,
-                                removeEmptyFolders = removeEmptyFolders,
-                                runInBackground = runInBackground,
-                                preventDuplicates = preventDuplicates,
-                                conflictStrategy = conflictStrategy,
-                                duplicateStrategy = duplicateStrategy,
-                                sortProfile = sortProfile
-                            )
+                            if (moveFiles) {
+                                showMoveApproveConfirmation = true
+                            } else {
+                                viewModel.approveAndExecute(
+                                    context = appContext,
+                                    moveFiles = moveFiles,
+                                    removeEmptyFolders = removeEmptyFolders,
+                                    runInBackground = runInBackground,
+                                    preventDuplicates = preventDuplicates,
+                                    conflictStrategy = conflictStrategy,
+                                    duplicateStrategy = duplicateStrategy,
+                                    sortProfile = sortProfile
+                                )
+                            }
                         }
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Start import")
@@ -310,7 +321,16 @@ fun ImportSorterScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Move files instead of copy")
-                            Switch(checked = moveFiles, onCheckedChange = { viewModel.setMoveFiles(it) })
+                            Switch(
+                                checked = moveFiles,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && !moveFiles) {
+                                        showEnableMoveConfirmation = true
+                                    } else {
+                                        viewModel.setMoveFiles(enabled)
+                                    }
+                                }
+                            )
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -396,20 +416,24 @@ fun ImportSorterScreen(
                             onClick = {
                                 val inUri = inputUri ?: return@Button
                                 val outUri = outputUri ?: return@Button
-                                viewModel.scanOrBuildPlan(
-                                    context = appContext,
-                                    inputTreeUri = inUri,
-                                    outputTreeUri = outUri,
-                                    options = ImportSortOptions(
-                                        moveFiles = moveFiles,
-                                        removeEmptyFolders = removeEmptyFolders,
-                                        conflictStrategy = conflictStrategy,
-                                        profile = sortProfile,
-                                        preventDuplicates = preventDuplicates,
-                                        duplicateStrategy = duplicateStrategy
-                                    ),
-                                    reviewQuestionable = reviewQuestionable
-                                )
+                                if (moveFiles && !reviewQuestionable) {
+                                    showMoveScanConfirmation = true
+                                } else {
+                                    viewModel.scanOrBuildPlan(
+                                        context = appContext,
+                                        inputTreeUri = inUri,
+                                        outputTreeUri = outUri,
+                                        options = ImportSortOptions(
+                                            moveFiles = moveFiles,
+                                            removeEmptyFolders = removeEmptyFolders,
+                                            conflictStrategy = conflictStrategy,
+                                            profile = sortProfile,
+                                            preventDuplicates = preventDuplicates,
+                                            duplicateStrategy = duplicateStrategy
+                                        ),
+                                        reviewQuestionable = reviewQuestionable
+                                    )
+                                }
                             }
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = "Scan and sort")
@@ -422,5 +446,87 @@ fun ImportSorterScreen(
                 }
             }
         }
+    }
+
+    if (showEnableMoveConfirmation) {
+        ConfirmationDialog(
+            title = "Enable move mode?",
+            message = "Move mode permanently deletes original source files after each file is copied, verified, and saved to your library.",
+            confirmLabel = "Enable move mode",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Source files will be deleted after verified import",
+                "Failed copies and skipped duplicates are kept intact"
+            ),
+            onConfirm = {
+                showEnableMoveConfirmation = false
+                viewModel.setMoveFiles(true)
+            },
+            onDismiss = { showEnableMoveConfirmation = false }
+        )
+    }
+
+    if (showMoveScanConfirmation) {
+        ConfirmationDialog(
+            title = "Start move-mode import?",
+            message = "Original source files in the input folder will be deleted after each verified import.",
+            confirmLabel = "Move & Import",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Mode: Foreground move",
+                "Source: ${inputUri?.toString().orEmpty()}",
+                "Destination: ${outputUri?.toString().orEmpty()}"
+            ),
+            onConfirm = {
+                showMoveScanConfirmation = false
+                val inUri = inputUri ?: return@ConfirmationDialog
+                val outUri = outputUri ?: return@ConfirmationDialog
+                viewModel.scanOrBuildPlan(
+                    context = appContext,
+                    inputTreeUri = inUri,
+                    outputTreeUri = outUri,
+                    options = ImportSortOptions(
+                        moveFiles = moveFiles,
+                        removeEmptyFolders = removeEmptyFolders,
+                        conflictStrategy = conflictStrategy,
+                        profile = sortProfile,
+                        preventDuplicates = preventDuplicates,
+                        duplicateStrategy = duplicateStrategy
+                    ),
+                    reviewQuestionable = reviewQuestionable
+                )
+            },
+            onDismiss = { showMoveScanConfirmation = false }
+        )
+    }
+
+    if (showMoveApproveConfirmation) {
+        val executionMode = if (runInBackground) "Background (WorkManager)" else "Foreground"
+        ConfirmationDialog(
+            title = "Confirm move-mode import?",
+            message = "Approved files will be moved into the output folder and original source files " +
+                "will be deleted after verified commit.",
+            confirmLabel = "Approve & Move",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Items in plan: ${runtime.editableItems.size}",
+                "Execution mode: $executionMode",
+                "Source deletion runs only after copy validation and database commit"
+            ),
+            onConfirm = {
+                showMoveApproveConfirmation = false
+                viewModel.approveAndExecute(
+                    context = appContext,
+                    moveFiles = moveFiles,
+                    removeEmptyFolders = removeEmptyFolders,
+                    runInBackground = runInBackground,
+                    preventDuplicates = preventDuplicates,
+                    conflictStrategy = conflictStrategy,
+                    duplicateStrategy = duplicateStrategy,
+                    sortProfile = sortProfile
+                )
+            },
+            onDismiss = { showMoveApproveConfirmation = false }
+        )
     }
 }

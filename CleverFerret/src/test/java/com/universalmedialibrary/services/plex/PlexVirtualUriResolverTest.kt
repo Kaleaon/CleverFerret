@@ -33,12 +33,16 @@ class PlexVirtualUriResolverTest {
         }
         coEvery { cacheManager.getCacheDirectory() } returns tempCacheDir
 
+        val credentialVault = mockk<com.universalmedialibrary.data.security.EncryptedCredentialVault>(relaxed = true).apply {
+            every { getPlexToken(any()) } returns null
+        }
         resolver = PlexVirtualUriResolver(
             context,
             cacheManager,
             networkObserver,
             plexServerDao,
-            mediaItemDao
+            mediaItemDao,
+            credentialVault
         )
     }
 
@@ -123,5 +127,58 @@ class PlexVirtualUriResolverTest {
         val file = result.getOrThrow()
         assertTrue(file.exists())
         coVerify { mediaItemDao.updateAvailability(uri, true) }
+    }
+
+    @Test
+    fun `resolveUri downloads Plex stream using X-Plex-Token header without token in URL query`() = runBlocking {
+        val capturedRequestLines = mutableListOf<String>()
+        java.net.ServerSocket(0).use { serverSocket ->
+            val port = serverSocket.localPort
+            val serverThread = Thread {
+                serverSocket.accept().use { client ->
+                    val reader = client.getInputStream().bufferedReader()
+                    var line = reader.readLine()
+                    while (!line.isNullOrEmpty()) {
+                        capturedRequestLines.add(line)
+                        line = reader.readLine()
+                    }
+                    val body = "PLEX_MEDIA_BYTES"
+                    val response = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/octet-stream\r\n" +
+                        "Content-Length: ${body.length}\r\n" +
+                        "Connection: close\r\n\r\n$body"
+                    client.getOutputStream().write(response.toByteArray())
+                    client.getOutputStream().flush()
+                }
+            }.apply { start() }
+
+            val uri = "plex://server123/555"
+            val server = PlexServer(
+                serverId = 1L,
+                name = "Local Plex",
+                host = "127.0.0.1",
+                port = port,
+                token = "plex-header-secret",
+                scheme = "http",
+                machineIdentifier = "server123"
+            )
+            every { networkObserver.isConnected() } returns true
+            coEvery { plexServerDao.getServerByMachineId("server123") } returns server
+            coEvery { cacheManager.isCacheOverLimit() } returns false
+
+            val result = resolver.resolveUri(uri)
+            serverThread.join(3000)
+
+            assertTrue(result.isSuccess)
+            val requestLine = capturedRequestLines.firstOrNull().orEmpty()
+            assertTrue(requestLine.startsWith("GET /library/parts/555/file HTTP/"))
+            assertFalse(requestLine.contains("X-Plex-Token"))
+            assertFalse(requestLine.contains("plex-header-secret"))
+            assertTrue(
+                capturedRequestLines.any {
+                    it.equals("X-Plex-Token: plex-header-secret", ignoreCase = true)
+                }
+            )
+        }
     }
 }

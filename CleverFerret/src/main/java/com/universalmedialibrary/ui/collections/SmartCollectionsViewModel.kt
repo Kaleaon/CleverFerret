@@ -29,6 +29,7 @@ class SmartCollectionsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        refreshStaleCollections()
         loadSuggestions()
         loadAllSuggestions()
         
@@ -36,6 +37,16 @@ class SmartCollectionsViewModel @Inject constructor(
         viewModelScope.launch {
             activeCollectionsFlow.collect { collections ->
                 _uiState.update { it.copy(activeCollections = collections) }
+            }
+        }
+    }
+
+    fun refreshStaleCollections() {
+        viewModelScope.launch {
+            try {
+                smartCollectionEngine.refreshStaleCollections()
+            } catch (e: Exception) {
+                Log.w("SmartCollectionsVM", "Failed to refresh stale smart collections", e)
             }
         }
     }
@@ -65,6 +76,7 @@ class SmartCollectionsViewModel @Inject constructor(
     }
 
     fun refreshSuggestions() {
+        refreshStaleCollections()
         loadSuggestions()
         loadAllSuggestions()
     }

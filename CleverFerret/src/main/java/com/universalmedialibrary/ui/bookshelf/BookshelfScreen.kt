@@ -357,7 +357,7 @@ fun FavoritesSection(
 @Composable
 fun GridBookView(
     books: List<BookDetails>,
-    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.ReadingProgress>,
+    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.MediaProgress>,
     onClick: (BookDetails) -> Unit,
     onFavoriteToggle: (BookDetails) -> Unit,
     modifier: Modifier = Modifier
@@ -383,7 +383,7 @@ fun GridBookView(
 @Composable
 fun ListBookView(
     books: List<BookDetails>,
-    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.ReadingProgress>,
+    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.MediaProgress>,
     onClick: (BookDetails) -> Unit,
     onFavoriteToggle: (BookDetails) -> Unit,
     modifier: Modifier = Modifier
