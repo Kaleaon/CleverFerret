@@ -24,7 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.data.local.entity.Library
+import com.universalmedialibrary.services.MediaScannerService
 import com.universalmedialibrary.ui.components.media.*
+import com.universalmedialibrary.ui.modern.theme.CFTokens
+import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Main screen for managing media libraries
@@ -48,6 +52,7 @@ fun LibraryManagementScreen(
     val libraryItemCounts by viewModel.libraryItemCounts.collectAsStateWithLifecycle()
     val bulkMetadataTask by viewModel.bulkMetadataTask.collectAsStateWithLifecycle()
     val bulkThumbnailTask by viewModel.bulkThumbnailTask.collectAsStateWithLifecycle()
+    val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(
@@ -153,6 +158,13 @@ fun LibraryManagementScreen(
                 )
             }
 
+            if (scanProgress.isScanning) {
+                ScanProgressCard(
+                    progress = scanProgress,
+                    onCancel = { viewModel.cancelScan() }
+                )
+            }
+
             if (libraries.isEmpty()) {
                 WelcomeScreen(
                     onCreateLibrary = { showCreateDialog = true },
@@ -224,6 +236,80 @@ fun LibraryManagementScreen(
         }
         is LibraryManagementUiState.Success -> {
             // Content already shown above
+        }
+    }
+}
+
+@Composable
+private fun ScanProgressCard(
+    progress: MediaScannerService.ScanProgress,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (progress.progressPercentage != null) {
+                        "Scanning Media... ${progress.progressPercentage.toInt()}%"
+                    } else {
+                        "Scanning Media..."
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                TextButton(onClick = onCancel) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.error)
+                }
+            }
+
+            if (progress.isIndeterminate || progress.progressPercentage == null) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(
+                    progress = (progress.progressPercentage / 100f).coerceIn(0f, 1f),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val countText = if (progress.totalEstimatedCount > 0) {
+                    "${progress.scannedCount} / ${progress.totalEstimatedCount} files"
+                } else {
+                    "${progress.scannedCount} files found"
+                }
+                Text(
+                    text = countText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                if (!progress.currentFileName.isNullOrBlank()) {
+                    Text(
+                        text = progress.currentFileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -447,15 +533,15 @@ private fun LibraryListContent(
     }
 }
 
-private fun getLibraryGradientColors(type: String): List<Color> {
-    return when (type.uppercase()) {
-        "BOOK", "EBOOK" -> listOf(Color(0xFF2C5F2D), Color(0xFF97BC62))
-        "MOVIE", "TV_SHOW" -> listOf(Color(0xFF1565C0), Color(0xFF42A5F5))
-        "MUSIC_TRACK", "MUSIC_ALBUM" -> listOf(Color(0xFF7B1FA2), Color(0xFFBA68C8))
-        "PODCAST_EPISODE" -> listOf(Color(0xFFEF6C00), Color(0xFFFFB74D))
-        "DOCUMENT" -> listOf(Color(0xFFD32F2F), Color(0xFFF48FB1))
-        else -> listOf(Color(0xFF455A64), Color(0xFF90A4AE))
-    }
+@Composable
+fun getLibraryGradientColors(type: String): List<Color> {
+    val tokens = runCatching { LocalCFTokens.current }.getOrNull()
+    return tokens?.mediaCategories?.gradientFor(type)
+        ?: listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+}
+
+fun getLibraryGradientColors(type: String, tokens: CFTokens): List<Color> {
+    return tokens.mediaCategories.gradientFor(type)
 }
 
 private fun getLibraryIcon(type: String): ImageVector {

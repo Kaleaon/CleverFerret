@@ -73,6 +73,7 @@ import javax.inject.Inject
                     } else {
                         val itemIds = mediaItems.map { it.itemId }
                         val metadataMap = metadataDao.getMetadataCommonBatch(itemIds)
+                            .filter { it.isVerified }
                             .associateBy { it.itemId }
                         mediaItems.map { mediaItem ->
                             MediaItemWithMetadata(mediaItem, metadataMap[mediaItem.itemId])

@@ -1,49 +1,45 @@
+@file:Suppress("FunctionNaming")
+
 package com.universalmedialibrary.ui.settings
 
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Api
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.universalmedialibrary.data.repository.CacheLocation
-import com.universalmedialibrary.data.repository.SettingsRepository
-import com.universalmedialibrary.data.settings.BottomGearPosition
-import com.universalmedialibrary.data.settings.MiniPlayerBackgroundMode
-import com.universalmedialibrary.services.MediaScannerService
-import com.universalmedialibrary.services.debug.DebugBugReportService
-import com.universalmedialibrary.utils.PermissionsHandler
-import com.universalmedialibrary.utils.rememberPermissionsHandler
-import com.universalmedialibrary.jobs.WorkScheduler
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import javax.inject.Inject
-import java.util.Locale
-import java.util.concurrent.TimeUnit
+import androidx.navigation.NavController
+import com.universalmedialibrary.ui.components.AppSpacing
+
+private const val DISABLED_ROW_ALPHA = 0.5f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,40 +67,37 @@ fun MetadataSettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(AppSpacing.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-fetch metadata", fontWeight = FontWeight.Medium)
-                    Text(
-                        "Fetch covers and metadata after scanning/import",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.autoFetchMetadata, onCheckedChange = viewModel::setAutoFetchMetadata)
-            }
+            MetadataPrivacyStatusCard(
+                offlineOnlyMode = state.offlineOnlyMode,
+                autoFetchMetadata = state.autoFetchMetadata
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Prefer embedded metadata", fontWeight = FontWeight.Medium)
-                    Text(
-                        "Use tags/embedded covers when available",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.preferEmbeddedMetadata, onCheckedChange = viewModel::setPreferEmbeddedMetadata)
-            }
+            MetadataToggleRow(
+                title = "Offline-only mode",
+                subtitle = "Block all external metadata APIs and plugins",
+                checked = state.offlineOnlyMode,
+                onCheckedChange = viewModel::setOfflineOnlyMode
+            )
+
+            MetadataToggleRow(
+                title = "Auto-fetch metadata",
+                subtitle = "Fetch covers and metadata after scanning/import",
+                checked = if (state.offlineOnlyMode) false else state.autoFetchMetadata,
+                onCheckedChange = viewModel::setAutoFetchMetadata,
+                enabled = !state.offlineOnlyMode
+            )
+
+            MetadataToggleRow(
+                title = "Prefer embedded metadata",
+                subtitle = "Use tags/embedded covers when available",
+                checked = state.preferEmbeddedMetadata,
+                onCheckedChange = viewModel::setPreferEmbeddedMetadata
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = AppSpacing.ExtraSmall))
 
             ListItem(
                 headlineContent = { Text("API Providers") },
@@ -114,5 +107,105 @@ fun MetadataSettingsScreen(
                 modifier = Modifier.clickable { navController.navigate("settings/api") }
             )
         }
+    }
+}
+
+@Composable
+internal fun MetadataPrivacyStatusCard(
+    offlineOnlyMode: Boolean,
+    autoFetchMetadata: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val (title, description) = when {
+        offlineOnlyMode -> Pair(
+            "Local privacy active",
+            "Offline-only mode blocks all external metadata requests across imports, scans, and plugins."
+        )
+        !autoFetchMetadata -> Pair(
+            "Manual metadata lookups only",
+            "Automatic metadata fetching is off during scans and imports. Enable Offline-only mode to block manual lookups too."
+        )
+        else -> Pair(
+            "Automatic metadata lookup active",
+            "Configured external metadata providers may be queried during folder scans and imports."
+        )
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.CardPadding),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.ListItemVerticalPadding),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Default.Shield,
+                contentDescription = title,
+                tint = if (offlineOnlyMode || !autoFetchMetadata) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                }
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.ExtraSmall)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MetadataToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = AppSpacing.Small)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }

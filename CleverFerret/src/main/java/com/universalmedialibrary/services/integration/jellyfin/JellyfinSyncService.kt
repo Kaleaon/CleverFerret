@@ -1,17 +1,32 @@
 package com.universalmedialibrary.services.integration.jellyfin
 
+import android.content.Context
+import android.util.Log
 import androidx.room.withTransaction
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.RemoteItemMapping
+import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.data.local.entity.parseServerUrl
+import com.universalmedialibrary.services.sync.SyncCursorSupport
+import com.universalmedialibrary.jobs.JobContractType
+import com.universalmedialibrary.jobs.JobExecutionState
+import com.universalmedialibrary.jobs.JobStatusBus
+import com.universalmedialibrary.jobs.JobStatusEvent
+import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.sync.RemoteSyncWorker
+import com.universalmedialibrary.services.sync.ServerCredentialManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import retrofit2.Response
@@ -30,14 +45,129 @@ import javax.inject.Singleton
  */
 @Singleton
 class JellyfinSyncService @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val database: AppDatabase,
     private val jellyfinIntegration: JellyfinIntegrationService,
-    private val downloadScheduler: com.universalmedialibrary.services.cache.MediaDownloadScheduler? = null
+    private val downloadScheduler: com.universalmedialibrary.services.cache.MediaDownloadScheduler? = null,
+    private val remoteSyncMutationDao: com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao? = null,
+    private val credentialManager: ServerCredentialManager? = null
 ) {
+    companion object {
+        private const val TAG = "JellyfinSyncService"
+        private const val DEFAULT_PORT = 8096
+    }
+
     private val jellyfinServerDao = database.jellyfinServerDao()
     private val libraryDao = database.libraryDao()
     private val mediaItemDao = database.mediaItemDao()
     private val metadataDao = database.metadataDao()
+    private val remoteItemMappingDao = database.remoteItemMappingDao()
+
+    val syncAdapter: JellyfinSyncAdapter = JellyfinSyncAdapter(database, jellyfinIntegration, remoteSyncMutationDao)
+
+    /**
+     * Reports playback progress to Jellyfin using /Sessions/Playing/Progress
+     */
+    suspend fun reportPlaybackProgress(
+        server: JellyfinServer,
+        itemId: String,
+        positionTicks: Long,
+        isPaused: Boolean = false
+    ): Result<Unit> = syncAdapter.reportPlaybackProgress(server, itemId, positionTicks, isPaused)
+
+    /**
+     * Reports playback stopped to Jellyfin using /Sessions/Playing/Stopped
+     */
+    suspend fun reportPlaybackStopped(
+        server: JellyfinServer,
+        itemId: String,
+        positionTicks: Long? = null
+    ): Result<Unit> = syncAdapter.reportPlaybackStopped(server, itemId, positionTicks)
+
+    /**
+     * Processes pending journal events sequentially per media item
+     */
+    suspend fun syncProgressJournal(server: JellyfinServer): Result<Int> =
+        syncAdapter.processPendingJournal(server)
+
+    /**
+     * Synchronizes all active Jellyfin servers with per-server error isolation.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun syncAllServers(): Result<Unit> {
+        return try {
+            val activeServers = jellyfinServerDao.getAll().first().filter { it.isActive }
+            if (activeServers.isEmpty()) {
+                return Result.success(Unit)
+            }
+
+            var failureCount = 0
+            val errorMessages = mutableListOf<String>()
+
+            for (server in activeServers) {
+                val result = syncServer(server)
+                if (result.isFailure) {
+                    failureCount++
+                    val rawMsg = result.exceptionOrNull()?.message ?: "Server unreachable"
+                    val sanitizedMsg = RemoteSyncWorker.sanitizeForLogs(rawMsg)
+                    val warningMessage = "Warning: Jellyfin server '${server.name}' unreachable: $sanitizedMsg"
+                    Log.w(TAG, warningMessage)
+                    JobStatusBus.publish(
+                        JobStatusEvent(
+                            contractType = JobContractType.REMOTE_SERVER_SYNC,
+                            state = JobExecutionState.PROGRESS,
+                            jobId = "jellyfin-server-${server.id}",
+                            message = warningMessage
+                        )
+                    )
+                    errorMessages.add("${server.name}: $sanitizedMsg")
+                }
+            }
+
+            if (failureCount == activeServers.size) {
+                val summary = "Jellyfin sync failed for all servers: ${errorMessages.joinToString("; ")}"
+                _syncState.value = _syncState.value.copy(isSyncing = false, error = summary)
+                Result.failure(Exception(summary))
+            } else {
+                _syncState.value = _syncState.value.copy(
+                    isSyncing = false,
+                    lastSyncTime = System.currentTimeMillis(),
+                    error = if (errorMessages.isNotEmpty()) errorMessages.joinToString("; ") else null
+                )
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            val sanitizedError = RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Error during Jellyfin sync: $sanitizedError", e)
+            _syncState.value = _syncState.value.copy(isSyncing = false, error = "Sync failed: $sanitizedError")
+            Result.failure(Exception(sanitizedError, e))
+        }
+    }
+
+    /**
+     * Synchronizes libraries, items, and progress journal for a single Jellyfin server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun syncServer(server: JellyfinServer): Result<Unit> {
+        return try {
+            val libraries = syncLibraries(server).getOrThrow()
+            for (library in libraries) {
+                val remoteLibraryId = library.path.substringAfterLast('/')
+                syncMediaItems(
+                    server = server,
+                    jellyfinLibraryId = remoteLibraryId,
+                    localLibraryId = library.libraryId
+                ).getOrThrow()
+            }
+            syncProgressJournal(server).getOrThrow()
+            jellyfinServerDao.update(server.copy(lastSynced = System.currentTimeMillis()))
+            Result.success(Unit)
+        } catch (e: Exception) {
+            val sanitizedError = RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Failed to sync Jellyfin server '${server.name}': $sanitizedError", e)
+            Result.failure(Exception(sanitizedError, e))
+        }
+    }
 
     private val _syncState = MutableStateFlow(JellyfinSyncState())
     val syncState: StateFlow<JellyfinSyncState> = _syncState.asStateFlow()
@@ -78,15 +208,18 @@ class JellyfinSyncService @Inject constructor(
                     val userResponse = api.getCurrentUser(accessToken)
                     val serverName = userResponse.body()?.get("ServerName") as? String ?: "Jellyfin Server"
 
-                    // Parse URL to extract host and port
-                    val url = java.net.URL(serverUrl)
-                    val host = url.host
-                    val port = if (url.port > 0) url.port else 8096
+                    val parsedUrl = parseServerUrl(
+                        rawUrl = serverUrl,
+                        defaultScheme = "http",
+                        defaultPort = DEFAULT_PORT
+                    ).getOrThrow()
 
                     val server = JellyfinServer(
                         name = serverName,
-                        host = host,
-                        port = port,
+                        host = parsedUrl.host,
+                        port = parsedUrl.port,
+                        scheme = parsedUrl.scheme,
+                        basePath = parsedUrl.basePath,
                         apiKey = accessToken, // Map accessToken to apiKey
                         userId = userId,
                         isActive = true
@@ -95,6 +228,17 @@ class JellyfinSyncService @Inject constructor(
                     // Save to database
                     val serverId = jellyfinServerDao.insert(server)
                     val savedServer = server.copy(id = serverId)
+                    credentialManager?.saveCredentials(
+                        serverType = "JELLYFIN",
+                        serverId = serverId,
+                        host = parsedUrl.host,
+                        port = parsedUrl.port,
+                        username = username,
+                        password = password,
+                        token = accessToken,
+                        scheme = parsedUrl.scheme,
+                        basePath = parsedUrl.basePath
+                    )
 
                     _syncState.value = _syncState.value.copy(
                         isConnecting = false,
@@ -127,8 +271,7 @@ class JellyfinSyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true, error = null)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = jellyfinIntegration.createApi(serverUrl)
             val response = api.getLibraries(server.apiKey ?: "")
 
@@ -156,14 +299,16 @@ class JellyfinSyncService @Inject constructor(
                         else -> "DOCUMENT"
                     }
 
+                    val libraryPath = "jellyfin://${server.id}/$libraryId"
                     val library = Library(
                         name = "$name (Jellyfin)",
                         type = type,
-                        path = "jellyfin://${server.id}/$libraryId",
+                        path = libraryPath,
                         source = "JELLYFIN"
                     )
 
-                    val localLibraryId = libraryDao.insertLibrary(library)
+                    val existingLibrary = libraryDao.getLibraryByPath(libraryPath)?.takeIf { it.libraryId > 0L }
+                    val localLibraryId = existingLibrary?.libraryId ?: libraryDao.insertLibrary(library)
                     libraries.add(library.copy(libraryId = localLibraryId))
                 }
 
@@ -199,12 +344,12 @@ class JellyfinSyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = jellyfinIntegration.createApi(serverUrl)
             val response = api.getLibraryItems(
                 userId = server.userId ?: "",
-                token = server.apiKey ?: ""
+                token = server.apiKey ?: "",
+                parentId = jellyfinLibraryId.takeIf { it.isNotBlank() }
             )
 
             if (response.isSuccessful && response.body() != null) {
@@ -216,6 +361,7 @@ class JellyfinSyncService @Inject constructor(
 
                 val items = responseBody["Items"] as? List<Map<String, Any>> ?: emptyList()
                 var syncedCount = 0
+                var cacheCapacityExhausted = false
 
                 for (chunk in items.chunked(chunkSize.coerceAtLeast(1))) {
                     val candidatePaths = chunk.mapNotNull { item ->
@@ -230,11 +376,23 @@ class JellyfinSyncService @Inject constructor(
                             val path = "jellyfin://${server.id}/$itemId"
 
                             if (existingPathsSet.contains(path)) {
+                                mediaItemDao.getItemByPath(path)?.let { existingItem ->
+                                    remoteItemMappingDao.upsert(
+                                        RemoteItemMapping(
+                                            localMediaItemId = existingItem.itemId,
+                                            serverType = SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+                                            serverId = server.id,
+                                            remoteItemId = itemId,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
                                 continue
                             }
 
                             val name = item["Name"] as? String ?: "Unknown"
                             val type = item["Type"] as? String
+                            val estimatedSize = extractJellyfinItemSize(item)
 
                             // Create MediaItem stub
                             val mediaItem = MediaItem(
@@ -242,14 +400,23 @@ class JellyfinSyncService @Inject constructor(
                                 filePath = path,
                                 fileName = name,
                                 fileExtension = "",
-                                fileSize = 0, // Unknown for remote
+                                fileSize = estimatedSize,
                                 mediaType = getMediaTypeFromJellyfinType(type)
                             )
 
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
+                            remoteItemMappingDao.upsert(
+                                RemoteItemMapping(
+                                    localMediaItemId = localItemId,
+                                    serverType = SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+                                    serverId = server.id,
+                                    remoteItemId = itemId,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
 
                             // Create metadata
-                            val thumbnailUrl = getJellyfinImageUrl(serverUrl, itemId, server.apiKey ?: "")
+                            val thumbnailUrl = getJellyfinImageUrl(serverUrl, itemId)
                             val metadata = MetadataCommon(
                                 itemId = localItemId,
                                 title = name,
@@ -257,13 +424,25 @@ class JellyfinSyncService @Inject constructor(
                             )
 
                             metadataDao.insertMetadataCommon(metadata)
-                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
-                            downloadScheduler?.scheduleDownload(
-                                itemId = localItemId,
-                                remoteUri = path,
-                                downloadUrl = streamDownloadUrl,
-                                fileName = name
-                            )
+                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download"
+                            if (!cacheCapacityExhausted && downloadScheduler != null) {
+                                val scheduled = downloadScheduler.scheduleDownload(
+                                    com.universalmedialibrary.services.cache.MediaDownloadRequest(
+                                        itemId = localItemId,
+                                        remoteUri = path,
+                                        downloadUrl = streamDownloadUrl,
+                                        fileName = name,
+                                        estimatedBytes = estimatedSize
+                                    )
+                                )
+                                if (!scheduled) {
+                                    cacheCapacityExhausted = true
+                                    Log.w(
+                                        TAG,
+                                        "Cache capacity exhausted during Jellyfin sync; deferring remaining downloads"
+                                    )
+                                }
+                            }
                             syncedCount++
                         }
                     }
@@ -288,6 +467,16 @@ class JellyfinSyncService @Inject constructor(
         }
     }
 
+    private fun extractJellyfinItemSize(item: Map<String, Any>): Long {
+        val directSize = (item["Size"] as? Number)?.toLong()
+        if (directSize != null && directSize > 0L) {
+            return directSize
+        }
+        val mediaSources = item["MediaSources"] as? List<*>
+        val firstSource = mediaSources?.firstOrNull() as? Map<*, *>
+        return (firstSource?.get("Size") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+    }
+
     private fun getMimeTypeFromJellyfinType(type: String?): String {
         return when (type) {
             "Movie" -> "video/mp4"
@@ -308,12 +497,121 @@ class JellyfinSyncService @Inject constructor(
         }
     }
 
-    private fun getJellyfinImageUrl(serverUrl: String, itemId: String, token: String): String {
-        return "$serverUrl/Items/$itemId/Images/Primary?api_key=$token"
+    private fun getJellyfinImageUrl(serverUrl: String, itemId: String): String {
+        return "$serverUrl/Items/$itemId/Images/Primary"
     }
 
     fun disconnectServer() {
         _syncState.value = JellyfinSyncState()
+    }
+
+    /**
+     * Update playback progress on Jellyfin server with validation and fallback queueing
+     */
+    suspend fun updateProgress(
+        server: JellyfinServer,
+        itemId: String,
+        positionTicks: Long
+    ): Result<Unit> {
+        return try {
+            val serverUrl = server.url
+            val api = jellyfinIntegration.createApi(serverUrl)
+            val response = api.updateProgress(
+                userId = server.userId ?: "",
+                itemId = itemId,
+                token = server.apiKey ?: "",
+                positionTicks = positionTicks
+            )
+
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                enqueueMutation(
+                    serverType = "JELLYFIN",
+                    serverId = server.id,
+                    targetItemId = itemId,
+                    mutationType = "PROGRESS",
+                    payloadJson = "{\"positionTicks\":$positionTicks}"
+                )
+                Result.failure(Exception("Jellyfin progress update failed with HTTP ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            enqueueMutation(
+                serverType = "JELLYFIN",
+                serverId = server.id,
+                targetItemId = itemId,
+                mutationType = "PROGRESS",
+                payloadJson = "{\"positionTicks\":$positionTicks}"
+            )
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Update rating on Jellyfin server with validation and fallback queueing
+     */
+    suspend fun updateRating(
+        server: JellyfinServer,
+        itemId: String,
+        rating: Double
+    ): Result<Unit> {
+        return try {
+            val serverUrl = server.url
+            val api = jellyfinIntegration.createApi(serverUrl)
+            val response = api.updateRating(
+                userId = server.userId ?: "",
+                itemId = itemId,
+                token = server.apiKey ?: "",
+                rating = rating
+            )
+
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                enqueueMutation(
+                    serverType = "JELLYFIN",
+                    serverId = server.id,
+                    targetItemId = itemId,
+                    mutationType = "RATING",
+                    payloadJson = "{\"rating\":$rating}"
+                )
+                Result.failure(Exception("Jellyfin rating update failed with HTTP ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            enqueueMutation(
+                serverType = "JELLYFIN",
+                serverId = server.id,
+                targetItemId = itemId,
+                mutationType = "RATING",
+                payloadJson = "{\"rating\":$rating}"
+            )
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun enqueueMutation(
+        serverType: String,
+        serverId: Long,
+        targetItemId: String,
+        mutationType: String,
+        payloadJson: String
+    ) {
+        try {
+            remoteSyncMutationDao?.insert(
+                RemoteSyncMutation(
+                    serverType = serverType,
+                    serverId = serverId,
+                    targetItemId = targetItemId,
+                    mutationType = mutationType,
+                    payloadJson = payloadJson,
+                    status = "PENDING",
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            WorkScheduler.scheduleRemoteSyncWorker(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to enqueue remote sync mutation", e)
+        }
     }
 }
 

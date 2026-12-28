@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.media.screens
 
+import com.cleverferret.core.designsystem.minScalableHeight
+
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -453,7 +455,8 @@ private fun ServerTypeCard(
 ) {
     Surface(
         modifier = modifier
-            .height(100.dp)
+            .minScalableHeight(100.dp)
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(MediaCorners.MD))
             .clickable(onClick = onClick),
         color = MediaColors.BackgroundElevated

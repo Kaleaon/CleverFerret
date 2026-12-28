@@ -49,13 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import kotlin.math.absoluteValue
 
-@Deprecated(
-    message = "Migrated to ModernBookshelfScreen in ui.modern.books",
-    replaceWith = ReplaceWith(
-        "ModernBookshelfScreen(navController, libraryId)",
-        "com.universalmedialibrary.ui.modern.books.ModernBookshelfScreen"
-    )
-)
+@Deprecated(message = "Use the book library route (MediaRoutes.BOOKS)")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnhancedBookshelfScreen(
@@ -357,7 +351,7 @@ fun FavoritesSection(
 @Composable
 fun GridBookView(
     books: List<BookDetails>,
-    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.ReadingProgress>,
+    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.MediaProgress>,
     onClick: (BookDetails) -> Unit,
     onFavoriteToggle: (BookDetails) -> Unit,
     modifier: Modifier = Modifier
@@ -383,7 +377,7 @@ fun GridBookView(
 @Composable
 fun ListBookView(
     books: List<BookDetails>,
-    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.ReadingProgress>,
+    progressMap: Map<Long, com.universalmedialibrary.data.local.entity.MediaProgress>,
     onClick: (BookDetails) -> Unit,
     onFavoriteToggle: (BookDetails) -> Unit,
     modifier: Modifier = Modifier

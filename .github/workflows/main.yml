@@ -27,22 +27,23 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      pull-requests: write
     env:
       COMPILE_LOG: compile_output_${{ github.sha }}_${{ github.run_attempt }}.txt
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
     - name: Set up JDK ${{ env.JAVA_VERSION }}
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: ${{ env.JAVA_VERSION }}
         distribution: ${{ env.JAVA_DISTRIBUTION }}
         cache: 'gradle'
 
     - name: Set up Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         cmdline-tools-version: 11076708
 
@@ -52,6 +53,17 @@ jobs:
         echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
         echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
         echo "Using Android SDK at: $SDK_PATH"
+
+    - name: Cache Android SDK components
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ env.ANDROID_SDK_ROOT }}/build-tools
+          ${{ env.ANDROID_SDK_ROOT }}/platforms
+          ${{ env.ANDROID_SDK_ROOT }}/platform-tools
+        key: ${{ runner.os }}-android-sdk-${{ hashFiles('.github/workflows/main.yml', '**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-android-sdk-
 
     - name: Install required Android SDK packages
       run: |
@@ -80,17 +92,27 @@ jobs:
     - name: Check navigation routes
       run: python3 scripts/ci/check_nav_routes.py
 
+    - name: Check lint configuration
+      run: python3 tooling/scripts/check-lint-config.py
+
+    - name: Enforce ratcheted Compose semantic tokens & hardcoded dimensions
+      run: |
+        python3 scripts/ci/check_compose_semantic_tokens.py \
+          --report CleverFerret/build/reports/compose-semantic-tokens-report.txt
+
+    - name: Enforce Compose text clipping and resize-safe layout guard
+      run: |
+        python3 scripts/ci/check_compose_text_clipping.py \
+          --report CleverFerret/build/reports/compose-text-clipping-report.txt
+
+    - name: Validate spatial interaction tokens against Ktheme schema
+      run: python3 scripts/ci/check_spatial_tokens_consistency.py
+
     - name: Run Detekt and Android Lint
       run: ./gradlew detekt lintDebug -Plint.abortOnError=true --stacktrace
 
     - name: Enforce no accessibility lint issues
       run: python3 scripts/ci/check_accessibility_lint.py CleverFerret/build/reports/lint-results-debug.xml
-
-    - name: Enforce Compose semantic token usage in feature UI
-      run: |
-        if [ -d "CleverFerretV2/feature" ]; then
-          python3 scripts/ci/check_compose_semantic_tokens.py CleverFerretV2/feature
-        fi
 
     - name: Validate V2 accessibility/theme contract tests
       run: |
@@ -98,18 +120,24 @@ jobs:
           ./gradlew :CleverFerretV2:core:ui:test --stacktrace
         fi
 
+    - name: Check Ktheme palette parity and WCAG 2.2 AA contrast
+      run: python3 scripts/ci/check_palette_parity.py
+
     - name: Run contrast + navigation contract tests
       run: |
         ./gradlew :CleverFerret:testDebugUnitTest \
+          --tests com.universalmedialibrary.ui.modern.theme.CFTokensThemeSchemaTest \
           --tests com.universalmedialibrary.ui.media.theme.MediaAccessibilityContrastTest \
           --tests com.universalmedialibrary.ui.media.navigation.MediaNavDestinationsContractTest
 
     - name: Upload Quality & Lint Results
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: quality-gate-results
         path: |
+          CleverFerret/build/reports/compose-semantic-tokens-report.txt
+          CleverFerret/build/reports/compose-text-clipping-report.txt
           CleverFerret/build/reports/lint-results-*.html
           CleverFerret/build/reports/lint-results-*.xml
           CleverFerret/build/reports/lint-results-*.txt
@@ -119,7 +147,7 @@ jobs:
 
     - name: Comment Lint Results on PR
       if: github.event_name == 'pull_request' && always()
-      uses: actions/github-script@v8
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
       env:
         REPOSITORY: ${{ github.repository }}
         RUN_ID: ${{ github.run_id }}
@@ -133,12 +161,16 @@ jobs:
             const repository = process.env.REPOSITORY;
             const runId = process.env.RUN_ID;
             const body = `### 🔍 Quality Gate & Lint Check Results\n\nFound ${issueCount} lint issues. Check the [artifacts](https://github.com/${repository}/actions/runs/${runId}) for details.`;
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: body
-            });
+            try {
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: body
+              });
+            } catch (error) {
+              core.warning(`Failed to post comment on PR: ${error.message}`);
+            }
           }
 
   test:
@@ -148,17 +180,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up JDK ${{ env.JAVA_VERSION }}
-      uses: actions/setup-java@v5
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: ${{ env.JAVA_VERSION }}
         distribution: ${{ env.JAVA_DISTRIBUTION }}
         cache: 'gradle'
 
     - name: Set up Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         cmdline-tools-version: 11076708
 
@@ -168,6 +200,17 @@ jobs:
         echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
         echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
         echo "Using Android SDK at: $SDK_PATH"
+
+    - name: Cache Android SDK components
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ env.ANDROID_SDK_ROOT }}/build-tools
+          ${{ env.ANDROID_SDK_ROOT }}/platforms
+          ${{ env.ANDROID_SDK_ROOT }}/platform-tools
+        key: ${{ runner.os }}-android-sdk-${{ hashFiles('.github/workflows/main.yml', '**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-android-sdk-
 
     - name: Install required Android SDK packages
       run: |
@@ -232,7 +275,7 @@ jobs:
 
     - name: Upload compilation log artifact
       if: always() && env.COMPILE_LOG != ''
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: compile-log-${{ github.sha }}-${{ github.run_attempt }}
         path: ${{ env.COMPILE_LOG || 'compile_output.txt' }}
@@ -274,7 +317,7 @@ jobs:
         fi
 
     - name: Upload test reports
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: test-reports
@@ -303,17 +346,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
     - name: Set up JDK ${{ env.JAVA_VERSION }}
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: ${{ env.JAVA_VERSION }}
         distribution: ${{ env.JAVA_DISTRIBUTION }}
         cache: 'gradle'
 
     - name: Set up Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         cmdline-tools-version: 11076708
 
@@ -323,6 +366,17 @@ jobs:
         echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
         echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
         echo "Using Android SDK at: $SDK_PATH"
+
+    - name: Cache Android SDK components
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ env.ANDROID_SDK_ROOT }}/build-tools
+          ${{ env.ANDROID_SDK_ROOT }}/platforms
+          ${{ env.ANDROID_SDK_ROOT }}/platform-tools
+        key: ${{ runner.os }}-android-sdk-${{ hashFiles('.github/workflows/main.yml', '**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-android-sdk-
 
     - name: Install required Android SDK packages
       run: |
@@ -392,7 +446,7 @@ jobs:
 
     - name: Upload build log artifact
       if: always() && env.BUILD_LOG != ''
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: build-log-${{ github.sha }}-${{ github.run_attempt }}
         path: ${{ env.BUILD_LOG || 'build_output.txt' }}
@@ -491,7 +545,7 @@ jobs:
 
     - name: Upload debug APK
       if: steps.build-debug.outcome == 'success'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: debug-apk
         path: |
@@ -501,7 +555,7 @@ jobs:
 
     - name: Upload release APK
       if: steps.build-debug.outcome == 'success'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: release-apk
         path: |
@@ -523,17 +577,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up JDK ${{ env.JAVA_VERSION }}
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: ${{ env.JAVA_VERSION }}
         distribution: ${{ env.JAVA_DISTRIBUTION }}
         cache: 'gradle'
 
     - name: Set up Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         cmdline-tools-version: 11076708
 
@@ -544,13 +598,24 @@ jobs:
         echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
         echo "Using Android SDK at: $SDK_PATH"
 
+    - name: Cache Android SDK components
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ env.ANDROID_SDK_ROOT }}/build-tools
+          ${{ env.ANDROID_SDK_ROOT }}/platforms
+          ${{ env.ANDROID_SDK_ROOT }}/platform-tools
+        key: ${{ runner.os }}-android-sdk-${{ hashFiles('.github/workflows/main.yml', '**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-android-sdk-
+
     - name: Install required Android SDK packages
       run: |
         yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses || true
         $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;33.0.2" "platform-tools"
 
     - name: Cache Gradle packages
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.gradle/caches
@@ -586,10 +651,10 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
     - name: Set up JDK ${{ env.JAVA_VERSION }}
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: ${{ env.JAVA_VERSION }}
         distribution: ${{ env.JAVA_DISTRIBUTION }}
@@ -622,17 +687,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
 
     - name: Download all APKs
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         path: apks
 
     - name: Attest Build Provenance
-      uses: actions/attest-build-provenance@v4
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-path: 'apks/**/*.apk'
 
@@ -704,7 +769,7 @@ jobs:
         echo "EOF" >> $GITHUB_OUTPUT
 
     - name: Create Release and Upload Assets
-      uses: softprops/action-gh-release@v3
+      uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
       with:
         name: CleverFerret ${{ needs.build.outputs.version-name }}
         body: ${{ steps.release_notes.outputs.release_body }}

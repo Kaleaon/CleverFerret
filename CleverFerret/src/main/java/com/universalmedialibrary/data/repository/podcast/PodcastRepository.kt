@@ -79,6 +79,60 @@ class PodcastRepository @Inject constructor(
         podcastDao.deletePodcast(podcast.toEntity())
     }
 
+    suspend fun updatePlaybackSettings(
+        podcastId: Long,
+        playbackSpeed: Float,
+        skipIntro: Int,
+        skipOutro: Int
+    ) {
+        podcastDao.updatePlaybackSettings(
+            id = podcastId,
+            playbackSpeed = PodcastShowSettings.normalizePlaybackSpeed(playbackSpeed),
+            skipIntro = PodcastShowSettings.normalizeSkipSeconds(skipIntro),
+            skipOutro = PodcastShowSettings.normalizeSkipSeconds(skipOutro)
+        )
+    }
+
+    suspend fun updateRetentionSettings(
+        podcastId: Long,
+        autoDownload: Boolean,
+        downloadWifiOnly: Boolean,
+        keepEpisodes: Int,
+        autoDelete: Boolean
+    ) {
+        val normalizedKeep = PodcastShowSettings.normalizeKeepEpisodes(keepEpisodes)
+        podcastDao.updateRetentionSettings(
+            id = podcastId,
+            autoDownload = autoDownload,
+            downloadWifiOnly = downloadWifiOnly,
+            keepEpisodes = normalizedKeep,
+            autoDelete = autoDelete
+        )
+        syncSubscriptionAutoDownload(podcastId, autoDownload)
+    }
+
+    suspend fun updateShowSettings(podcastId: Long, settings: PodcastShowSettings) {
+        val normalized = settings.normalized()
+        podcastDao.updateShowSettings(podcastId, normalized)
+        syncSubscriptionAutoDownload(podcastId, normalized.autoDownload)
+    }
+
+    private suspend fun syncSubscriptionAutoDownload(podcastId: Long, autoDownload: Boolean) {
+        val existingSubscription = subscriptionDao.getSubscriptionSettings(podcastId).firstOrNull()
+        if (existingSubscription != null) {
+            subscriptionDao.updateAutoDownload(podcastId, autoDownload)
+        } else if (autoDownload) {
+            subscriptionDao.insertSubscription(
+                PodcastSubscriptionEntity(
+                    podcastId = podcastId,
+                    subscribedAt = System.currentTimeMillis(),
+                    autoDownload = true,
+                    isActive = true
+                )
+            )
+        }
+    }
+
     /**
      * Subscribes to a podcast by parsing its RSS feed and saving the podcast, episodes, and subscription.
      *
