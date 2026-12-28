@@ -3,11 +3,11 @@ package com.universalmedialibrary.ui.accessibility
 import android.app.Application
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,15 +17,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import com.cleverferret.core.designsystem.EllipsizedText
+import com.cleverferret.core.designsystem.minScalableHeight
 import com.universalmedialibrary.ui.components.MediaControlsBar
 import com.universalmedialibrary.ui.filepicker.BreadcrumbNavigation
 import com.universalmedialibrary.ui.media.screens.BookChapter
 import com.universalmedialibrary.ui.media.screens.BookReaderState
 import com.universalmedialibrary.ui.media.screens.ReaderControlsOverlay
-import com.universalmedialibrary.ui.modern.components.CFCover
-import com.universalmedialibrary.ui.modern.components.MiniPlayer
-import com.universalmedialibrary.ui.modern.domain.MediaItem
-import com.universalmedialibrary.ui.modern.domain.MediaKind
 import com.universalmedialibrary.ui.music.Track
 import com.universalmedialibrary.ui.music.TrackListItem
 import org.junit.Assert.assertTrue
@@ -48,49 +46,56 @@ class ComposeTextResizingTest {
 
     private val scaledDensity = Density(density = 1f, fontScale = 2.0f)
 
-    private val sampleMediaItem = MediaItem(
-        id = "item-1",
-        title = "The Incredibly Long Title of a Classic Science Fiction Novel",
-        author = "Author Name",
-        kind = MediaKind.Book,
-        coverHue = Color(0xFF1B3A5C),
-        progress = 0.45f,
-        subtitle = "Chapter 12 · 3h 20m remaining"
-    )
-
     @Test
-    fun cfCover_rendersNonZeroTextBoundsAt200PercentFontScale() {
+    fun ellipsizedText_rendersNonZeroTextBoundsAt200PercentFontScale() {
+        val longTitle = "The Incredibly Long Title of a Classic Science Fiction Novel"
+        var hasVisualOverflow = false
+
         composeTestRule.setContent {
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 MaterialTheme {
-                    CFCover(item = sampleMediaItem, width = 120.dp, height = 160.dp)
+                    Box(modifier = Modifier.width(120.dp)) {
+                        EllipsizedText(
+                            text = longTitle,
+                            maxLines = 1,
+                            onTextLayout = { result -> hasVisualOverflow = result.hasVisualOverflow }
+                        )
+                    }
                 }
             }
         }
 
-        val node = composeTestRule.onNodeWithText(sampleMediaItem.title)
+        val node = composeTestRule.onNodeWithText(longTitle)
         node.assertIsDisplayed()
         val bounds = node.getUnclippedBoundsInRoot()
-        assertTrue("CFCover title height should be > 0 at 200% scale", bounds.height > 0.dp)
-        assertTrue("CFCover title should fit within cover height", bounds.bottom <= 160.dp)
+        assertTrue("EllipsizedText height should be > 0 at 200% scale", bounds.height > 0.dp)
+        assertTrue("EllipsizedText should report ellipsis overflow when constrained", hasVisualOverflow)
     }
 
     @Test
-    fun miniPlayer_rendersScaledTitleAndSubtitleWithoutClipping() {
+    fun minScalableHeight_expandsContainerBeyondMinimumAt200PercentFontScale() {
         var containerHeightPx = 0
+        val title = "The Incredibly Long Title of a Classic Science Fiction Novel"
+        val subtitle = "Chapter 12 · 3h 20m remaining"
+
         composeTestRule.setContent {
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 MaterialTheme {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .width(360.dp)
+                            .minScalableHeight(48.dp)
                             .onSizeChanged { containerHeightPx = it.height }
                     ) {
-                        MiniPlayer(
-                            item = sampleMediaItem,
-                            onTap = {},
-                            onPlayPause = {},
-                            onPrevious = {}
+                        EllipsizedText(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1
+                        )
+                        EllipsizedText(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1
                         )
                     }
                 }
@@ -98,17 +103,21 @@ class ComposeTextResizingTest {
         }
 
         composeTestRule.waitForIdle()
-        val titleBounds = composeTestRule.onNodeWithText(sampleMediaItem.title)
+        val titleBounds = composeTestRule.onNodeWithText(title)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        val subtitleBounds = composeTestRule.onNodeWithText(sampleMediaItem.subtitle)
+        val subtitleBounds = composeTestRule.onNodeWithText(subtitle)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
 
-        assertTrue("MiniPlayer title height should be > 0", titleBounds.height > 0.dp)
-        assertTrue("MiniPlayer subtitle height should be > 0", subtitleBounds.height > 0.dp)
+        assertTrue("Title height should be > 0", titleBounds.height > 0.dp)
+        assertTrue("Subtitle height should be > 0", subtitleBounds.height > 0.dp)
         assertTrue(
-            "MiniPlayer container ($containerHeightPx px) should enclose scaled subtitle (${subtitleBounds.bottom})",
+            "Container ($containerHeightPx px) should expand beyond 48.dp baseline at 200% font scale",
+            containerHeightPx > 48
+        )
+        assertTrue(
+            "Container ($containerHeightPx px) should enclose scaled subtitle (${subtitleBounds.bottom})",
             containerHeightPx.dp >= subtitleBounds.bottom
         )
     }

@@ -1,17 +1,11 @@
 package com.universalmedialibrary.ui.components
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
-import com.universalmedialibrary.ui.modern.organization.ModernDuplicateDetectionScreen
-import com.universalmedialibrary.ui.modern.organization.ModernDuplicateDetectionUiState
-import com.universalmedialibrary.ui.modern.organization.UiDuplicateCandidate
-import com.universalmedialibrary.ui.modern.organization.UiDuplicateSet
-import com.universalmedialibrary.ui.modern.theme.CFTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,59 +51,5 @@ class ConfirmationDialogTest {
 
         composeRule.onNodeWithText("Delete server").performClick()
         assertThat(confirmed).isTrue()
-    }
-
-    @Test
-    fun `ModernDuplicateDetectionScreen confirms Resolve all before invoking callback`() {
-        var resolveAllCount = 0
-        val state = ModernDuplicateDetectionUiState(
-            sets = listOf(
-                UiDuplicateSet(
-                    id = "set-1",
-                    groupLabel = "Exact SHA-256",
-                    candidates = listOf(
-                        UiDuplicateCandidate(
-                            id = "1",
-                            title = "Dune.epub",
-                            subtitle = "/books/Dune.epub",
-                            accent = Color.Blue,
-                            isKeeper = true,
-                            isMarkedForDelete = false
-                        ),
-                        UiDuplicateCandidate(
-                            id = "2",
-                            title = "Dune (copy).epub",
-                            subtitle = "/downloads/Dune.epub",
-                            accent = Color.Red,
-                            isKeeper = false,
-                            isMarkedForDelete = true
-                        )
-                    )
-                )
-            ),
-            totalReclaimableBytes = 2048L
-        )
-
-        composeRule.setContent {
-            CFTheme {
-                ModernDuplicateDetectionScreen(
-                    state = state,
-                    onBack = {},
-                    onRescan = {},
-                    onPickKeeper = { _, _ -> },
-                    onToggleDelete = { _, _ -> },
-                    onResolveSet = {},
-                    onResolveAll = { resolveAllCount++ }
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("Resolve all").performClick()
-        assertThat(resolveAllCount).isEqualTo(0)
-        composeRule.onNodeWithText("Resolve all duplicates?").assertIsDisplayed()
-        composeRule.onNodeWithText("1 item marked for deletion").assertIsDisplayed()
-
-        composeRule.onNodeWithText("Cancel").performClick()
-        assertThat(resolveAllCount).isEqualTo(0)
     }
 }

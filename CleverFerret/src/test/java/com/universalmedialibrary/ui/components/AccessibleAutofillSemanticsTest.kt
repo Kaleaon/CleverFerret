@@ -9,8 +9,6 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsModifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import com.universalmedialibrary.ui.modern.auth.AuthFieldDef
-import com.universalmedialibrary.ui.modern.auth.AuthMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -159,7 +157,8 @@ class AccessibleAutofillSemanticsTest {
     }
 
     @Test
-    fun modernAuthenticationScreen_fieldAutofillMapping_resolvesExpectedTypes() {
+    fun fieldAutofillMapping_resolvesExpectedTypes() {
+        data class AuthFieldDef(val key: String, val label: String, val secret: Boolean = false)
         fun resolveAutofillTypes(field: AuthFieldDef): List<AutofillType> = when {
             field.secret -> listOf(AutofillType.Password)
             field.label.contains("email", ignoreCase = true) -> listOf(AutofillType.EmailAddress)

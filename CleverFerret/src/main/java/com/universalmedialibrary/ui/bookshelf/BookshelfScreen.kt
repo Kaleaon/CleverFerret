@@ -49,13 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import kotlin.math.absoluteValue
 
-@Deprecated(
-    message = "Migrated to ModernBookshelfScreen in ui.modern.books",
-    replaceWith = ReplaceWith(
-        "ModernBookshelfScreen(navController, libraryId)",
-        "com.universalmedialibrary.ui.modern.books.ModernBookshelfScreen"
-    )
-)
+@Deprecated(message = "Use the book library route (MediaRoutes.BOOKS)")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnhancedBookshelfScreen(
