@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.media.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -140,6 +141,7 @@ enum class MediaType(val color: Color, val icon: ImageVector) {
 /**
  * Compact list item for dense views
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaListItem(
     item: MediaItem,
@@ -147,19 +149,31 @@ fun MediaListItem(
     modifier: Modifier = Modifier,
     showImage: Boolean = true,
     showProgress: Boolean = true,
-    trailing: @Composable (() -> Unit)? = null
+    trailing: @Composable (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.accessibleClickable(
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(MediaCorners.SM),
+            onClick = onClick
+        )
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .accessibleClickable(
-                interactionSource = interactionSource,
-                shape = RoundedCornerShape(MediaCorners.SM),
-                onClick = onClick
-            ),
+            .then(clickModifier),
         color = if (isHovered) MediaColors.BackgroundHover else Color.Transparent,
         shape = RoundedCornerShape(MediaCorners.SM)
     ) {
@@ -449,15 +463,15 @@ fun MediaPosterCardSkeleton(
         MediaColors.BackgroundElevated
     )
     
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim by transition.animateFloat(
+    val translateAnim by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
             animation = tween(1200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "shimmer_translate"
+        staticValue = 500f,
+        label = "shimmer"
     )
     
     val brush = Brush.linearGradient(

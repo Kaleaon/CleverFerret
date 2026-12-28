@@ -7,6 +7,7 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
 import androidx.core.net.toUri
 import androidx.media.MediaBrowserServiceCompat
 import com.universalmedialibrary.R
@@ -14,17 +15,20 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
+import java.util.Locale
 import javax.inject.Inject
 
 /**
  * Android Auto MediaBrowserService
- * 
+ *
  * Provides media browsing and playback control for Android Auto
  */
 @AndroidEntryPoint
@@ -35,17 +39,18 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
 
     @Inject
     lateinit var exoPlayerService: ExoPlayerService
-    
+
     @Inject
     lateinit var musicPlayerService: com.universalmedialibrary.services.music.AdvancedMusicPlayerService
 
-    private lateinit var mediaSession: MediaSessionCompat
+    internal lateinit var mediaSession: MediaSessionCompat
     private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    internal var serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
 
     companion object {
         private const val TAG = "AutoMediaBrowserService"
-        
+
         // Media IDs
         const val MEDIA_ID_ROOT = "__ROOT__"
         const val MEDIA_ID_MUSIC = "__MUSIC__"
@@ -54,6 +59,40 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
         const val MEDIA_ID_PLAYLISTS = "__PLAYLISTS__"
         const val MEDIA_ID_RECENT = "__RECENT__"
         const val MEDIA_ID_FAVORITES = "__FAVORITES__"
+
+        const val ITEM_ID_PREFIX = "item_"
+
+        // Canonical playable audio mediaType sets for Android Auto
+        val MUSIC_MEDIA_TYPES = listOf("AUDIO", "MUSIC_TRACK", "MUSIC")
+        val AUDIOBOOK_MEDIA_TYPES = listOf("AUDIOBOOK")
+        val PODCAST_MEDIA_TYPES = listOf("PODCAST")
+        val PLAYABLE_AUDIO_MEDIA_TYPES = listOf(
+            "AUDIO",
+            "MUSIC_TRACK",
+            "MUSIC",
+            "AUDIOBOOK",
+            "PODCAST"
+        )
+        private val PLAYABLE_AUDIO_MEDIA_TYPE_SET = PLAYABLE_AUDIO_MEDIA_TYPES.toSet()
+
+        const val CATEGORY_ITEM_LIMIT = 100
+        const val RECENT_ITEM_LIMIT = 50
+        const val FAVORITE_ITEM_LIMIT = 100
+        const val SEARCH_RESULT_LIMIT = 10
+
+        private const val DEFAULT_PLAYBACK_ACTIONS =
+            PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackStateCompat.ACTION_STOP or
+                PlaybackStateCompat.ACTION_SEEK_TO
+
+        fun isPlayableAudioType(mediaType: String): Boolean =
+            mediaType.uppercase(Locale.ROOT) in PLAYABLE_AUDIO_MEDIA_TYPE_SET
+
+        fun isPlayableAudioItem(mediaItem: MediaItem): Boolean =
+            mediaItem.isAvailable && isPlayableAudioType(mediaItem.mediaType)
     }
 
     override fun onCreate() {
@@ -63,18 +102,18 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
         mediaSession = MediaSessionCompat(this, TAG).apply {
             setFlags(
                 MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
-                MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
             )
-            setCallback(MediaSessionCallback())
+            setCallback(createMediaSessionCallback())
             setPlaybackState(
                 PlaybackStateCompat.Builder()
                     .setState(PlaybackStateCompat.STATE_NONE, 0, 1.0f)
                     .setActions(
                         PlaybackStateCompat.ACTION_PLAY or
-                        PlaybackStateCompat.ACTION_PAUSE or
-                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                        PlaybackStateCompat.ACTION_STOP
+                            PlaybackStateCompat.ACTION_PAUSE or
+                            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                            PlaybackStateCompat.ACTION_STOP
                     )
                     .build()
             )
@@ -82,12 +121,34 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
         }
 
         sessionToken = mediaSession.sessionToken
+        observeExoPlayerErrors()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         serviceJob.cancel()
-        mediaSession.release()
+        if (::mediaSession.isInitialized) {
+            mediaSession.release()
+        }
+    }
+
+    internal fun createMediaSessionCallback(): MediaSessionCompat.Callback = MediaSessionCallback()
+
+    internal fun observeExoPlayerErrors() {
+        serviceScope.launch {
+            exoPlayerService.playerState
+                .map { it.error }
+                .distinctUntilChanged()
+                .collect { errorMessage ->
+                    if (!errorMessage.isNullOrBlank()) {
+                        Log.e(TAG, "ExoPlayer playback error: $errorMessage")
+                        emitErrorState(
+                            errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                            errorMessage = errorMessage
+                        )
+                    }
+                }
+        }
     }
 
     override fun onGetRoot(
@@ -114,21 +175,26 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
                     MEDIA_ID_PODCASTS -> getPodcastItems()
                     MEDIA_ID_RECENT -> getRecentItems()
                     MEDIA_ID_FAVORITES -> getFavoriteItems()
-                    else -> {
-                        // Load specific item by ID
-                        if (parentId.startsWith("item_")) {
-                            val itemId = parentId.removePrefix("item_").toLongOrNull()
-                            itemId?.let { getMediaItemById(it) } ?: emptyList()
-                        } else {
-                            emptyList()
-                        }
-                    }
+                    else -> loadChildrenForItemId(parentId)
                 }
                 result.sendResult(items.toMutableList())
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to load children for parentId=$parentId", e)
+                emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    errorMessage = "Unable to load media library"
+                )
                 result.sendResult(mutableListOf())
             }
         }
+    }
+
+    private suspend fun loadChildrenForItemId(parentId: String): List<MediaBrowserCompat.MediaItem> {
+        if (!parentId.startsWith(ITEM_ID_PREFIX)) {
+            return emptyList()
+        }
+        val itemId = parentId.removePrefix(ITEM_ID_PREFIX).toLongOrNull() ?: return emptyList()
+        return getMediaItemById(itemId)
     }
 
     private fun getRootMenu(): List<MediaBrowserCompat.MediaItem> {
@@ -136,13 +202,13 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
             createBrowsableMediaItem(
                 MEDIA_ID_RECENT,
                 "Recently Played",
-                "Your recent media",
+                "Your recent audio",
                 null
             ),
             createBrowsableMediaItem(
                 MEDIA_ID_FAVORITES,
                 "Favorites",
-                "Your favorite items",
+                "Your favorite audio",
                 null
             ),
             createBrowsableMediaItem(
@@ -167,51 +233,45 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
     }
 
     private suspend fun getMusicItems(): List<MediaBrowserCompat.MediaItem> {
-        val items = withContext(Dispatchers.IO) {
-            mediaItemDao.searchMediaItems("AUDIO", limit = 100)
+        val items = withContext(ioDispatcher) {
+            mediaItemDao.getMediaItemsByTypes(MUSIC_MEDIA_TYPES, limit = CATEGORY_ITEM_LIMIT)
         }
-        return items.filter { it.mediaType == "AUDIO" || it.mediaType == "MUSIC_TRACK" }
-            .map { createPlayableMediaItem(it) }
+        return items.mapNotNull { createPlayableMediaItem(it) }
     }
 
     private suspend fun getAudiobookItems(): List<MediaBrowserCompat.MediaItem> {
-        val items = withContext(Dispatchers.IO) {
-            mediaItemDao.searchMediaItems("AUDIOBOOK", limit = 100)
+        val items = withContext(ioDispatcher) {
+            mediaItemDao.getMediaItemsByTypes(AUDIOBOOK_MEDIA_TYPES, limit = CATEGORY_ITEM_LIMIT)
         }
-        return items.filter { it.mediaType == "AUDIOBOOK" }
-            .map { createPlayableMediaItem(it) }
+        return items.mapNotNull { createPlayableMediaItem(it) }
     }
 
     private suspend fun getPodcastItems(): List<MediaBrowserCompat.MediaItem> {
-        val items = withContext(Dispatchers.IO) {
-            mediaItemDao.searchMediaItems("PODCAST", limit = 100)
+        val items = withContext(ioDispatcher) {
+            mediaItemDao.getMediaItemsByTypes(PODCAST_MEDIA_TYPES, limit = CATEGORY_ITEM_LIMIT)
         }
-        return items.filter { it.mediaType == "PODCAST" }
-            .map { createPlayableMediaItem(it) }
+        return items.mapNotNull { createPlayableMediaItem(it) }
     }
 
     private suspend fun getRecentItems(): List<MediaBrowserCompat.MediaItem> {
-        val items = withContext(Dispatchers.IO) {
-            mediaItemDao.getAllMediaItems().take(50)
+        val items = withContext(ioDispatcher) {
+            mediaItemDao.getRecentMediaItemsByTypes(PLAYABLE_AUDIO_MEDIA_TYPES, limit = RECENT_ITEM_LIMIT)
         }
-        return items.map { createPlayableMediaItem(it) }
+        return items.mapNotNull { createPlayableMediaItem(it) }
     }
 
     private suspend fun getFavoriteItems(): List<MediaBrowserCompat.MediaItem> {
-        val favorites = withContext(Dispatchers.IO) {
-            mediaItemDao.getFavoriteMediaItems().first()
+        val favorites = withContext(ioDispatcher) {
+            mediaItemDao.getFavoriteMediaItemsByTypes(PLAYABLE_AUDIO_MEDIA_TYPES, limit = FAVORITE_ITEM_LIMIT)
         }
-        if (favorites.isEmpty()) {
-            return emptyList()
-        }
-        return favorites.map { createPlayableMediaItem(it) }
+        return favorites.mapNotNull { createPlayableMediaItem(it) }
     }
 
     private suspend fun getMediaItemById(itemId: Long): List<MediaBrowserCompat.MediaItem> {
-        val item = withContext(Dispatchers.IO) {
+        val item = withContext(ioDispatcher) {
             mediaItemDao.getMediaItemById(itemId)
         }
-        return item?.let { listOf(createPlayableMediaItem(it)) } ?: emptyList()
+        return item?.let { createPlayableMediaItem(it) }?.let { listOf(it) } ?: emptyList()
     }
 
     private fun createBrowsableMediaItem(
@@ -233,14 +293,18 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
         )
     }
 
-    private fun createPlayableMediaItem(mediaItem: MediaItem): MediaBrowserCompat.MediaItem {
+    internal fun createPlayableMediaItem(mediaItem: MediaItem): MediaBrowserCompat.MediaItem? {
+        if (!isPlayableAudioItem(mediaItem)) {
+            return null
+        }
+
         val description = MediaDescriptionCompat.Builder()
-            .setMediaId("item_${mediaItem.itemId}")
-            .setTitle(mediaItem.title.ifBlank { mediaItem.fileName })
-            .setSubtitle(mediaItem.creator ?: mediaItem.mediaType)
+            .setMediaId("$ITEM_ID_PREFIX${mediaItem.itemId}")
+            .setTitle(resolveDisplayTitle(mediaItem))
+            .setSubtitle(resolveDisplaySubtitle(mediaItem))
             .setMediaUri(mediaItem.filePath.toUri())
             .setIconUri(
-                Uri.parse("android.resource://${packageName}/${R.drawable.ic_ferret_blue_bitmap}")
+                Uri.parse("android.resource://$packageName/${R.drawable.ic_ferret_blue_bitmap}")
             )
             .setExtras(Bundle().apply {
                 putLong("itemId", mediaItem.itemId)
@@ -253,6 +317,23 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
             description,
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
         )
+    }
+
+    private fun resolveDisplayTitle(mediaItem: MediaItem): String =
+        mediaItem.title.ifBlank { mediaItem.fileName }
+
+    private fun resolveDisplaySubtitle(mediaItem: MediaItem): String =
+        mediaItem.creator?.takeIf { it.isNotBlank() } ?: mediaItem.mediaType
+
+    private fun emitErrorState(errorCode: Int, errorMessage: String) {
+        if (!::mediaSession.isInitialized) return
+        val position = exoPlayerService.getCurrentPosition()
+        val playbackState = PlaybackStateCompat.Builder()
+            .setState(PlaybackStateCompat.STATE_ERROR, position, 0f)
+            .setErrorMessage(errorCode, errorMessage)
+            .setActions(DEFAULT_PLAYBACK_ACTIONS)
+            .build()
+        mediaSession.setPlaybackState(playbackState)
     }
 
     private inner class MediaSessionCallback : MediaSessionCompat.Callback() {
@@ -286,31 +367,39 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             // Handle voice search from Android Auto
-            if (query.isNullOrBlank()) {
-                // Play last played or random content
+            val trimmedQuery = query?.trim()
+            if (trimmedQuery.isNullOrEmpty()) {
                 onPlay()
                 return
             }
-            
-            // Search and play matching media
+
             serviceScope.launch {
                 try {
-                    val searchResults = mediaItemDao.searchMediaItems(query, limit = 1)
-                    if (searchResults.isNotEmpty()) {
-                        val item = searchResults.first()
-                        exoPlayerService.loadMediaWithSession(
-                            mediaPath = item.filePath,
-                            title = item.fileName
+                    val searchResults = withContext(ioDispatcher) {
+                        mediaItemDao.searchMediaItems(
+                            query = "%$trimmedQuery%",
+                            mediaTypes = PLAYABLE_AUDIO_MEDIA_TYPES,
+                            minRating = null,
+                            maxRating = null,
+                            isFavorite = null,
+                            limit = SEARCH_RESULT_LIMIT
                         )
-                        updateMediaMetadata(item)
-                        updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+                    }
+                    val item = searchResults.firstOrNull { isPlayableAudioItem(it) }
+                    if (item != null) {
+                        playAudioItem(item)
                     } else {
-                        // No results, play something random
-                        onPlay()
+                        emitErrorState(
+                            errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                            errorMessage = "No playable audio found for \"$trimmedQuery\""
+                        )
                     }
                 } catch (e: Exception) {
-                    // Fallback to just playing
-                    onPlay()
+                    Log.e(TAG, "Voice search failed for query=$trimmedQuery", e)
+                    emitErrorState(
+                        errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                        errorMessage = "Unable to search audio library"
+                    )
                 }
             }
         }
@@ -321,63 +410,107 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
         }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-            mediaId?.let {
-                if (it.startsWith("item_")) {
-                    val itemId = it.removePrefix("item_").toLongOrNull()
-                    itemId?.let { id ->
-                        serviceScope.launch {
-                            val item = mediaItemDao.getMediaItemById(id)
-                            item?.let { mediaItem ->
-                                // Load and play the item
-                                exoPlayerService.loadMediaWithSession(
-                                    mediaPath = mediaItem.filePath,
-                                    title = mediaItem.fileName
-                                )
-                                updateMediaMetadata(mediaItem)
-                                updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
-                            }
-                        }
+            val itemId = parseItemId(mediaId)
+            if (itemId == null) {
+                emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    errorMessage = "Invalid media item"
+                )
+                return
+            }
+
+            serviceScope.launch {
+                try {
+                    val item = withContext(ioDispatcher) {
+                        mediaItemDao.getMediaItemById(itemId)
                     }
+                    handlePlayItemResult(item)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to load media item id=$itemId", e)
+                    emitErrorState(
+                        errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                        errorMessage = "Unable to play selected item"
+                    )
                 }
             }
         }
 
         override fun onPlayFromUri(uri: Uri?, extras: Bundle?) {
-            uri?.let {
-                exoPlayerService.loadMediaWithSession(
-                    mediaPath = it.toString(),
-                    title = "Media"
+            if (uri == null) {
+                emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    errorMessage = "Invalid media URI"
                 )
-                updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+                return
+            }
+            exoPlayerService.loadMediaWithSession(
+                mediaPath = uri.toString(),
+                title = "Media"
+            )
+            updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+        }
+
+        private fun parseItemId(mediaId: String?): Long? {
+            if (mediaId.isNullOrBlank() || !mediaId.startsWith(ITEM_ID_PREFIX)) {
+                return null
+            }
+            return mediaId.removePrefix(ITEM_ID_PREFIX).toLongOrNull()
+        }
+
+        private fun handlePlayItemResult(mediaItem: MediaItem?) {
+            when {
+                mediaItem == null -> emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    errorMessage = "Media item not found"
+                )
+                !isPlayableAudioType(mediaItem.mediaType) -> emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_NOT_SUPPORTED,
+                    errorMessage = "This item cannot be played in Android Auto"
+                )
+                !mediaItem.isAvailable -> emitErrorState(
+                    errorCode = PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    errorMessage = "Media item is currently unavailable"
+                )
+                else -> playAudioItem(mediaItem)
             }
         }
 
+        private fun playAudioItem(mediaItem: MediaItem) {
+            val displayTitle = resolveDisplayTitle(mediaItem)
+            exoPlayerService.loadMediaWithSession(
+                mediaPath = mediaItem.filePath,
+                title = displayTitle,
+                artist = mediaItem.creator
+            )
+            updateMediaMetadata(mediaItem)
+            updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+        }
+
         private fun updatePlaybackState(state: Int) {
+            if (!::mediaSession.isInitialized) return
             val position = exoPlayerService.getCurrentPosition()
             val playbackState = PlaybackStateCompat.Builder()
                 .setState(state, position, 1.0f)
-                .setActions(
-                    PlaybackStateCompat.ACTION_PLAY or
-                    PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                    PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                    PlaybackStateCompat.ACTION_STOP or
-                    PlaybackStateCompat.ACTION_SEEK_TO
-                )
+                .setActions(DEFAULT_PLAYBACK_ACTIONS)
                 .build()
 
             mediaSession.setPlaybackState(playbackState)
         }
 
         private fun updateMediaMetadata(mediaItem: MediaItem) {
-            val metadata = MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, "item_${mediaItem.itemId}")
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, mediaItem.fileName)
-                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, mediaItem.fileName)
-                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, "CleverFerret")
-                .build()
+            if (!::mediaSession.isInitialized) return
+            val displayTitle = resolveDisplayTitle(mediaItem)
+            val displaySubtitle = resolveDisplaySubtitle(mediaItem)
+            val builder = MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, "$ITEM_ID_PREFIX${mediaItem.itemId}")
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, displayTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, displayTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, displaySubtitle)
+            mediaItem.creator?.takeIf { it.isNotBlank() }?.let { creator ->
+                builder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, creator)
+            }
 
-            mediaSession.setMetadata(metadata)
+            mediaSession.setMetadata(builder.build())
         }
     }
 }

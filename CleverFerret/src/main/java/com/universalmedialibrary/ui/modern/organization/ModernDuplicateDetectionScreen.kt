@@ -17,12 +17,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import com.universalmedialibrary.ui.components.ConfirmationDialog
+import com.universalmedialibrary.utils.formatFileSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.ui.modern.components.CFEmptyState
@@ -62,6 +68,9 @@ fun ModernDuplicateDetectionScreen(
     onResolveAll: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    var pendingResolveSet by remember { mutableStateOf<UiDuplicateSet?>(null) }
+    var showResolveAllConfirmation by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             CFTopBar(
@@ -85,12 +94,16 @@ fun ModernDuplicateDetectionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "${state.sets.size} sets · ${state.totalReclaimableBytes.formatBytes()} reclaimable",
+                        "${state.sets.size} sets · ${state.totalReclaimableBytes.formatFileSize()} reclaimable",
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    CFMetalButton(text = "Resolve all", onClick = onResolveAll, leadingIcon = Icons.Default.DoneAll)
+                    CFMetalButton(
+                        text = "Resolve all",
+                        onClick = { showResolveAllConfirmation = true },
+                        leadingIcon = Icons.Default.DoneAll
+                    )
                 }
             }
         },
@@ -125,12 +138,77 @@ fun ModernDuplicateDetectionScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(set.groupLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { onResolveSet(set) }) { Text("Resolve") }
+                        TextButton(onClick = { pendingResolveSet = set }) { Text("Resolve") }
                     }
                     set.candidates.forEach { c -> CandidateRow(set, c, onPickKeeper, onToggleDelete) }
                 }
             }
         }
+    }
+
+    ModernDuplicateConfirmDialogs(
+        state = state,
+        pendingResolveSet = pendingResolveSet,
+        showResolveAllConfirmation = showResolveAllConfirmation,
+        onConfirmSet = { set ->
+            pendingResolveSet = null
+            onResolveSet(set)
+        },
+        onDismissSet = { pendingResolveSet = null },
+        onConfirmAll = {
+            showResolveAllConfirmation = false
+            onResolveAll()
+        },
+        onDismissAll = { showResolveAllConfirmation = false }
+    )
+}
+
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun ModernDuplicateConfirmDialogs(
+    state: ModernDuplicateDetectionUiState,
+    pendingResolveSet: UiDuplicateSet?,
+    showResolveAllConfirmation: Boolean,
+    onConfirmSet: (UiDuplicateSet) -> Unit,
+    onDismissSet: () -> Unit,
+    onConfirmAll: () -> Unit,
+    onDismissAll: () -> Unit
+) {
+    pendingResolveSet?.let { set ->
+        val markedCount = set.candidates.count { it.isMarkedForDelete && !it.isKeeper }
+        val itemWord = if (markedCount == 1) "item" else "items"
+        ConfirmationDialog(
+            title = "Resolve duplicate set?",
+            message = "Delete $markedCount marked duplicate $itemWord from \"${set.groupLabel}\"?",
+            confirmLabel = "Resolve",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "Group: ${set.groupLabel}",
+                "$markedCount $itemWord will be deleted"
+            ),
+            onConfirm = { onConfirmSet(set) },
+            onDismiss = onDismissSet
+        )
+    }
+
+    if (showResolveAllConfirmation) {
+        val totalMarkedCount = state.sets.sumOf { set ->
+            set.candidates.count { it.isMarkedForDelete && !it.isKeeper }
+        }
+        val itemWord = if (totalMarkedCount == 1) "item" else "items"
+        val setWord = if (state.sets.size == 1) "set" else "sets"
+        ConfirmationDialog(
+            title = "Resolve all duplicates?",
+            message = "Delete $totalMarkedCount marked duplicate $itemWord across ${state.sets.size} $setWord?",
+            confirmLabel = "Resolve all",
+            dismissLabel = "Cancel",
+            impactDetails = listOf(
+                "$totalMarkedCount $itemWord marked for deletion",
+                "${state.totalReclaimableBytes.formatFileSize()} reclaimable"
+            ),
+            onConfirm = onConfirmAll,
+            onDismiss = onDismissAll
+        )
     }
 }
 
@@ -175,14 +253,4 @@ private fun CandidateRow(
     }
 }
 
-private fun Long.formatBytes(): String {
-    val kb = this / 1024.0
-    val mb = kb / 1024.0
-    val gb = mb / 1024.0
-    return when {
-        gb >= 1.0 -> "%.2f GB".format(gb)
-        mb >= 1.0 -> "%.1f MB".format(mb)
-        kb >= 1.0 -> "%.0f KB".format(kb)
-        else      -> "$this B"
-    }
-}
+

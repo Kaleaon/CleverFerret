@@ -35,14 +35,21 @@ import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.theme.toCleverFerretTheme
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.reader.EPUBReaderScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
 import com.universalmedialibrary.ui.media.navigation.libraryTypeOptions
 import com.universalmedialibrary.ui.media.screens.LibraryMediaTypeOption
 import com.universalmedialibrary.ui.modern.books.ModernBookshelfScreen
 import com.universalmedialibrary.ui.modern.radio.ModernOldTimeRadioSeriesDetailScreen
 import com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen
+import com.universalmedialibrary.ui.modern.stats.ModernReadingStatsScreen
+import com.universalmedialibrary.ui.reader.ReadingStatisticsViewModel
+import com.universalmedialibrary.ui.reader.toModernReadingStatsUiState
 
 fun NavGraphBuilder.legacyContentRoutes(
     navController: NavHostController,
@@ -92,23 +99,27 @@ fun NavGraphBuilder.legacyContentRoutes(
         }
     }
     
-    composable("webfiction_story/{storyId}") { backStackEntry ->
-        val storyId = backStackEntry.arguments?.getString("storyId") ?: ""
-        val viewModel: ReaderViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaReaderScreen(
-            state = state,
-            onPageChange = { viewModel.goToPage(it) },
-            onChapterChange = { viewModel.goToChapter(it) },
-            onBookmarkToggle = { viewModel.toggleBookmark() },
-            onTocOpen = { },
-            onSettingsOpen = { },
-            onSearch = { },
-            onClose = { navController.popBackStack() },
-            onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
-            onTtsToggle = { viewModel.toggleTts() }
+    composable(
+        route = "webfiction_story/{mediaId}",
+        arguments = listOf(
+            navArgument("mediaId") { type = NavType.StringType },
+            navArgument("mediaType") {
+                type = NavType.StringType
+                defaultValue = "webfiction"
+            }
         )
+    ) { backStackEntry ->
+        val mediaId = backStackEntry.arguments?.getString("mediaId").orEmpty()
+        LaunchedEffect(mediaId) {
+            if (mediaId.isNotBlank()) {
+                navController.navigate(MediaRoutes.readerRoute("webfiction", Uri.encode(mediaId))) {
+                    popUpTo("webfiction_story/{mediaId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
     composable("web_comic_downloader") {
@@ -120,19 +131,16 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("metabods_tag_browser") {
-        LaunchedEffect(Unit) {
-            navController.navigate(MediaRoutes.discoveryRoute(type = "WEB_FICTION")) {
-                popUpTo("metabods_tag_browser") { inclusive = true }
-            }
-        }
+        com.universalmedialibrary.ui.webfiction.UniversalTagBrowserScreen(
+            initialSiteType = com.universalmedialibrary.services.webfiction.WebFictionSiteType.METABODS,
+            navController = navController
+        )
     }
     
     composable("universal_tag_browser") {
-        LaunchedEffect(Unit) {
-            navController.navigate(MediaRoutes.discoveryRoute(type = "WEB_FICTION")) {
-                popUpTo("universal_tag_browser") { inclusive = true }
-            }
-        }
+        com.universalmedialibrary.ui.webfiction.UniversalTagBrowserScreen(
+            navController = navController
+        )
     }
     
     composable("hivefy_music") {
@@ -144,27 +152,12 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("opds_catalog") {
-        val viewModel: OPDSViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        OPDSBrowserScreen(
-            state = state,
-            onCatalogClick = { catalog -> viewModel.openCatalog(catalog) },
-            onEntryClick = { entry ->
-                if (entry.isDownloadable) {
-                    viewModel.download(entry)
-                } else {
-                    navController.navigate(MediaRoutes.mediaDetailRoute("opds", entry.id))
-                }
-            },
-            onSearch = { query -> viewModel.search(query) },
-            onAddCatalog = { url -> viewModel.addCatalog(url) },
-            onBackClick = { 
-                if (!viewModel.navigateBack()) {
-                    navController.popBackStack()
-                }
+        LaunchedEffect(Unit) {
+            navController.navigate(MediaRoutes.OPDS_BROWSER) {
+                popUpTo("opds_catalog") { inclusive = true }
+                launchSingleTop = true
             }
-        )
+        }
     }
     
     composable("storage_browser") {
@@ -209,27 +202,33 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("reading_statistics") {
-        // Reading statistics requires a specific media ID - show a placeholder for now
-        // Users should navigate to this from a specific media detail screen
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Reading Statistics", style = MaterialTheme.typography.titleMedium)
-                Text("Please access statistics from a book's detail page", 
-                     style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { navController.popBackStack() }) {
-                    Text("Go Back")
-                }
-            }
+        val viewModel: ReadingStatisticsViewModel = hiltViewModel()
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+        LaunchedEffect(Unit) {
+            viewModel.loadStatistics()
         }
+
+        val modernState = remember(uiState) {
+            uiState.toModernReadingStatsUiState()
+        }
+
+        ModernReadingStatsScreen(
+            state = modernState,
+            onBack = { navController.popBackStack() },
+            onShare = {
+                onShowSnackbar("Reading statistics shared")
+            }
+        )
     }
     
     composable("free_audiobooks") {
+        val badgeViewModel: com.universalmedialibrary.ui.metadata.review.PendingMetadataBadgeViewModel = hiltViewModel()
+        val pendingCount by badgeViewModel.pendingCount.collectAsStateWithLifecycle()
         MediaDiscoverScreen(
             onNavigate = navController::navigate,
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.popBackStack() },
+            pendingMetadataReviewCount = pendingCount
         )
     }
     
@@ -250,7 +249,57 @@ fun NavGraphBuilder.legacyContentRoutes(
     composable("podcasts") {
         val viewModel: PodcastViewModel = hiltViewModel()
         val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
+        val context = LocalContext.current
+        val coroutineScope = rememberCoroutineScope()
+
+        val importLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+            uri?.let {
+                coroutineScope.launch {
+                    try {
+                        val content = withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(it)?.use { inputStream ->
+                                inputStream.bufferedReader().readText()
+                            }
+                        }
+                        if (content != null) {
+                            viewModel.importOpml(content)
+                            onShowSnackbar("OPML imported successfully")
+                        } else {
+                            onShowSnackbar("Failed to import OPML: File could not be read")
+                        }
+                    } catch (e: Exception) {
+                        onShowSnackbar("Failed to import OPML: ${e.message}")
+                    }
+                }
+            }
+        }
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("text/x-opml+xml")
+        ) { uri: Uri? ->
+            uri?.let {
+                coroutineScope.launch {
+                    try {
+                        val opmlContent = viewModel.exportOpml()
+                        if (opmlContent.isNotBlank()) {
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openOutputStream(it)?.use { outputStream ->
+                                    outputStream.write(opmlContent.toByteArray())
+                                }
+                            }
+                            onShowSnackbar("OPML exported successfully")
+                        } else {
+                            onShowSnackbar("No subscriptions to export or export failed")
+                        }
+                    } catch (e: Exception) {
+                        onShowSnackbar("Failed to export OPML: ${e.message}")
+                    }
+                }
+            }
+        }
+
         PodcastScreen(
             state = state,
             onShowClick = { show ->
@@ -262,15 +311,16 @@ fun NavGraphBuilder.legacyContentRoutes(
             onPlayEpisode = { episode -> viewModel.playEpisode(episode) },
             onDownloadEpisode = { episode -> viewModel.downloadEpisode(episode) },
             onDiscoverClick = { navController.navigate(MediaRoutes.PODCAST_DISCOVER) },
-            onImportOPML = { },
+            onImportOPML = { importLauncher.launch("*/*") },
+            onExportOPML = { exportLauncher.launch("podcasts.opml") },
             onBackClick = { navController.popBackStack() },
             onSearchClick = { navController.navigate(MediaRoutes.SEARCH) }
         )
     }
     
     composable("radio") {
-        com.universalmedialibrary.ui.radio.RadioScreen(
-            onBack = { navController.popBackStack() }
+        com.universalmedialibrary.ui.radio.EnhancedRadioScreen(
+            onNavigateBack = { navController.popBackStack() }
         )
     }
     
@@ -303,17 +353,16 @@ fun NavGraphBuilder.legacyContentRoutes(
     }
     
     composable("collections") {
-        val viewModel: CollectionsViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaCollectionsScreen(
-            state = state,
-            onCollectionClick = { collection ->
-                navController.navigate(MediaRoutes.collectionDetailRoute(collection.id))
-            },
-            onCreateCollection = { name -> viewModel.createCollection(name) },
-            onBackClick = { navController.popBackStack() }
-        )
+        UiErrorBoundary(
+            boundaryName = "CollectionsBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.collections.CollectionsScreen(
+                onOpenCollection = { collectionId ->
+                    navController.navigate(MediaRoutes.collectionDetailRoute(collectionId.toString()))
+                }
+            )
+        }
     }
     
     // Legacy library detail routes (library_details/{typeId} pattern)
@@ -352,40 +401,35 @@ fun NavGraphBuilder.legacyContentRoutes(
                 onFilterChange = { viewModel.setFilter(it) },
                 onSortChange = { viewModel.setSort(it) },
                 onViewModeChange = { viewModel.setViewMode(it) },
-                onRefresh = { viewModel.refresh() }
+                onRefresh = { viewModel.refresh() },
+                onItemLongClick = { viewModel.enterSelectionMode(it.id) },
+                onToggleItemSelection = { viewModel.toggleItemSelection(it.id) },
+                onSelectAll = { viewModel.selectAll() },
+                onClearSelection = { viewModel.clearSelection() },
+                onBulkFavorite = { viewModel.bulkFavorite() },
+                onBulkMarkCompleted = { viewModel.bulkMarkCompleted() },
+                onBulkAddToCollection = { viewModel.bulkAddToCollection(it) },
+                onBulkRemove = { viewModel.bulkRemove() }
             )
         }
     }
     
     // Legacy detail route
-    composable("detail/{itemId}") { backStackEntry ->
-        val itemId = backStackEntry.arguments?.getString("itemId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = itemId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.UNKNOWN
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "detail/{itemId}",
+        arguments = listOf(navArgument("itemId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val itemId = backStackEntry.arguments?.getString("itemId").orEmpty()
+        LaunchedEffect(itemId) {
+            if (itemId.isNotBlank()) {
+                navController.navigate(MediaRoutes.mediaDetailRoute("unknown", Uri.encode(itemId))) {
+                    popUpTo("detail/{itemId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
     // Metadata editor route
