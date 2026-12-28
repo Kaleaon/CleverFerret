@@ -71,9 +71,10 @@ class UnifiedMetadataFacade @Inject constructor(
         query: String? = null,
         isbn: String? = null,
         title: String? = null,
-        author: String? = null
+        author: String? = null,
+        itemId: String? = null
     ): BookMetadataResult {
-        return realMetadataService.searchBookMetadata(query, isbn, title, author)
+        return realMetadataService.searchBookMetadata(query, isbn, title, author, itemId)
     }
 
     /**
@@ -82,9 +83,10 @@ class UnifiedMetadataFacade @Inject constructor(
     suspend fun searchMovieMetadata(
         title: String,
         year: Int? = null,
-        imdbId: String? = null
+        imdbId: String? = null,
+        itemId: String? = null
     ): MovieMetadataResult {
-        return realMetadataService.searchMovieMetadata(title, year, imdbId)
+        return realMetadataService.searchMovieMetadata(title, year, imdbId, itemId)
     }
 
     /**
@@ -94,9 +96,10 @@ class UnifiedMetadataFacade @Inject constructor(
         query: String? = null,
         artist: String? = null,
         album: String? = null,
-        track: String? = null
+        track: String? = null,
+        itemId: String? = null
     ): MusicMetadataResult {
-        return realMetadataService.searchMusicMetadata(query, artist, album, track)
+        return realMetadataService.searchMusicMetadata(query, artist, album, track, itemId)
     }
 
     /**

@@ -35,24 +35,44 @@ class DuplicateDetectionService @Inject constructor(
     }
 
     private suspend fun findDuplicates(mediaItems: List<MediaItem>): List<DuplicateGroup> = withContext(Dispatchers.Default) {
-        val map = mutableMapOf<String, MutableList<MediaItem>>()
+        val map = mutableMapOf<String, MutableList<Pair<MediaItem, String>>>()
         mediaItems.forEach { item ->
-            val fp = try {
-                when (item.mediaType) {
-                    "BOOK" -> fingerprinter.generateDocumentFingerprint(item.filePath)
-                    else -> item.fileHash ?: item.filePath
+            val matchEntry = try {
+                when {
+                    item.mediaType == "BOOK" -> {
+                        fingerprinter.generateDocumentFingerprint(item.filePath)?.let { fp ->
+                            fp to "Document content fingerprint"
+                        }
+                    }
+                    !item.fileHash.isNullOrBlank() -> item.fileHash to "Exact file hash"
+                    else -> item.filePath to "Matching file path"
                 }
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
 
-            if (fp != null) map.getOrPut(fp) { mutableListOf() }.add(item)
+            if (matchEntry != null) {
+                map.getOrPut(matchEntry.first) { mutableListOf() }.add(item to matchEntry.second)
+            }
         }
 
         map.filter { it.value.size > 1 }
-            .map { (fp, list) ->
+            .map { (fp, entries) ->
+                val list = entries.map { it.first }
+                val matchBasis = entries.first().second
+                val maxSize = list.maxOfOrNull { it.fileSize } ?: 0L
+                val minSize = list.minOfOrNull { it.fileSize } ?: 0L
+                val computedSimilarity = if (maxSize > 0L) {
+                    minSize.toFloat() / maxSize.toFloat()
+                } else {
+                    1.0f
+                }
                 DuplicateGroup(
                     fingerprint = fp,
                     items = list,
-                    wastedSpace = list.sumOf { it.fileSize } - (list.maxOfOrNull { it.fileSize } ?: 0L)
+                    wastedSpace = list.sumOf { it.fileSize } - maxSize,
+                    matchType = matchBasis,
+                    similarity = computedSimilarity
                 )
             }
     }
@@ -67,7 +87,9 @@ sealed class DuplicateScanResult {
 data class DuplicateGroup(
     val fingerprint: String,
     val items: List<MediaItem>,
-    val wastedSpace: Long
+    val wastedSpace: Long,
+    val matchType: String = "Content fingerprint",
+    val similarity: Float = 1.0f
 )
 
 // Using kotlinx.coroutines.flow.firstOrNull()

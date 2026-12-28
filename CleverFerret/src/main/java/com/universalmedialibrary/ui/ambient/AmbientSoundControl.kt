@@ -19,6 +19,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.data.local.entity.AmbientSound
 import com.universalmedialibrary.ui.icons.PhosphorIcons
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Compact ambient sound control for integration into e-reader
@@ -210,7 +211,8 @@ private fun CompactSoundButton(
             Text(
                 text = sound.name.take(6),
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

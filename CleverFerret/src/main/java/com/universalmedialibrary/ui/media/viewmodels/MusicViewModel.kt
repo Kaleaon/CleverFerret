@@ -115,6 +115,16 @@ class MusicViewModel @Inject constructor(
             }
         }
     }
+
+    fun createPlaylist(name: String) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                playlistManager.createPlaylist(name = trimmedName)
+            }
+        }
+    }
     
     fun playAlbum(album: MusicAlbum) {
         viewModelScope.launch(Dispatchers.IO) {

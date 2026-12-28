@@ -36,6 +36,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import com.cleverferret.core.designsystem.minScalableHeight
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -729,7 +730,7 @@ internal fun QuickAccessButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.height(36.dp)
+        modifier = Modifier.minScalableHeight(36.dp)
     ) {
         Icon(icon, null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))

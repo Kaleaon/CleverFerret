@@ -109,6 +109,7 @@ internal fun CollectionCard(
                         style = MediaTypography.TitleSmall,
                         color = MediaColors.TextPrimary,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         softWrap = true
                     )
                     Text(

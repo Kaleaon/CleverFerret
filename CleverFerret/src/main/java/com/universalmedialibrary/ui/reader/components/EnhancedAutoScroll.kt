@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * Enhanced Auto-Scroll Controls
@@ -143,7 +144,7 @@ private fun PresetSpeedButton(
 ) {
     OutlinedButton(
         onClick = { onSpeedChange(speed) },
-        modifier = Modifier.height(32.dp),
+        modifier = Modifier.minScalableHeight(32.dp),
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall)

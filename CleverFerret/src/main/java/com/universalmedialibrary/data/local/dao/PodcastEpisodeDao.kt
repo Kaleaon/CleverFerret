@@ -114,6 +114,13 @@ interface PodcastEpisodeDao {
     @Query("UPDATE podcast_episodes SET isQueued = :queued, queuePosition = :position WHERE id = :id")
     suspend fun updateQueueStatus(id: Long, queued: Boolean, position: Int?)
 
+    @Transaction
+    suspend fun updateQueuePositionsAtomically(orderedEpisodeIds: List<Long>) {
+        orderedEpisodeIds.forEachIndexed { index, episodeId ->
+            updateQueueStatus(id = episodeId, queued = true, position = index + 1)
+        }
+    }
+
     @Query("SELECT COUNT(*) FROM podcast_episodes WHERE podcastId = :podcastId")
     suspend fun getEpisodeCountForPodcast(podcastId: Long): Int
 

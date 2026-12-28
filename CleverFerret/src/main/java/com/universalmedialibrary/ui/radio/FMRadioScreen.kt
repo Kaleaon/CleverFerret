@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.universalmedialibrary.core.logging.AppLogger
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * FM Radio screen with tuner interface
@@ -197,7 +198,7 @@ fun FMRadioScreen(
                                 // Identify Button if song not recognized but text exists (or even if empty)
                                 OutlinedButton(
                                     onClick = { viewModel.identifySong(context) },
-                                    modifier = Modifier.height(32.dp),
+                                    modifier = Modifier.minScalableHeight(32.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Default.Search, null, modifier = Modifier.size(16.dp))
