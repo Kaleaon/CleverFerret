@@ -1,7 +1,14 @@
 package com.universalmedialibrary.data.local.dao
 
-import androidx.room.*
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEntity
+import com.universalmedialibrary.services.podcast.PodcastShowSettings
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -64,6 +71,47 @@ interface PodcastDao {
 
     @Query("UPDATE podcasts SET autoDownload = :autoDownload WHERE id = :id")
     suspend fun updateAutoDownload(id: Long, autoDownload: Boolean)
+
+    @Query(
+        "UPDATE podcasts SET playbackSpeed = :playbackSpeed, skipIntro = :skipIntro, " +
+            "skipOutro = :skipOutro WHERE id = :id"
+    )
+    suspend fun updatePlaybackSettings(
+        id: Long,
+        playbackSpeed: Float,
+        skipIntro: Int,
+        skipOutro: Int
+    )
+
+    @Query(
+        "UPDATE podcasts SET autoDownload = :autoDownload, downloadWifiOnly = :downloadWifiOnly, " +
+            "keepEpisodes = :keepEpisodes, autoDelete = :autoDelete WHERE id = :id"
+    )
+    suspend fun updateRetentionSettings(
+        id: Long,
+        autoDownload: Boolean,
+        downloadWifiOnly: Boolean,
+        keepEpisodes: Int,
+        autoDelete: Boolean
+    )
+
+    @Transaction
+    suspend fun updateShowSettings(id: Long, settings: PodcastShowSettings) {
+        val normalized = settings.normalized()
+        updatePlaybackSettings(
+            id = id,
+            playbackSpeed = normalized.playbackSpeed,
+            skipIntro = normalized.skipIntro,
+            skipOutro = normalized.skipOutro
+        )
+        updateRetentionSettings(
+            id = id,
+            autoDownload = normalized.autoDownload,
+            downloadWifiOnly = normalized.downloadWifiOnly,
+            keepEpisodes = normalized.keepEpisodes,
+            autoDelete = normalized.autoDelete
+        )
+    }
 
     @Query("SELECT COUNT(*) FROM podcasts WHERE isSubscribed = 1")
     fun getSubscribedPodcastCount(): Flow<Int>

@@ -38,6 +38,7 @@ import com.universalmedialibrary.ui.viewer.common.ReadingDirection
 import com.universalmedialibrary.ui.viewer.common.ReadingMode
 import com.universalmedialibrary.ui.viewer.common.TextAlignment
 import com.universalmedialibrary.ui.viewer.common.ViewerSettings
+import com.cleverferret.core.designsystem.minScalableHeight
 
 data class Bookmark(
     val id: String,
@@ -81,7 +82,7 @@ fun TopReaderControls(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(80.dp)
+            .minScalableHeight(80.dp)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(

@@ -5,16 +5,22 @@ import com.universalmedialibrary.data.local.dao.EmbyServerDao
 import com.universalmedialibrary.data.local.dao.JellyfinServerDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
-import com.universalmedialibrary.data.local.entity.EmbyServerEntity
-import com.universalmedialibrary.data.local.entity.JellyfinServerEntity
+import com.universalmedialibrary.data.local.entity.EmbyServer
+import com.universalmedialibrary.data.local.entity.JellyfinServer
 import com.universalmedialibrary.data.local.entity.MediaItem
-import com.universalmedialibrary.data.local.entity.PlexServerEntity
+import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.services.cache.CacheManager
+import com.universalmedialibrary.services.cache.MediaCacheManager
 import com.universalmedialibrary.services.network.NetworkMonitor
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.unmockkAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +38,7 @@ class MediaContentResolverTest {
     private val embyServerDao = mockk<EmbyServerDao>(relaxed = true)
     private val plexServerDao = mockk<PlexServerDao>(relaxed = true)
     private val cacheManager = mockk<CacheManager>(relaxed = true)
+    private val mediaCacheManager = mockk<MediaCacheManager>(relaxed = true)
     private val networkMonitor = mockk<NetworkMonitor>(relaxed = true)
 
     private lateinit var resolver: MediaContentResolverImpl
@@ -41,6 +48,8 @@ class MediaContentResolverTest {
         val cacheDir = tempFolder.newFolder("cache")
         coEvery { cacheManager.getCacheDirectory() } returns cacheDir
         every { networkMonitor.isOnline() } returns true
+        coEvery { mediaCacheManager.getCachedFile(any()) } returns null
+        coEvery { mediaCacheManager.getCachedFileForUri(any()) } returns null
 
         resolver = MediaContentResolverImpl(
             context,
@@ -49,7 +58,8 @@ class MediaContentResolverTest {
             embyServerDao,
             plexServerDao,
             cacheManager,
-            networkMonitor
+            networkMonitor,
+            mediaCacheManager
         )
     }
 
@@ -72,8 +82,12 @@ class MediaContentResolverTest {
         val testFile = tempFolder.newFile("sample.mp3")
         val mediaItem = MediaItem(
             itemId = 100L,
-            title = "Test Track",
+            libraryId = 1L,
             filePath = testFile.absolutePath,
+            fileName = testFile.name,
+            fileExtension = "mp3",
+            fileSize = testFile.length(),
+            mediaType = "MUSIC_TRACK",
             mimeType = "audio/mpeg"
         )
 
@@ -89,8 +103,12 @@ class MediaContentResolverTest {
         val cachedFile = tempFolder.newFile("cached_track.mp3")
         val mediaItem = MediaItem(
             itemId = 101L,
-            title = "Cached Track",
+            libraryId = 1L,
             filePath = "jellyfin://1/item999",
+            fileName = "item999.mp3",
+            fileExtension = "mp3",
+            fileSize = 1000L,
+            mediaType = "MUSIC_TRACK",
             localCachePath = cachedFile.absolutePath,
             downloadStatus = "COMPLETED"
         )
@@ -103,15 +121,19 @@ class MediaContentResolverTest {
 
     @Test
     fun testResolveJellyfinVirtualUriOnline() = runBlocking {
-        val jellyfinServer = mockk<JellyfinServerEntity>(relaxed = true)
+        val jellyfinServer = mockk<JellyfinServer>(relaxed = true)
         every { jellyfinServer.url } returns "http://jellyfin.local:8096"
         every { jellyfinServer.apiKey } returns "jf_api_key_123"
         coEvery { jellyfinServerDao.getById(1L) } returns jellyfinServer
 
         val mediaItem = MediaItem(
             itemId = 102L,
-            title = "Jellyfin Song",
-            filePath = "jellyfin://1/item123"
+            libraryId = 1L,
+            filePath = "jellyfin://1/item123",
+            fileName = "item123.mp3",
+            fileExtension = "mp3",
+            fileSize = 1000L,
+            mediaType = "MUSIC_TRACK"
         )
 
         val result = resolver.resolve(mediaItem)
@@ -122,15 +144,19 @@ class MediaContentResolverTest {
 
     @Test
     fun testResolveEmbyVirtualUriOnline() = runBlocking {
-        val embyServer = mockk<EmbyServerEntity>(relaxed = true)
+        val embyServer = mockk<EmbyServer>(relaxed = true)
         every { embyServer.url } returns "http://emby.local:8096"
         every { embyServer.apiKey } returns "emby_token_456"
         coEvery { embyServerDao.getById(2L) } returns embyServer
 
         val mediaItem = MediaItem(
             itemId = 103L,
-            title = "Emby Track",
-            filePath = "emby://2/item456"
+            libraryId = 1L,
+            filePath = "emby://2/item456",
+            fileName = "item456.mp3",
+            fileExtension = "mp3",
+            fileSize = 1000L,
+            mediaType = "MUSIC_TRACK"
         )
 
         val result = resolver.resolve(mediaItem)
@@ -141,15 +167,19 @@ class MediaContentResolverTest {
 
     @Test
     fun testResolvePlexVirtualUriOnline() = runBlocking {
-        val plexServer = mockk<PlexServerEntity>(relaxed = true)
+        val plexServer = mockk<PlexServer>(relaxed = true)
         every { plexServer.url } returns "http://plex.local:32400"
         every { plexServer.token } returns "plex_token_789"
         coEvery { plexServerDao.getServerByMachineId("machine123") } returns plexServer
 
         val mediaItem = MediaItem(
             itemId = 104L,
-            title = "Plex Track",
-            filePath = "plex://machine123/part789"
+            libraryId = 1L,
+            filePath = "plex://machine123/part789",
+            fileName = "part789.mp4",
+            fileExtension = "mp4",
+            fileSize = 1000L,
+            mediaType = "MOVIE"
         )
 
         val result = resolver.resolve(mediaItem)
@@ -164,9 +194,12 @@ class MediaContentResolverTest {
 
         val mediaItem = MediaItem(
             itemId = 105L,
-            title = "Offline Unbuffered Track",
+            libraryId = 1L,
             filePath = "jellyfin://1/item123",
-            fileName = "track.mp3"
+            fileName = "track.mp3",
+            fileExtension = "mp3",
+            fileSize = 1000L,
+            mediaType = "MUSIC_TRACK"
         )
 
         val result = resolver.resolve(mediaItem)
@@ -189,13 +222,53 @@ class MediaContentResolverTest {
 
         val mediaItem = MediaItem(
             itemId = 106L,
-            title = "Offline Buffered Track",
-            filePath = virtualUri
+            libraryId = 1L,
+            filePath = virtualUri,
+            fileName = "track.mp3",
+            fileExtension = "mp3",
+            fileSize = 1000L,
+            mediaType = "MUSIC_TRACK"
         )
 
         val result = resolver.resolve(mediaItem)
         assertTrue(result is ResolvedContent.LocalFile)
         val localResult = result as ResolvedContent.LocalFile
         assertEquals(bufferedFile.absolutePath, localResult.file.absolutePath)
+    }
+
+    @Test
+    fun testMediaCacheManagerLookupByItemId() = runBlocking {
+        val cachedFile = tempFolder.newFile("media_cached.mp3")
+        coEvery { mediaCacheManager.getCachedFile(200L) } returns cachedFile
+
+        val mediaItem = MediaItem(
+            itemId = 200L,
+            title = "Cached in MediaCacheManager",
+            filePath = "jellyfin://1/item200"
+        )
+
+        val result = resolver.resolve(mediaItem)
+        assertTrue(result is ResolvedContent.LocalFile)
+        val localResult = result as ResolvedContent.LocalFile
+        assertEquals(cachedFile.absolutePath, localResult.file.absolutePath)
+    }
+
+    @Test
+    fun testHeadersInStreamUrlForPlex() = runBlocking {
+        val plexServer = mockk<PlexServerEntity>(relaxed = true)
+        every { plexServer.url } returns "http://plex.local:32400"
+        every { plexServer.token } returns "plex_token_abc"
+        coEvery { plexServerDao.getServerByMachineId("machine1") } returns plexServer
+
+        val mediaItem = MediaItem(
+            itemId = 300L,
+            title = "Plex Track Headers",
+            filePath = "plex://machine1/part1"
+        )
+
+        val result = resolver.resolve(mediaItem)
+        assertTrue(result is ResolvedContent.StreamUrl)
+        val streamResult = result as ResolvedContent.StreamUrl
+        assertEquals("plex_token_abc", streamResult.headers["X-Plex-Token"])
     }
 }

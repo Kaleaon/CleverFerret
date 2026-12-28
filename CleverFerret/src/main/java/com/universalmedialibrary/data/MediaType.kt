@@ -68,6 +68,96 @@ fun MediaType.isVideoType(): Boolean {
     }
 }
 
+/**
+ * Shared discovery category-to-stored-subtype mapping used across discovery chips,
+ * search repositories, and smart collection filters.
+ */
+object MediaTypeCategory {
+    const val ALL = "ALL"
+    const val BOOK = "BOOK"
+    const val AUDIOBOOK = "AUDIOBOOK"
+    const val MUSIC = "MUSIC"
+    const val VIDEO = "VIDEO"
+    const val PODCAST = "PODCAST"
+    const val COMIC = "COMIC"
+    const val DOCUMENT = "DOCUMENT"
+    const val WEB_FICTION = "WEB_FICTION"
+    const val TAGS = "TAGS"
+
+    val discoveryCategories: List<Pair<String, String>> = listOf(
+        ALL to "All",
+        BOOK to "Books",
+        AUDIOBOOK to "Audiobooks",
+        MUSIC to "Music",
+        VIDEO to "Videos",
+        PODCAST to "Podcasts",
+        COMIC to "Comics",
+        DOCUMENT to "Documents",
+        WEB_FICTION to "Web Fiction",
+        TAGS to "Tags Only"
+    )
+
+    val categoryToStoredSubtypes: Map<String, List<String>> = mapOf(
+        BOOK to listOf("BOOK", "EBOOK"),
+        "EBOOK" to listOf("BOOK", "EBOOK"),
+        AUDIOBOOK to listOf("AUDIOBOOK"),
+        MUSIC to listOf("MUSIC", "MUSIC_TRACK", "MUSIC_ALBUM", "AUDIO", "MIDI", "MUSIC_SCORE"),
+        "MUSIC_TRACK" to listOf("MUSIC", "MUSIC_TRACK", "MUSIC_ALBUM", "AUDIO", "MIDI", "MUSIC_SCORE"),
+        "MUSIC_ALBUM" to listOf("MUSIC", "MUSIC_TRACK", "MUSIC_ALBUM", "AUDIO", "MIDI", "MUSIC_SCORE"),
+        VIDEO to listOf("MOVIE", "TV_SHOW", "TV_EPISODE", "DOCUMENTARY", "VIDEO"),
+        "VIDEOS" to listOf("MOVIE", "TV_SHOW", "TV_EPISODE", "DOCUMENTARY", "VIDEO"),
+        "MOVIE" to listOf("MOVIE", "TV_SHOW", "TV_EPISODE", "DOCUMENTARY", "VIDEO"),
+        "TV_SHOW" to listOf("TV_SHOW", "TV_EPISODE"),
+        PODCAST to listOf("PODCAST", "PODCAST_EPISODE", "PODCAST_SERIES"),
+        "PODCAST_EPISODE" to listOf("PODCAST", "PODCAST_EPISODE", "PODCAST_SERIES"),
+        "PODCAST_SERIES" to listOf("PODCAST", "PODCAST_EPISODE", "PODCAST_SERIES"),
+        COMIC to listOf("COMIC", "MANGA"),
+        "MANGA" to listOf("COMIC", "MANGA"),
+        DOCUMENT to listOf(
+            "DOCUMENT",
+            "MAGAZINE",
+            "NEWSPAPER",
+            "JOURNAL",
+            "NEWS_ARTICLE",
+            "REPORT",
+            "PRESENTATION",
+            "ACADEMIC_PAPER"
+        )
+    )
+
+    fun expandMediaTypes(types: List<String>): List<String> {
+        if (types.isEmpty()) return emptyList()
+        return types.flatMap { raw ->
+            val normalized = raw.trim().uppercase()
+            categoryToStoredSubtypes[normalized] ?: listOf(normalized)
+        }.distinct()
+    }
+
+    fun expandCategory(category: String): List<String> {
+        val normalized = category.trim().uppercase()
+        if (normalized.isBlank() || normalized == ALL) return emptyList()
+        return categoryToStoredSubtypes[normalized] ?: listOf(normalized)
+    }
+
+    fun normalizeDiscoveryCategory(rawType: String?): String {
+        val normalized = rawType?.trim()?.uppercase().orEmpty()
+        return when (normalized) {
+            "", ALL -> ALL
+            BOOK, "EBOOK" -> BOOK
+            AUDIOBOOK -> AUDIOBOOK
+            MUSIC, "MUSIC_TRACK", "MUSIC_ALBUM", "AUDIO" -> MUSIC
+            VIDEO, "VIDEOS", "MOVIE", "TV_SHOW", "TV_EPISODE", "DOCUMENTARY" -> VIDEO
+            PODCAST, "PODCAST_EPISODE", "PODCAST_SERIES" -> PODCAST
+            COMIC, "MANGA" -> COMIC
+            DOCUMENT, "MAGAZINE", "NEWSPAPER", "JOURNAL", "NEWS_ARTICLE",
+            "REPORT", "PRESENTATION", "ACADEMIC_PAPER" -> DOCUMENT
+            WEB_FICTION, "STORY" -> WEB_FICTION
+            TAGS -> TAGS
+            else -> normalized
+        }
+    }
+}
+
 // Extension functions for MediaType
 fun MediaType.getDisplayName(): String {
     return when (this) {

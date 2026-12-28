@@ -12,20 +12,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.LocalSemanticTheme
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+import com.ktheme.compose.AccessibleRatingGroup
 import com.universalmedialibrary.data.local.entity.BookDetails
+import com.universalmedialibrary.data.local.entity.MediaProgress
+import com.universalmedialibrary.ui.media.theme.MediaColors
+import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
 import kotlin.math.absoluteValue
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 
+private const val PERCENT_MULTIPLIER = 100f
+private const val OVERLAY_SCRIM_ALPHA = 0.6f
+
+@Suppress("FunctionNaming")
 @Composable
 fun EnhancedBookCard(
     book: BookDetails,
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    progress: ReadingProgress? = null,
+    progress: MediaProgress? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -36,99 +47,129 @@ fun EnhancedBookCard(
         shape = RoundedCornerShape(12.dp)
     ) {
         Column {
-            Box {
-                EnhancedPlaceholderCover(
-                    title = book.metadata.title,
-                    author = book.authorName
-                )
+            BookCoverWithOverlays(
+                book = book,
+                onFavoriteToggle = onFavoriteToggle
+            )
+            BookCardMetadata(
+                book = book,
+                progress = progress
+            )
+        }
+    }
+}
 
-                // Favorite button overlay
-                IconButton(
-                    onClick = onFavoriteToggle,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (book.metadata.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Toggle Favorite",
-                        tint = if (book.metadata.isFavorite) Color(0xFFE91E63) else Color.White,
-                        modifier = Modifier
-                            .background(
-                                Color.Black.copy(alpha = 0.3f),
-                                RoundedCornerShape(50)
-                            )
-                            .padding(4.dp)
+@Suppress("FunctionNaming")
+@Composable
+private fun BookCoverWithOverlays(
+    book: BookDetails,
+    onFavoriteToggle: () -> Unit
+) {
+    Box {
+        EnhancedPlaceholderCover(
+            title = book.metadata.title,
+            author = book.authorName
+        )
+
+        val colorScheme = MaterialTheme.colorScheme
+        val semanticTheme = LocalSemanticTheme.current
+        val downloadedColor = remember(colorScheme, semanticTheme) {
+            resolveSuccessAccentColor(colorScheme, semanticTheme)
+        }
+
+        // Favorite button overlay
+        IconButton(
+            onClick = onFavoriteToggle,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+        ) {
+            Icon(
+                imageVector = if (book.metadata.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Toggle Favorite",
+                tint = if (book.metadata.isFavorite) colorScheme.error else colorScheme.inverseOnSurface,
+                modifier = Modifier
+                    .background(
+                        colorScheme.inverseSurface.copy(alpha = OVERLAY_SCRIM_ALPHA),
+                        RoundedCornerShape(50)
                     )
-                }
+                    .padding(4.dp)
+            )
+        }
 
-                // Download status indicator
-                if (book.metadata.isDownloaded) {
-                    Icon(
-                        Icons.Default.CloudDone,
-                        contentDescription = "Downloaded",
-                        tint = Color(0xFF4CAF50),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .background(
-                                Color.Black.copy(alpha = 0.3f),
-                                RoundedCornerShape(50)
-                            )
-                            .padding(4.dp)
-                            .size(16.dp)
+        // Download status indicator
+        if (book.metadata.isDownloaded) {
+            Icon(
+                Icons.Default.CloudDone,
+                contentDescription = "Downloaded",
+                tint = downloadedColor,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .background(
+                        colorScheme.surface.copy(alpha = OVERLAY_SCRIM_ALPHA),
+                        RoundedCornerShape(50)
                     )
-                }
-            }
+                    .padding(4.dp)
+                    .size(16.dp)
+            )
+        }
+    }
+}
 
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = book.metadata.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+@Suppress("FunctionNaming")
+@Composable
+private fun BookCardMetadata(
+    book: BookDetails,
+    progress: MediaProgress?
+) {
+    Column(modifier = Modifier.padding(12.dp)) {
+        Text(
+            text = book.metadata.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
 
-                if (book.authorName != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = book.authorName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        if (book.authorName != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = book.authorName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
-                if (book.metadata.rating != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    RatingStars(
-                        rating = book.metadata.rating,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        if (book.metadata.rating != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            RatingStars(
+                rating = book.metadata.rating,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-                if (progress != null && progress.percentage > 0f) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { (progress.percentage / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+        val normalizedProgress = progress?.normalizedPercentage() ?: 0f
+        if (normalizedProgress > 0f) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { normalizedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
 
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${progress.percentage.toInt()}% complete",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${(normalizedProgress * PERCENT_MULTIPLIER).toInt()}% complete",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -176,12 +217,13 @@ fun CompactBookCard(
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
 fun ListBookItem(
     book: BookDetails,
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    progress: ReadingProgress? = null,
+    progress: MediaProgress? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -195,7 +237,6 @@ fun ListBookItem(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Compact cover
             EnhancedPlaceholderCover(
                 title = book.metadata.title,
                 author = book.authorName,
@@ -207,75 +248,103 @@ fun ListBookItem(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Book info
-            Column(
+            ListBookInfo(
+                book = book,
+                progress = progress,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = book.metadata.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+            )
+
+            ListBookActions(
+                isFavorite = book.metadata.isFavorite,
+                isDownloaded = book.metadata.isDownloaded,
+                onFavoriteToggle = onFavoriteToggle
+            )
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun ListBookInfo(
+    book: BookDetails,
+    progress: MediaProgress?,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = book.metadata.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (book.authorName != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = book.authorName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (book.metadata.rating != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            RatingStars(rating = book.metadata.rating)
+        }
+
+        val normalizedProgress = progress?.normalizedPercentage() ?: 0f
+        if (normalizedProgress > 0f) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(
+                    progress = { normalizedProgress },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
-
-                if (book.authorName != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = book.authorName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (book.metadata.rating != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    RatingStars(rating = book.metadata.rating)
-                }
-
-                if (progress != null && progress.percentage > 0f) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { (progress.percentage / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${progress.percentage.toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${(normalizedProgress * PERCENT_MULTIPLIER).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+        }
+    }
+}
 
-            // Action buttons
-            Column {
-                IconButton(onClick = onFavoriteToggle) {
-                    Icon(
-                        imageVector = if (book.metadata.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Toggle Favorite",
-                        tint = if (book.metadata.isFavorite) Color(0xFFE91E63) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+@Suppress("FunctionNaming")
+@Composable
+private fun ListBookActions(
+    isFavorite: Boolean,
+    isDownloaded: Boolean,
+    onFavoriteToggle: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val semanticTheme = LocalSemanticTheme.current
+    val downloadedColor = remember(colorScheme, semanticTheme) {
+        resolveSuccessAccentColor(colorScheme, semanticTheme)
+    }
+    Column {
+        IconButton(onClick = onFavoriteToggle) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Toggle Favorite",
+                tint = if (isFavorite) colorScheme.error else colorScheme.onSurfaceVariant
+            )
+        }
 
-                if (book.metadata.isDownloaded) {
-                    Icon(
-                        Icons.Default.CloudDone,
-                        contentDescription = "Downloaded",
-                        tint = Color(0xFF4CAF50),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
+        if (isDownloaded) {
+            Icon(
+                Icons.Default.CloudDone,
+                contentDescription = "Downloaded",
+                tint = downloadedColor,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -303,6 +372,7 @@ fun CoverFlowCard(
                 )
 
                 // Favorite overlay
+                val colorScheme = MaterialTheme.colorScheme
                 IconButton(
                     onClick = onFavoriteToggle,
                     modifier = Modifier
@@ -312,10 +382,10 @@ fun CoverFlowCard(
                     Icon(
                         imageVector = if (book.metadata.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = "Toggle Favorite",
-                        tint = if (book.metadata.isFavorite) Color(0xFFE91E63) else Color.White,
+                        tint = if (book.metadata.isFavorite) colorScheme.error else colorScheme.inverseOnSurface,
                         modifier = Modifier
                             .background(
-                                Color.Black.copy(alpha = 0.4f),
+                                colorScheme.inverseSurface.copy(alpha = OVERLAY_SCRIM_ALPHA),
                                 RoundedCornerShape(50)
                             )
                             .padding(6.dp)
@@ -359,25 +429,48 @@ fun CoverFlowCard(
     }
 }
 
+private const val LUMINANCE_CONTRAST_THRESHOLD = 0.2f
+
+@Composable
+private fun resolvePlaceholderColors(): List<Color> {
+    val tokens = runCatching { LocalCFTokens.current }.getOrNull()
+    return if (tokens != null && tokens.placeholderCoverColors.isNotEmpty()) {
+        tokens.placeholderCoverColors
+    } else {
+        listOf(
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.tertiary,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.inversePrimary
+        )
+    }
+}
+
 @Composable
 fun EnhancedPlaceholderCover(
     title: String,
     author: String?,
     modifier: Modifier = Modifier
 ) {
-    val colors = listOf(
-        Color(0xFF6200EE),
-        Color(0xFF03DAC6),
-        Color(0xFFFF6B6B),
-        Color(0xFF4ECDC4),
-        Color(0xFF45B7D1),
-        Color(0xFF96CEB4),
-        Color(0xFFFECEA8),
-        Color(0xFFFF9999)
-    )
-
+    val colors = resolvePlaceholderColors()
     val color = colors[title.hashCode().absoluteValue % colors.size]
-    val contentColor = Color.White
+    val colorScheme = MaterialTheme.colorScheme
+    val contentColor = remember(color, colorScheme) {
+        WcagContrastCorrector.resolveAccessibleContentColor(
+            container = color,
+            preferred = if (color.luminance() < LUMINANCE_CONTRAST_THRESHOLD) {
+                colorScheme.onPrimary
+            } else {
+                colorScheme.onSurface
+            },
+            fallbacks = listOf(colorScheme.onSurface, colorScheme.surface),
+            minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+        )
+    }
 
     Box(
         modifier = modifier
@@ -424,23 +517,41 @@ fun EnhancedPlaceholderCover(
     }
 }
 
+private fun resolveSuccessAccentColor(
+    colorScheme: ColorScheme,
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme?,
+): Color {
+    val candidate = semanticTheme?.let {
+        WcagContrastCorrector.parseHexColor(it.color(KthemeThemeAdapterV1.SemanticRole.STATE_SUCCESS))
+    } ?: MediaColors.MediaColorPalette.fromColorScheme(colorScheme).success
+    return WcagContrastCorrector.adjustLightnessForContrast(
+        foreground = candidate,
+        referenceSurfaces = listOf(colorScheme.surface, colorScheme.background),
+        minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+    )
+}
+
 @Composable
 fun RatingStars(
     rating: Float,
     modifier: Modifier = Modifier,
     maxStars: Int = 5
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        repeat(maxStars) { index ->
-            Icon(
-                imageVector = if (index < rating.toInt()) Icons.Default.Star else Icons.Default.StarBorder,
-                contentDescription = "Media image",
-                modifier = Modifier.size(14.dp),
-                tint = Color(0xFFFFC107)
-            )
-        }
+    val colorScheme = MaterialTheme.colorScheme
+    val semanticTheme = LocalSemanticTheme.current
+    val filledTint = remember(colorScheme, semanticTheme) {
+        resolveRatingStarColor(colorScheme, semanticTheme)
+    }
+    AccessibleRatingGroup(
+        rating = rating,
+        maxStars = maxStars,
+        modifier = modifier
+    ) { _, isFilled ->
+        Icon(
+            imageVector = if (isFilled) Icons.Default.Star else Icons.Default.StarBorder,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = if (isFilled) filledTint else colorScheme.outline
+        )
     }
 }

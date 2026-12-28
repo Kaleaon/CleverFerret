@@ -5,9 +5,7 @@ import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.ReadingAnalyticsDao
-import com.universalmedialibrary.data.local.dao.ReadingProgressDao
 import com.universalmedialibrary.data.local.entity.MetadataCommon
-import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.data.local.entity.ReadingSessionLog
 import com.universalmedialibrary.services.reading.ReadingAnalyticsService
 import com.universalmedialibrary.services.reading.TimePeriod

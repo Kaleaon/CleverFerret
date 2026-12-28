@@ -10,7 +10,7 @@ import com.universalmedialibrary.data.local.dao.PodcastSubscriptionDao
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEntity
 import com.universalmedialibrary.data.local.entity.podcast.PodcastEpisodeEntity
 import com.universalmedialibrary.data.local.entity.podcast.PodcastSubscriptionEntity
-import com.universalmedialibrary.data.repository.podcast.PodcastOperationResult
+import com.universalmedialibrary.services.podcast.PodcastOperationResult
 import com.universalmedialibrary.data.repository.podcast.PodcastRepository
 import com.universalmedialibrary.services.podcast.PodcastDownloadManager
 import io.mockk.MockKAnnotations
@@ -254,5 +254,145 @@ class PodcastAutoDownloadWorkerTest {
         val result = worker.doWork()
 
         assertThat(result).isEqualTo(Result.failure())
+    }
+
+    @Test
+    fun `doWork skips downloads on metered network when downloadWifiOnly is true and still runs cleanup`() = runTest {
+        val subscription = PodcastSubscriptionEntity(
+            podcastId = 20L,
+            subscribedAt = System.currentTimeMillis(),
+            autoDownload = true,
+            isActive = true,
+            downloadLimit = 3
+        )
+        val podcast = PodcastEntity(
+            id = 20L,
+            title = "Wi-Fi Show",
+            feedUrl = "https://example.com/wifi.xml",
+            autoDownload = true,
+            downloadWifiOnly = true,
+            keepEpisodes = 5,
+            autoDelete = true
+        )
+        coEvery { subscriptionDao.getAutoDownloadActiveSubscriptions() } returns listOf(subscription)
+        coEvery { podcastRepository.refreshPodcast(20L) } returns PodcastOperationResult.Success("Refreshed")
+        every { podcastDao.getPodcastById(20L) } returns flowOf(podcast)
+
+        val worker = PodcastAutoDownloadWorker(
+            context,
+            workerParams,
+            subscriptionDao,
+            podcastRepository,
+            episodeDao,
+            podcastDao,
+            downloadManager
+        ).apply {
+            isOnUnmeteredNetwork = { false }
+        }
+
+        val result = worker.doWork()
+
+        assertThat(result).isEqualTo(Result.success())
+        coVerify(exactly = 0) { downloadManager.downloadEpisode(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.downloadEpisode(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { episodeDao.cleanupOldEpisodes(20L, 5) }
+    }
+
+    @Test
+    fun `doWork allows metered downloads when downloadWifiOnly is false and skips cleanup when autoDelete is false`() = runTest {
+        val subscription = PodcastSubscriptionEntity(
+            podcastId = 21L,
+            subscribedAt = System.currentTimeMillis(),
+            autoDownload = true,
+            isActive = true,
+            downloadLimit = 1
+        )
+        val podcast = PodcastEntity(
+            id = 21L,
+            title = "Cellular Show",
+            feedUrl = "https://example.com/cell.xml",
+            autoDownload = true,
+            downloadWifiOnly = false,
+            keepEpisodes = 5,
+            autoDelete = false
+        )
+        val episode = PodcastEpisodeEntity(
+            id = 301L,
+            podcastId = 21L,
+            guid = "guid-301",
+            title = "Cellular Episode",
+            audioUrl = "https://example.com/cell.mp3",
+            publishDate = 4000L
+        )
+        coEvery { subscriptionDao.getAutoDownloadActiveSubscriptions() } returns listOf(subscription)
+        coEvery { podcastRepository.refreshPodcast(21L) } returns PodcastOperationResult.Success("Refreshed")
+        every { podcastDao.getPodcastById(21L) } returns flowOf(podcast)
+        coEvery { episodeDao.getUndownloadedEpisodesByPodcast(21L, 1) } returns listOf(episode)
+        every { downloadManager.downloadEpisode(any(), any(), any(), any(), any()) } returns 1L
+
+        val worker = PodcastAutoDownloadWorker(
+            context,
+            workerParams,
+            subscriptionDao,
+            podcastRepository,
+            episodeDao,
+            podcastDao,
+            downloadManager
+        ).apply {
+            isOnUnmeteredNetwork = { false }
+        }
+
+        val result = worker.doWork()
+
+        assertThat(result).isEqualTo(Result.success())
+        coVerify(exactly = 1) {
+            downloadManager.downloadEpisode(
+                episodeId = 301L,
+                audioUrl = "https://example.com/cell.mp3",
+                episodeTitle = "Cellular Episode",
+                podcastTitle = "Cellular Show",
+                wifiOnly = false
+            )
+        }
+        coVerify(exactly = 0) { episodeDao.cleanupOldEpisodes(any(), any()) }
+    }
+
+    @Test
+    fun `doWork skips cleanupOldEpisodes when keepEpisodes is keep-all (-1)`() = runTest {
+        val subscription = PodcastSubscriptionEntity(
+            podcastId = 22L,
+            subscribedAt = System.currentTimeMillis(),
+            autoDownload = true,
+            isActive = true,
+            downloadLimit = 1
+        )
+        val podcast = PodcastEntity(
+            id = 22L,
+            title = "Archive Show",
+            feedUrl = "https://example.com/archive.xml",
+            autoDownload = true,
+            downloadWifiOnly = true,
+            keepEpisodes = -1,
+            autoDelete = true
+        )
+        coEvery { subscriptionDao.getAutoDownloadActiveSubscriptions() } returns listOf(subscription)
+        coEvery { podcastRepository.refreshPodcast(22L) } returns PodcastOperationResult.Success("Refreshed")
+        every { podcastDao.getPodcastById(22L) } returns flowOf(podcast)
+        coEvery { episodeDao.getUndownloadedEpisodesByPodcast(22L, 1) } returns emptyList()
+
+        val worker = PodcastAutoDownloadWorker(
+            context,
+            workerParams,
+            subscriptionDao,
+            podcastRepository,
+            episodeDao,
+            podcastDao,
+            downloadManager
+        )
+
+        val result = worker.doWork()
+
+        assertThat(result).isEqualTo(Result.success())
+        coVerify(exactly = 0) { episodeDao.cleanupOldEpisodes(any(), any()) }
     }
 }
