@@ -18,6 +18,12 @@ class CollectionRepository @Inject constructor(
     fun getItemsInCollection(collectionId: Long): Flow<List<MediaItem>> =
         collectionDao.getItemsInCollection(collectionId)
 
+    suspend fun getCollectionItemCount(collectionId: Long): Int =
+        collectionDao.getCollectionItemCount(collectionId)
+
+    suspend fun getCollectionItemCounts(): Map<Long, Int> =
+        collectionDao.getCollectionItemCounts().associate { it.collectionId to it.itemCount }
+
     suspend fun createCollection(
         name: String,
         type: CollectionType,

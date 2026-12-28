@@ -20,6 +20,7 @@ import com.universalmedialibrary.services.visualizer.VisualizerPreset
 import com.universalmedialibrary.services.visualizer.VisualizerPresetManager
 import java.io.File
 import java.io.FileOutputStream
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Preset Sharing Utility
@@ -86,7 +87,8 @@ fun PresetShareDialog(
                         text = jsonString,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp),
-                        maxLines = 6
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -44,35 +44,37 @@ fun NavGraphBuilder.collectionsOrgRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(MediaRoutes.COLLECTIONS) {
-        val viewModel: CollectionsViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        MediaCollectionsScreen(
-            state = state,
-            onCollectionClick = { collection ->
-                navController.navigate(MediaRoutes.collectionDetailRoute(collection.id))
-            },
-            onCreateCollection = { name -> viewModel.createCollection(name) },
-            onBackClick = { navController.popBackStack() }
-        )
+        UiErrorBoundary(
+            boundaryName = "CollectionsBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.collections.CollectionsScreen(
+                onOpenCollection = { collectionId ->
+                    navController.navigate(MediaRoutes.collectionDetailRoute(collectionId.toString()))
+                }
+            )
+        }
     }
     
     composable(
         route = MediaRoutes.COLLECTION_DETAIL,
         arguments = listOf(navArgument("collectionId") { type = NavType.StringType })
     ) { backStackEntry ->
-        val viewModel: CollectionDetailViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        CollectionDetailScreen(
-            state = state,
-            onItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onRemoveItem = { item -> viewModel.removeItem(item) },
-            onEditCollection = { /* Show edit dialog */ },
-            onBackClick = { navController.popBackStack() }
-        )
+        val collectionIdParam = backStackEntry.arguments?.getString("collectionId").orEmpty()
+        val parsedCollectionId = collectionIdParam.toLongOrNull() ?: -1L
+
+        UiErrorBoundary(
+            boundaryName = "CollectionDetailBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.collections.CollectionDetailScreen(
+                collectionId = parsedCollectionId,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenItem = { itemId ->
+                    navController.navigate(MediaRoutes.mediaDetailRoute("media", itemId.toString()))
+                }
+            )
+        }
     }
     
     // Tag Manager - Full tag management with hierarchies and categories
@@ -111,12 +113,14 @@ fun NavGraphBuilder.collectionsOrgRoutes(
     composable(
         route = MediaRoutes.SMART_COLLECTION_DETAIL,
         arguments = listOf(navArgument("ruleId") { type = NavType.LongType })
-    ) { backStackEntry ->
-        val ruleId = backStackEntry.arguments?.getLong("ruleId") ?: 0L
-        // For now, navigate back
-        LaunchedEffect(Unit) {
-            navController.popBackStack()
-        }
+    ) {
+        com.universalmedialibrary.ui.collections.SmartCollectionDetailScreen(
+            onItemClick = { item ->
+                val routeSegment = MediaRoutes.routeNameForMediaType(item.mediaType)
+                navController.navigate(MediaRoutes.mediaDetailRoute(routeSegment, item.itemId.toString()))
+            },
+            onBackClick = { navController.popBackStack() }
+        )
     }
     
     // Enhanced Search - redirected to Unified Discovery Screen with preserved query arguments

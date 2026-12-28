@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.universalmedialibrary.ui.visualizer.ProjectMVisualizer
 import com.universalmedialibrary.ui.visualizer.VisualizerStyle
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Internet Radio screen for streaming online radio stations
@@ -500,6 +501,7 @@ private fun ScrollingText(
         text = text,
         style = style,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clipToBounds()
             .horizontalScroll(scrollState, enabled = false)
