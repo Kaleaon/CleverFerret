@@ -142,124 +142,72 @@ fun NavGraphBuilder.legacyRoutes(
     }
     
     // Legacy detail routes
-    composable("podcast_detail/{podcastId}") { backStackEntry ->
-        val podcastId = backStackEntry.arguments?.getString("podcastId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = podcastId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.PODCAST
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { navController.navigate(MediaRoutes.audioPlayerRoute("podcast")) },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "podcast_detail/{podcastId}",
+        arguments = listOf(navArgument("podcastId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val podcastId = backStackEntry.arguments?.getString("podcastId").orEmpty()
+        LaunchedEffect(podcastId) {
+            if (podcastId.isNotBlank()) {
+                navController.navigate(MediaRoutes.podcastDetailRoute(Uri.encode(podcastId))) {
+                    popUpTo("podcast_detail/{podcastId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
-    composable("book_details/{bookId}") { backStackEntry ->
-        val bookId = backStackEntry.arguments?.getString("bookId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = bookId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.BOOK
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { navController.navigate(MediaRoutes.readerRoute("book", bookId)) },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "book_details/{bookId}",
+        arguments = listOf(navArgument("bookId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val bookId = backStackEntry.arguments?.getString("bookId").orEmpty()
+        LaunchedEffect(bookId) {
+            if (bookId.isNotBlank()) {
+                navController.navigate(MediaRoutes.mediaDetailRoute("book", Uri.encode(bookId))) {
+                    popUpTo("book_details/{bookId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
-    composable("album/{albumId}") { backStackEntry ->
-        val albumId = backStackEntry.arguments?.getString("albumId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = albumId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.MUSIC
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { navController.navigate(MediaRoutes.audioPlayerRoute("music")) },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "album/{albumId}",
+        arguments = listOf(navArgument("albumId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val albumId = backStackEntry.arguments?.getString("albumId").orEmpty()
+        LaunchedEffect(albumId) {
+            if (albumId.isNotBlank()) {
+                navController.navigate(MediaRoutes.mediaDetailRoute("album", Uri.encode(albumId))) {
+                    popUpTo("album/{albumId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
-    composable("artist/{artistId}") { backStackEntry ->
-        val artistId = backStackEntry.arguments?.getString("artistId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = artistId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.MUSIC
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = { navController.navigate(MediaRoutes.audioPlayerRoute("music")) },
-            onChapterClick = { },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { },
-            onShareClick = { },
-            onDownloadClick = { viewModel.download() }
-        )
+    composable(
+        route = "artist/{artistId}",
+        arguments = listOf(navArgument("artistId") { type = NavType.StringType })
+    ) { backStackEntry ->
+        val artistId = backStackEntry.arguments?.getString("artistId").orEmpty()
+        LaunchedEffect(artistId) {
+            if (artistId.isNotBlank()) {
+                navController.navigate(MediaRoutes.mediaDetailRoute("artist", Uri.encode(artistId))) {
+                    popUpTo("artist/{artistId}") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else {
+                navController.popBackStack()
+            }
+        }
     }
     
     composable("genre/{genreId}") { backStackEntry ->
@@ -414,8 +362,9 @@ fun NavGraphBuilder.legacyRoutes(
     }
     
     composable("musicplayer/{mediaId}") { backStackEntry ->
-        LaunchedEffect(Unit) {
-            navController.navigate(MediaRoutes.audioPlayerRoute("music")) {
+        val mediaId = backStackEntry.arguments?.getString("mediaId")
+        LaunchedEffect(mediaId) {
+            navController.navigate(MediaRoutes.audioPlayerRoute("music", mediaId)) {
                 popUpTo("musicplayer/{mediaId}") { inclusive = true }
             }
         }

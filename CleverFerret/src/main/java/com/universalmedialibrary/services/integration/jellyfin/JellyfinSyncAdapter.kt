@@ -3,9 +3,14 @@ package com.universalmedialibrary.services.integration.jellyfin
 import android.util.Log
 import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
+import com.universalmedialibrary.data.local.dao.RemoteItemMappingDao
+import com.universalmedialibrary.data.local.dao.RemoteSyncCursorDao
 import com.universalmedialibrary.data.local.dao.RemoteSyncMutationDao
 import com.universalmedialibrary.data.local.entity.JellyfinServer
+import com.universalmedialibrary.data.local.entity.ProgressSyncJournal
+import com.universalmedialibrary.data.local.entity.RemoteSyncCursor
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.services.sync.SyncCursorSupport
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,7 +23,9 @@ class JellyfinSyncAdapter @Inject constructor(
     private val database: AppDatabase,
     private val jellyfinIntegration: JellyfinIntegrationService,
     private val remoteSyncMutationDao: RemoteSyncMutationDao? = null,
-    private val progressSyncJournalDao: ProgressSyncJournalDao = database.progressSyncJournalDao()
+    private val progressSyncJournalDao: ProgressSyncJournalDao = database.progressSyncJournalDao(),
+    private val remoteSyncCursorDao: RemoteSyncCursorDao = database.remoteSyncCursorDao(),
+    private val remoteItemMappingDao: RemoteItemMappingDao = database.remoteItemMappingDao()
 ) {
 
     companion object {
@@ -45,7 +52,7 @@ class JellyfinSyncAdapter @Inject constructor(
                 isPaused = isPaused
             )
 
-            if (response.isSuccessful && response.code() == 200) {
+            if (response.isSuccessful) {
                 Result.success(Unit)
             } else {
                 enqueueMutation(
@@ -85,7 +92,7 @@ class JellyfinSyncAdapter @Inject constructor(
                 positionTicks = positionTicks
             )
 
-            if (response.isSuccessful && response.code() == 200) {
+            if (response.isSuccessful) {
                 Result.success(Unit)
             } else {
                 enqueueMutation(
@@ -109,41 +116,92 @@ class JellyfinSyncAdapter @Inject constructor(
     }
 
     /**
-     * Consumes pending journal entries sequentially per media item and reports them to Jellyfin.
+     * Consumes pending journal entries after this server's cursor sequentially per mapped media item
+     * and reports them to Jellyfin using the resolved remote item ID.
      * Enforces Guardrail 3 (sequential per media item replay).
      */
     suspend fun processPendingJournal(server: JellyfinServer): Result<Int> {
-        val pendingEvents = progressSyncJournalDao.getPendingEvents()
+        val currentCursor = remoteSyncCursorDao.getLastProcessedJournalId(
+            SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+            server.id
+        ) ?: 0L
+        val pendingEvents = progressSyncJournalDao.getEventsAfterId(currentCursor)
         if (pendingEvents.isEmpty()) return Result.success(0)
 
         var processedCount = 0
+        val failedEntryIds = mutableSetOf<Long>()
 
         // Guardrail 3: Sync adapters must execute sequentially per media item to guarantee strict ordered replay
         val groupedByItem = pendingEvents.groupBy { it.itemId }
 
         for ((itemId, events) in groupedByItem) {
-            val sortedEvents = events.sortedBy { it.sequenceNumber }
+            val remoteItemId = resolveRemoteItemId(server.id, itemId) ?: continue
+            val sortedEvents = events.sortedWith(compareBy<ProgressSyncJournal> { it.sequenceNumber }.thenBy { it.id })
+            processedCount += replayItemEvents(server, remoteItemId, sortedEvents, failedEntryIds)
+        }
 
-            for (entry in sortedEvents) {
-                val positionTicks = entry.position * TICKS_PER_MILLISECOND
-                val result = if (entry.actionType.equals("STOP", ignoreCase = true)) {
-                    reportPlaybackStopped(server, itemId, positionTicks)
-                } else {
-                    val isPaused = entry.actionType.equals("PAUSE", ignoreCase = true)
-                    reportPlaybackProgress(server, itemId, positionTicks, isPaused = isPaused)
-                }
-
-                if (result.isSuccess) {
-                    progressSyncJournalDao.markProcessed(entry.id, System.currentTimeMillis())
-                    processedCount++
-                } else {
-                    // Break out of sequential processing for this item on error to guarantee strict ordered replay
-                    break
-                }
-            }
+        val nextCursor = SyncCursorSupport.computeNextCursorWatermark(
+            currentCursor = currentCursor,
+            eventsAfterCursor = pendingEvents,
+            failedEntryIds = failedEntryIds
+        )
+        if (nextCursor > currentCursor) {
+            remoteSyncCursorDao.upsert(
+                RemoteSyncCursor(
+                    serverType = SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+                    serverId = server.id,
+                    lastProcessedJournalId = nextCursor,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
         }
 
         return Result.success(processedCount)
+    }
+
+    private suspend fun resolveRemoteItemId(serverId: Long, journalItemId: String): String? {
+        val localId = journalItemId.toLongOrNull()
+        if (localId != null) {
+            remoteItemMappingDao.getMapping(
+                localMediaItemId = localId,
+                serverType = SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+                serverId = serverId
+            )?.let { return it.remoteItemId }
+        }
+        return remoteItemMappingDao.getMappingByRemoteId(
+            serverType = SyncCursorSupport.SERVER_TYPE_JELLYFIN,
+            serverId = serverId,
+            remoteItemId = journalItemId
+        )?.remoteItemId
+    }
+
+    private suspend fun replayItemEvents(
+        server: JellyfinServer,
+        remoteItemId: String,
+        sortedEvents: List<ProgressSyncJournal>,
+        failedEntryIds: MutableSet<Long>
+    ): Int {
+        var processedForItem = 0
+        for ((index, entry) in sortedEvents.withIndex()) {
+            val positionTicks = entry.position * TICKS_PER_MILLISECOND
+            val result = if (entry.actionType.equals("STOP", ignoreCase = true)) {
+                reportPlaybackStopped(server, remoteItemId, positionTicks)
+            } else {
+                val isPaused = entry.actionType.equals("PAUSE", ignoreCase = true)
+                reportPlaybackProgress(server, remoteItemId, positionTicks, isPaused = isPaused)
+            }
+
+            if (result.isSuccess) {
+                processedForItem++
+            } else {
+                // Record failed entry and all subsequent events for this item so cursor stops before it
+                for (remainingIndex in index until sortedEvents.size) {
+                    failedEntryIds.add(sortedEvents[remainingIndex].id)
+                }
+                break
+            }
+        }
+        return processedForItem
     }
 
     private suspend fun enqueueMutation(

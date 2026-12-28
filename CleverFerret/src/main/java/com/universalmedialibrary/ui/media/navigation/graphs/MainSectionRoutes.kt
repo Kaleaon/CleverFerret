@@ -69,13 +69,13 @@ fun NavGraphBuilder.mainSectionRoutes(
                         navController.navigate(MediaRoutes.readerRoute(item.mediaType.routeName, item.id))
                     }
                     MediaType.AUDIOBOOK -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("audiobook"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("audiobook", item.id))
                     }
                     MediaType.MUSIC -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("music"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("music", item.id))
                     }
                     MediaType.PODCAST -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("podcast"))
+                        navController.navigate(MediaRoutes.audioPlayerRoute("podcast", item.id))
                     }
                     MediaType.MOVIE, MediaType.TV_SHOW -> {
                         navController.navigate(MediaRoutes.videoPlayerRoute(item.id))

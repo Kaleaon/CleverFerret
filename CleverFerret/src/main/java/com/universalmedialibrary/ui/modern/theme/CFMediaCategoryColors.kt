@@ -1,7 +1,15 @@
 package com.universalmedialibrary.ui.modern.theme
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
 import com.universalmedialibrary.ui.folderimport.ScannedFileType
+
+private const val LIGHT_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 
 /**
  * Semantic media category palette definitions for light, dark, and high-contrast modes.
@@ -61,6 +69,32 @@ data class CFMediaCategoryColors(
         "DOCUMENT" -> listOf(document, documentSecondary)
         "FANFICTION" -> listOf(fanfiction, fanfictionSecondary)
         else -> listOf(other, otherSecondary)
+    }
+
+    fun contentColorFor(gradientColors: List<Color>, colorScheme: ColorScheme): Color {
+        val anchor = gradientColors.firstOrNull() ?: colorScheme.primary
+        return WcagContrastCorrector.resolveAccessibleContentColor(
+            container = anchor,
+            preferred = colorScheme.onPrimary,
+            fallbacks = listOf(colorScheme.onSurface, colorScheme.surface),
+            minContrast = WcagContrastCorrector.MIN_NON_TEXT_CONTRAST,
+        )
+    }
+}
+
+@Composable
+fun currentMediaCategoryColors(): CFMediaCategoryColors {
+    val tokens = runCatching { LocalCFTokens.current }.getOrNull()
+    if (tokens != null) {
+        return tokens.mediaCategories
+    }
+    val surface = MaterialTheme.colorScheme.surface
+    return remember(surface) {
+        if (surface.luminance() >= LIGHT_SURFACE_LUMINANCE_THRESHOLD) {
+            CFMediaCategoryDefaults.lightPalette()
+        } else {
+            CFMediaCategoryDefaults.darkPalette()
+        }
     }
 }
 

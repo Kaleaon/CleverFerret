@@ -30,7 +30,9 @@ class PlexSyncService @Inject constructor(
     downloadScheduler: MediaDownloadScheduler? = null,
     remoteSyncMutationDao: RemoteSyncMutationDao? = null,
     credentialManager: ServerCredentialManager? = null,
-    progressSyncJournalDao: ProgressSyncJournalDao = database.progressSyncJournalDao()
+    progressSyncJournalDao: ProgressSyncJournalDao = database.progressSyncJournalDao(),
+    remoteSyncCursorDao: RemoteSyncCursorDao = database.remoteSyncCursorDao(),
+    remoteItemMappingDao: RemoteItemMappingDao = database.remoteItemMappingDao()
 ) : PlexSyncAdapter(
     context = context,
     database = database,
@@ -45,5 +47,7 @@ class PlexSyncService @Inject constructor(
     downloadScheduler = downloadScheduler,
     remoteSyncMutationDao = remoteSyncMutationDao,
     credentialManager = credentialManager,
-    progressSyncJournalDao = progressSyncJournalDao
+    progressSyncJournalDao = progressSyncJournalDao,
+    remoteSyncCursorDao = remoteSyncCursorDao,
+    remoteItemMappingDao = remoteItemMappingDao
 )

@@ -19,6 +19,7 @@ import kotlin.math.roundToInt
 object WcagContrastCorrector {
 
     const val MIN_NON_TEXT_CONTRAST: Float = 3.0f
+    const val MIN_TEXT_CONTRAST: Float = 4.5f
 
     private const val SRGB_LINEAR_THRESHOLD = 0.04045
     private const val SRGB_LINEAR_DIVISOR = 12.92
@@ -155,6 +156,67 @@ object WcagContrastCorrector {
         val adjusted = adjustLightnessForContrast(outlineColor, surfaces, minContrast)
         val includeAlpha = outlineHex.trim().removePrefix("#").length == HEX_ARGB_LENGTH
         return formatHex(adjusted, includeAlpha = includeAlpha)
+    }
+
+    /**
+     * Ensures [foregroundHex] meets [minContrast] against all non-null [backgroundHexes].
+     */
+    fun ensureHexContrast(
+        foregroundHex: String,
+        backgroundHexes: List<String?>,
+        minContrast: Float = MIN_NON_TEXT_CONTRAST,
+    ): String {
+        val foregroundColor = parseHexColor(foregroundHex) ?: return foregroundHex
+        val backgrounds = backgroundHexes.mapNotNull { parseHexColor(it) }
+        if (backgrounds.isEmpty() || minContrastAgainst(foregroundColor, backgrounds) >= minContrast) {
+            return foregroundHex
+        }
+        val adjusted = adjustLightnessForContrast(foregroundColor, backgrounds, minContrast)
+        val includeAlpha = foregroundHex.trim().removePrefix("#").length == HEX_ARGB_LENGTH
+        return formatHex(adjusted, includeAlpha = includeAlpha)
+    }
+
+    /**
+     * Resolves a contrast-safe content color for [container], preferring [preferred] when it
+     * already meets [minContrast] and otherwise choosing whichever candidate (including white/black)
+     * achieves [minContrast] or highest contrast.
+     */
+    fun resolveAccessibleContentColor(
+        container: Color,
+        preferred: Color? = null,
+        fallbacks: List<Color> = emptyList(),
+        minContrast: Float = MIN_TEXT_CONTRAST,
+    ): Color {
+        if (preferred != null && contrastRatio(preferred, container) >= minContrast) {
+            return preferred
+        }
+        val candidates = buildList {
+            if (preferred != null) add(preferred)
+            addAll(fallbacks)
+            add(Color.White)
+            add(Color.Black)
+        }
+        return candidates.firstOrNull { contrastRatio(it, container) >= minContrast }
+            ?: candidates.maxBy { contrastRatio(it, container) }
+    }
+
+    /**
+     * Hex-string variant of [resolveAccessibleContentColor] for theme snapshot adaptation.
+     */
+    fun resolveAccessibleContentHex(
+        containerHex: String,
+        preferredContentHex: String? = null,
+        minContrast: Float = MIN_TEXT_CONTRAST,
+    ): String {
+        val container = parseHexColor(containerHex) ?: return preferredContentHex ?: "#FFFFFF"
+        val preferred = parseHexColor(preferredContentHex)
+        val resolved = resolveAccessibleContentColor(
+            container = container,
+            preferred = preferred,
+            minContrast = minContrast,
+        )
+        val includeAlpha = preferredContentHex?.trim()?.removePrefix("#")?.length == HEX_ARGB_LENGTH
+        return formatHex(resolved, includeAlpha = includeAlpha)
     }
 
     /**

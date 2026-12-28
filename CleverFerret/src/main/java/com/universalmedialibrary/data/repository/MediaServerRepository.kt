@@ -3,6 +3,8 @@ package com.universalmedialibrary.data.repository
 import com.universalmedialibrary.data.local.dao.EmbyServerDao
 import com.universalmedialibrary.data.local.dao.JellyfinServerDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
+import com.universalmedialibrary.data.local.dao.RemoteItemMappingDao
+import com.universalmedialibrary.data.local.dao.RemoteSyncCursorDao
 import com.universalmedialibrary.data.local.dao.YaaccServerDao
 import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.JellyfinServer
@@ -13,6 +15,7 @@ import com.universalmedialibrary.services.integration.api.ApiManager
 import com.universalmedialibrary.services.integration.api.EmbyAuthRequest
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinAuthResult
 import com.universalmedialibrary.services.integration.jellyfin.JellyfinClient
+import com.universalmedialibrary.services.sync.SyncCursorSupport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -41,7 +44,9 @@ class MediaServerRepository @Inject constructor(
     private val yaaccServerDao: YaaccServerDao,
     private val jellyfinClient: JellyfinClient,
     private val apiManager: ApiManager,
-    private val credentialVault: EncryptedCredentialVault
+    private val credentialVault: EncryptedCredentialVault,
+    private val remoteSyncCursorDao: RemoteSyncCursorDao? = null,
+    private val remoteItemMappingDao: RemoteItemMappingDao? = null
 ) {
 
     // Jellyfin Operations
@@ -71,15 +76,22 @@ class MediaServerRepository @Inject constructor(
         }
         val entityToStore = if (credentialVault != null) server.copy(apiKey = null) else server
         jellyfinServerDao.update(entityToStore)
+        if (!server.isActive) {
+            remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_JELLYFIN, server.id)
+        }
     }
 
     suspend fun deleteJellyfinServer(server: JellyfinServer) {
         credentialVault?.clearJellyfinApiKey(server.id)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_JELLYFIN, server.id)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_JELLYFIN, server.id)
         jellyfinServerDao.delete(server)
     }
 
     suspend fun deleteJellyfinServerById(id: Long) {
         credentialVault?.clearJellyfinApiKey(id)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_JELLYFIN, id)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_JELLYFIN, id)
         jellyfinServerDao.deleteById(id)
     }
 
@@ -134,15 +146,22 @@ class MediaServerRepository @Inject constructor(
         }
         val entityToStore = if (credentialVault != null) server.copy(token = "") else server
         plexServerDao.updateServer(entityToStore)
+        if (!server.isActive) {
+            remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_PLEX, server.serverId)
+        }
     }
 
     suspend fun deletePlexServer(server: PlexServer) {
         credentialVault?.clearPlexToken(server.serverId)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_PLEX, server.serverId)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_PLEX, server.serverId)
         plexServerDao.deleteServer(server)
     }
 
     suspend fun deletePlexServerById(id: Long) {
         credentialVault?.clearPlexToken(id)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_PLEX, id)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_PLEX, id)
         plexServerDao.deleteServerById(id)
     }
 
@@ -190,15 +209,22 @@ class MediaServerRepository @Inject constructor(
         }
         val entityToStore = if (credentialVault != null) server.copy(apiKey = null) else server
         embyServerDao.update(entityToStore)
+        if (!server.isActive) {
+            remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_EMBY, server.id)
+        }
     }
 
     suspend fun deleteEmbyServer(server: EmbyServer) {
         credentialVault?.clearEmbyApiKey(server.id)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_EMBY, server.id)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_EMBY, server.id)
         embyServerDao.delete(server)
     }
 
     suspend fun deleteEmbyServerById(id: Long) {
         credentialVault?.clearEmbyApiKey(id)
+        remoteSyncCursorDao?.deleteCursor(SyncCursorSupport.SERVER_TYPE_EMBY, id)
+        remoteItemMappingDao?.deleteMappingsForServer(SyncCursorSupport.SERVER_TYPE_EMBY, id)
         embyServerDao.deleteById(id)
     }
 

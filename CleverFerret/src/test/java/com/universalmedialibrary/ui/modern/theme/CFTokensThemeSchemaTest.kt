@@ -220,4 +220,52 @@ class CFTokensThemeSchemaTest {
         }
         assertEquals(44.dp, CFSpatialTokens.Default.touchTargetMinMobile)
     }
+
+    @Test
+    fun testAllThemesAdaptSemanticStatusAndRatingColorPairs() {
+        val statusPairs = listOf(
+            com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.STATE_SUCCESS to
+                com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.CONTENT_SUCCESS,
+            com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.STATE_WARNING to
+                com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.CONTENT_WARNING,
+            com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.STATE_INFO to
+                com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.CONTENT_INFO,
+            com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.ACCENT_RATING to
+                com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.SemanticRole.CONTENT_RATING,
+        )
+
+        for (palette in CFThemes.All) {
+            val s = palette.scheme
+            val adapted = com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.adapt(
+                com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1.KthemeSnapshot(
+                    id = palette.tokens.id,
+                    darkMode = !palette.tokens.isLight,
+                    primary = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.primary, true),
+                    onPrimary = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.onPrimary, true),
+                    background = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.background, true),
+                    onBackground = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.onBackground, true),
+                    surface = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.surface, true),
+                    onSurface = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.onSurface, true),
+                    surfaceVariant = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.surfaceVariant, true),
+                    outline = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.outline, true),
+                    error = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.error, true),
+                    onError = com.cleverferret.core.designsystem.theme.WcagContrastCorrector.formatHex(s.onError, true),
+                )
+            )
+            statusPairs.forEach { (stateRole, contentRole) ->
+                val stateColor = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                    .parseHexColor(adapted.color(stateRole))
+                val contentColor = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                    .parseHexColor(adapted.color(contentRole))
+                assertNotNull("Missing ${stateRole.token} for ${palette.tokens.id}", stateColor)
+                assertNotNull("Missing ${contentRole.token} for ${palette.tokens.id}", contentColor)
+                val pairRatio = com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+                    .contrastRatio(contentColor!!, stateColor!!)
+                assertTrue(
+                    "Theme ${palette.tokens.id} ${contentRole.token} on ${stateRole.token} must be >= 4.5:1, got $pairRatio",
+                    pairRatio >= 4.5f,
+                )
+            }
+        }
+    }
 }

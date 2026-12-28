@@ -7,6 +7,8 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexMediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexSyncDao
 import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
+import com.universalmedialibrary.data.local.dao.RemoteItemMappingDao
+import com.universalmedialibrary.data.local.dao.RemoteSyncCursorDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
 import com.universalmedialibrary.data.local.entity.MetadataCommon
@@ -16,9 +18,11 @@ import com.universalmedialibrary.data.local.entity.PlexProgress
 import com.universalmedialibrary.data.local.entity.PlexRating
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.PlexTag
+import com.universalmedialibrary.data.local.entity.RemoteItemMapping
 import com.universalmedialibrary.services.cache.MediaDownloadScheduler
 import com.universalmedialibrary.services.plex.PlexProgressReconciler.ReconciliationDecision
 import com.universalmedialibrary.services.plex.PlexProgressReconciler.RemoteProgressSnapshot
+import com.universalmedialibrary.services.sync.SyncCursorSupport
 
 /**
  * Transactional ingestion helper that maps Plex API [PlexMetadata] into local Plex tables
@@ -32,7 +36,9 @@ internal class PlexMetadataIngestor(
     private val mediaItemDao: MediaItemDao,
     private val plexVirtualUriResolver: PlexVirtualUriResolver? = null,
     private val downloadScheduler: MediaDownloadScheduler? = null,
-    private val progressSyncJournalDao: ProgressSyncJournalDao? = database.progressSyncJournalDao()
+    private val progressSyncJournalDao: ProgressSyncJournalDao? = database.progressSyncJournalDao(),
+    private val remoteSyncCursorDao: RemoteSyncCursorDao? = database.remoteSyncCursorDao(),
+    private val remoteItemMappingDao: RemoteItemMappingDao? = database.remoteItemMappingDao()
 ) {
 
     internal data class SectionContext(
@@ -226,6 +232,15 @@ internal class PlexMetadataIngestor(
             section = section,
             metadata = metadata
         )
+        remoteItemMappingDao?.upsert(
+            RemoteItemMapping(
+                localMediaItemId = localMediaItemId,
+                serverType = SyncCursorSupport.SERVER_TYPE_PLEX,
+                serverId = server.serverId,
+                remoteItemId = metadata.ratingKey,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
 
         ingestStateAndMetadataForItem(
             server = server,
@@ -330,7 +345,7 @@ internal class PlexMetadataIngestor(
 
         // 1. Reconcile playback progress bidirectionally
         val existingProgress = plexSyncDao.getProgressByItemId(plexItem.id)
-        val hasPendingJournal = hasPendingJournalEntries(plexItem, localMediaItemId)
+        val hasPendingJournal = hasPendingJournalEntries(server.serverId, plexItem, localMediaItemId)
         val progressResult = PlexProgressReconciler.reconcileProgress(
             existing = existingProgress,
             remote = RemoteProgressSnapshot(
@@ -391,16 +406,21 @@ internal class PlexMetadataIngestor(
     }
 
     private suspend fun hasPendingJournalEntries(
+        serverId: Long,
         plexItem: PlexMediaItem,
         localMediaItemId: Long?
     ): Boolean {
         val journalDao = progressSyncJournalDao ?: return false
-        if (journalDao.getPendingEventsForItem(plexItem.plexRatingKey).isNotEmpty()) {
+        val cursorId = remoteSyncCursorDao?.getLastProcessedJournalId(
+            SyncCursorSupport.SERVER_TYPE_PLEX,
+            serverId
+        ) ?: 0L
+        if (journalDao.getEventsForItemAfterId(plexItem.plexRatingKey, cursorId).isNotEmpty()) {
             return true
         }
         val effectiveLocalId = localMediaItemId ?: plexItem.localMediaItemId
         return effectiveLocalId != null &&
-            journalDao.getPendingEventsForItem(effectiveLocalId.toString()).isNotEmpty()
+            journalDao.getEventsForItemAfterId(effectiveLocalId.toString(), cursorId).isNotEmpty()
     }
 
     private suspend fun persistPlexProgress(existing: PlexProgress?, resolved: PlexProgress) {

@@ -8,8 +8,10 @@ import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.RemoteItemMapping
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
 import com.universalmedialibrary.data.local.entity.parseServerUrl
+import com.universalmedialibrary.services.sync.SyncCursorSupport
 import com.universalmedialibrary.jobs.JobContractType
 import com.universalmedialibrary.jobs.JobExecutionState
 import com.universalmedialibrary.jobs.JobStatusBus
@@ -60,6 +62,7 @@ class EmbySyncService @Inject constructor(
     private val libraryDao = database.libraryDao()
     private val mediaItemDao = database.mediaItemDao()
     private val metadataDao = database.metadataDao()
+    private val remoteItemMappingDao = database.remoteItemMappingDao()
 
     val syncAdapter: EmbySyncAdapter = EmbySyncAdapter(database, embyIntegration, remoteSyncMutationDao)
 
@@ -382,6 +385,17 @@ class EmbySyncService @Inject constructor(
                                 ?: "emby://${server.id}/$itemId"
 
                             if (existingPathsSet.contains(path)) {
+                                mediaItemDao.getItemByPath(path)?.let { existingItem ->
+                                    remoteItemMappingDao.upsert(
+                                        RemoteItemMapping(
+                                            localMediaItemId = existingItem.itemId,
+                                            serverType = SyncCursorSupport.SERVER_TYPE_EMBY,
+                                            serverId = server.id,
+                                            remoteItemId = itemId,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
                                 continue
                             }
 
@@ -409,6 +423,15 @@ class EmbySyncService @Inject constructor(
                             )
 
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
+                            remoteItemMappingDao.upsert(
+                                RemoteItemMapping(
+                                    localMediaItemId = localItemId,
+                                    serverType = SyncCursorSupport.SERVER_TYPE_EMBY,
+                                    serverId = server.id,
+                                    remoteItemId = itemId,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
 
                             // Create metadata
                             val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId)

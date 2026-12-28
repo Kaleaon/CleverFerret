@@ -344,4 +344,30 @@ class AppDatabaseMigrationsTest {
         assertThat(executedSql.any { it.contains("UPDATE `media_progress`") }).isTrue()
         assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `media_progress`") }).isTrue()
     }
+
+    @Test
+    fun `migration 59_60 creates remote_sync_cursors and remote_item_mappings with backfills`() {
+        val database = mockk<SupportSQLiteDatabase>()
+        val executedSql = mutableListOf<String>()
+        every { database.execSQL(capture(executedSql)) } just runs
+
+        AppDatabaseMigrations.MIGRATION_59_60.migrate(database)
+
+        assertThat(executedSql).hasSize(9)
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `remote_sync_cursors`") }).isTrue()
+        assertThat(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `remote_item_mappings`") }).isTrue()
+        assertThat(
+            executedSql.any { it.contains("index_remote_item_mappings_localMediaItemId_serverType_serverId") }
+        ).isTrue()
+        assertThat(
+            executedSql.any { it.contains("index_remote_item_mappings_serverType_serverId_remoteItemId") }
+        ).isTrue()
+        assertThat(
+            executedSql.any { it.contains("index_remote_item_mappings_serverType_serverId") }
+        ).isTrue()
+        assertThat(executedSql.any { it.contains("FROM `plex_media_items`") }).isTrue()
+        assertThat(executedSql.any { it.contains("LIKE 'jellyfin://%/%'") }).isTrue()
+        assertThat(executedSql.any { it.contains("LIKE 'emby://%/%'") }).isTrue()
+        assertThat(executedSql.any { it.contains("INSERT OR IGNORE INTO `remote_sync_cursors`") }).isTrue()
+    }
 }

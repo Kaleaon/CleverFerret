@@ -64,56 +64,51 @@ fun NavGraphBuilder.detailRoutes(
             navArgument("mediaId") { type = NavType.StringType }
         )
     ) { backStackEntry ->
-        val mediaType = backStackEntry.arguments?.getString("mediaType") ?: "book"
-        val mediaId = backStackEntry.arguments?.getString("mediaId") ?: ""
-        val viewModel: MediaDetailViewModel = hiltViewModel()
-        val vmState by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        // Create screen state from viewmodel state
-        val screenState = MediaDetailState(
-            item = MediaDetailItem(
-                id = mediaId,
-                title = vmState.title,
-                description = vmState.description,
-                imageUrl = vmState.imageUrl,
-                mediaType = MediaType.fromRouteName(mediaType)
-            ),
-            isLoading = vmState.isLoading
-        )
-        
-        MediaDetailScreen(
-            state = screenState,
-            onBackClick = { navController.popBackStack() },
-            onPlayClick = {
-                when (mediaType) {
-                    "book", "comic", "document", "webfiction" -> {
-                        navController.navigate(MediaRoutes.readerRoute(mediaType, mediaId))
+        val routeMediaType = backStackEntry.arguments?.getString("mediaType") ?: "book"
+        val mediaIdParam = backStackEntry.arguments?.getString("mediaId").orEmpty()
+        val parsedItemId = mediaIdParam.toLongOrNull() ?: -1L
+        val viewModel: com.universalmedialibrary.ui.detail.MediaItemDetailViewModel = hiltViewModel()
+
+        UiErrorBoundary(
+            boundaryName = "MediaDetailBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.detail.MediaItemDetailScreen(
+                itemId = parsedItemId,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenMedia = { openedItemId ->
+                    val openedIdStr = openedItemId.toString()
+                    val resolvedType = viewModel.uiState.value.mediaItem?.mediaType
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(MediaRoutes::routeNameForMediaType)
+                        ?: routeMediaType.lowercase()
+                    when (resolvedType) {
+                        "book", "comic", "document", "webfiction", "fanfiction" -> {
+                            navController.navigate(MediaRoutes.readerRoute(resolvedType, openedIdStr))
+                        }
+                        "audiobook" -> {
+                            navController.navigate(MediaRoutes.audioPlayerRoute("audiobook", openedIdStr))
+                        }
+                        "music", "album", "artist" -> {
+                            navController.navigate(MediaRoutes.audioPlayerRoute("music", openedIdStr))
+                        }
+                        "podcast", "episode" -> {
+                            navController.navigate(MediaRoutes.audioPlayerRoute("podcast", openedIdStr))
+                        }
+                        "movie", "tv_show", "video" -> {
+                            navController.navigate(MediaRoutes.videoPlayerRoute(openedIdStr))
+                        }
+                        else -> {
+                            navController.navigate(MediaRoutes.readerRoute(resolvedType, openedIdStr))
+                        }
                     }
-                    "audiobook" -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("audiobook"))
-                    }
-                    "music", "album" -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("music"))
-                    }
-                    "podcast", "episode" -> {
-                        navController.navigate(MediaRoutes.audioPlayerRoute("podcast"))
-                    }
-                    "movie", "tv_show", "video" -> {
-                        navController.navigate(MediaRoutes.videoPlayerRoute(mediaId))
-                    }
-                }
-            },
-            onChapterClick = { chapter ->
-                // Start reader at specific chapter
-                navController.navigate("${MediaRoutes.readerRoute(mediaType, mediaId)}?chapter=${chapter.id}")
-            },
-            onRelatedItemClick = { item ->
-                navController.navigate(MediaRoutes.mediaDetailRoute(item.mediaType.routeName, item.id))
-            },
-            onAddToCollectionClick = { /* Show add to collection dialog */ },
-            onShareClick = { /* Share media */ },
-            onDownloadClick = { viewModel.download() }
-        )
+                },
+                onEditMetadata = { editItemId ->
+                    navController.navigate(MediaRoutes.metadataEditorRoute(editItemId.toString()))
+                },
+                viewModel = viewModel
+            )
+        }
     }
     
     composable(

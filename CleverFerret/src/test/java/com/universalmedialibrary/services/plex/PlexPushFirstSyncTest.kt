@@ -14,6 +14,8 @@ import com.universalmedialibrary.data.local.dao.PlexServerDao
 import com.universalmedialibrary.data.local.dao.PlexSyncDao
 import com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao
 import com.universalmedialibrary.data.local.dao.QueueItemDao
+import com.universalmedialibrary.data.local.dao.RemoteItemMappingDao
+import com.universalmedialibrary.data.local.dao.RemoteSyncCursorDao
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MediaProgress
@@ -24,6 +26,7 @@ import com.universalmedialibrary.data.local.entity.PlexRating
 import com.universalmedialibrary.data.local.entity.PlexServer
 import com.universalmedialibrary.data.local.entity.ProgressSyncJournal
 import com.universalmedialibrary.data.local.entity.QueueItem
+import com.universalmedialibrary.data.local.entity.RemoteSyncCursor
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
 import com.universalmedialibrary.services.ingestion.InMemoryIncrementalStateStore
 import com.universalmedialibrary.services.ingestion.IngestionPipeline
@@ -67,6 +70,8 @@ class PlexPushFirstSyncTest {
     private val libraryDao = mockk<LibraryDao>(relaxed = true)
     private val authService = mockk<PlexAuthService>(relaxed = true)
     private val progressJournalDao = mockk<ProgressSyncJournalDao>(relaxed = true)
+    private val remoteSyncCursorDao = mockk<RemoteSyncCursorDao>(relaxed = true)
+    private val remoteItemMappingDao = mockk<RemoteItemMappingDao>(relaxed = true)
     private val api = mockk<PlexApi>(relaxed = true)
 
     private lateinit var ingestionPipeline: IngestionPipeline
@@ -103,7 +108,11 @@ class PlexPushFirstSyncTest {
         every { database.metadataDao() } returns metadataDao
         every { database.mediaProgressDao() } returns mediaProgressDao
         every { database.progressSyncJournalDao() } returns progressJournalDao
+        every { database.remoteSyncCursorDao() } returns remoteSyncCursorDao
+        every { database.remoteItemMappingDao() } returns remoteItemMappingDao
         every { database.plexMediaItemDao() } returns plexMediaItemDao
+        coEvery { remoteSyncCursorDao.getLastProcessedJournalId(any(), any()) } returns null
+        coEvery { remoteItemMappingDao.getMapping(any(), any(), any()) } returns null
         coEvery { plexMediaItemDao.getMediaItemByRatingKey(any()) } returns null
         coEvery { plexMediaItemDao.getMediaItemByLocalId(any()) } returns null
         coEvery { plexMediaItemDao.getMediaItemById(any()) } returns null
@@ -124,7 +133,9 @@ class PlexPushFirstSyncTest {
             libraryDao = libraryDao,
             authService = authService,
             ingestionPipeline = ingestionPipeline,
-            progressSyncJournalDao = progressJournalDao
+            progressSyncJournalDao = progressJournalDao,
+            remoteSyncCursorDao = remoteSyncCursorDao,
+            remoteItemMappingDao = remoteItemMappingDao
         ) {
             override fun getPlexApi(host: String, port: Int): PlexApi = api
         }
@@ -164,15 +175,22 @@ class PlexPushFirstSyncTest {
             coEvery { plexMediaItemDao.getMediaItemByLocalId(100L) } returns plexItem
             coEvery { plexMediaItemDao.getMediaItemByRatingKey("42") } returns plexItem
             coEvery { plexMediaItemDao.getMediaItemById(plexItem.id) } returns plexItem
-            coEvery { progressJournalDao.getPendingEvents() } answers { pendingJournal.filter { !it.isProcessed } }
-            coEvery { progressJournalDao.getPendingEventsForItem(any()) } answers {
-                val target = firstArg<String>()
-                pendingJournal.filter { !it.isProcessed && it.itemId == target }
+            var plexCursor = 0L
+            coEvery { remoteSyncCursorDao.getLastProcessedJournalId("PLEX", server.serverId) } answers { plexCursor }
+            coEvery { remoteSyncCursorDao.upsert(any()) } answers {
+                val cursor = firstArg<RemoteSyncCursor>()
+                if (cursor.serverType == "PLEX" && cursor.serverId == server.serverId) {
+                    plexCursor = cursor.lastProcessedJournalId
+                }
             }
-            coEvery { progressJournalDao.markProcessed(any<Long>(), any()) } answers {
-                val id = firstArg<Long>()
-                val idx = pendingJournal.indexOfFirst { it.id == id }
-                if (idx >= 0) pendingJournal[idx] = pendingJournal[idx].copy(isProcessed = true)
+            coEvery { progressJournalDao.getEventsAfterId(any()) } answers {
+                val afterId = firstArg<Long>()
+                pendingJournal.filter { it.id > afterId }
+            }
+            coEvery { progressJournalDao.getEventsForItemAfterId(any(), any()) } answers {
+                val target = firstArg<String>()
+                val afterId = secondArg<Long>()
+                pendingJournal.filter { it.itemId == target && it.id > afterId }
             }
             coEvery { plexSyncDao.getProgressByItemId(plexItem.id) } answers { storedPlexProgress }
             coEvery { plexSyncDao.getProgressNeedingSync() } answers {
@@ -204,7 +222,7 @@ class PlexPushFirstSyncTest {
             assertFalse(storedPlexProgress!!.needsSync)
             assertNotNull(storedMediaProgress)
             assertEquals(30_000L, storedMediaProgress!!.positionMs)
-            assertTrue(pendingJournal.first().isProcessed)
+            assertEquals(1L, plexCursor)
         }
 
     @Test
@@ -254,15 +272,22 @@ class PlexPushFirstSyncTest {
                     journalEntries.add(inserted)
                     inserted.id
                 }
-                coEvery { progressJournalDao.getPendingEvents() } answers { journalEntries.filter { !it.isProcessed } }
-                coEvery { progressJournalDao.getPendingEventsForItem(any()) } answers {
-                    val target = firstArg<String>()
-                    journalEntries.filter { !it.isProcessed && it.itemId == target }
+                var plexCursor = 0L
+                coEvery { remoteSyncCursorDao.getLastProcessedJournalId("PLEX", server.serverId) } answers { plexCursor }
+                coEvery { remoteSyncCursorDao.upsert(any()) } answers {
+                    val cursor = firstArg<RemoteSyncCursor>()
+                    if (cursor.serverType == "PLEX" && cursor.serverId == server.serverId) {
+                        plexCursor = cursor.lastProcessedJournalId
+                    }
                 }
-                coEvery { progressJournalDao.markProcessed(any<Long>(), any()) } answers {
-                    val id = firstArg<Long>()
-                    val idx = journalEntries.indexOfFirst { it.id == id }
-                    if (idx >= 0) journalEntries[idx] = journalEntries[idx].copy(isProcessed = true)
+                coEvery { progressJournalDao.getEventsAfterId(any()) } answers {
+                    val afterId = firstArg<Long>()
+                    journalEntries.filter { it.id > afterId }
+                }
+                coEvery { progressJournalDao.getEventsForItemAfterId(any(), any()) } answers {
+                    val target = firstArg<String>()
+                    val afterId = secondArg<Long>()
+                    journalEntries.filter { it.itemId == target && it.id > afterId }
                 }
 
                 val queueManager = UnifiedPlaybackQueueManager(
@@ -391,7 +416,7 @@ class PlexPushFirstSyncTest {
     }
 
     @Test
-    fun `processPendingJournal marks non-Plex journal entries processed so they do not stay pending indefinitely`() =
+    fun `processPendingJournal advances only Plex cursor for non-Plex entries without mutating shared journal`() =
         runBlocking {
             val nonPlexEntry = ProgressSyncJournal(
                 id = 501L,
@@ -401,7 +426,7 @@ class PlexPushFirstSyncTest {
                 sequenceNumber = 1L,
                 isProcessed = false
             )
-            coEvery { progressJournalDao.getPendingEvents() } returns listOf(nonPlexEntry)
+            coEvery { progressJournalDao.getEventsAfterId(0L) } returns listOf(nonPlexEntry)
             coEvery { plexMediaItemDao.getMediaItemByRatingKey("99999") } returns null
             coEvery { plexMediaItemDao.getMediaItemByLocalId(99999L) } returns null
 
@@ -410,7 +435,13 @@ class PlexPushFirstSyncTest {
             assertTrue(result.isSuccess)
             assertEquals(0, result.getOrNull())
             coVerify(exactly = 0) { api.updateProgress(any(), any(), any(), any(), any(), any()) }
-            coVerify(exactly = 1) { progressJournalDao.markProcessed(listOf(501L), any()) }
+            coVerify(exactly = 0) { progressJournalDao.markProcessed(any<List<Long>>(), any()) }
+            coVerify(exactly = 0) { progressJournalDao.markProcessed(any<Long>(), any()) }
+            coVerify(exactly = 1) {
+                remoteSyncCursorDao.upsert(
+                    match { it.serverType == "PLEX" && it.serverId == server.serverId && it.lastProcessedJournalId == 501L }
+                )
+            }
         }
 
     @Test
@@ -445,7 +476,7 @@ class PlexPushFirstSyncTest {
                 mediaType = "MOVIE"
             )
             coEvery { plexSyncDao.getProgressByItemId(plexItem.id) } returns existingProgress
-            coEvery { progressJournalDao.getPendingEventsForItem("42") } returns listOf(
+            coEvery { progressJournalDao.getEventsForItemAfterId("42", 0L) } returns listOf(
                 ProgressSyncJournal(
                     id = 88L,
                     itemId = "42",
