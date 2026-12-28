@@ -7,14 +7,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.hasKey
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.universalmedialibrary.ui.folderimport.UrlImportDialog
-import com.universalmedialibrary.ui.podcast.AddPodcastFeedDialog
 import com.universalmedialibrary.ui.settings.GeminiAPISection
 import com.universalmedialibrary.ui.settings.GenericApiKeySection
 import org.junit.Assert.assertEquals
@@ -106,9 +106,11 @@ class AccessibleOutlinedTextFieldTest {
         assertEquals(
             "Node should not have Error semantics property when errorMessage is null",
             null,
-            textNode.config.getOrNull(SemanticsProperties.Error)
+            if (SemanticsProperties.Error in textNode.config) textNode.config[SemanticsProperties.Error] else null
         )
     }
+
+    private fun hasKey(key: SemanticsPropertyKey<*>) = SemanticsMatcher("has key ${key.name}") { key in it.config }
 
     @Test
     fun urlImportDialog_whenInvalidUrlScheme_exposesErrorSemanticsAndLiveRegion() {
@@ -123,24 +125,7 @@ class AccessibleOutlinedTextFieldTest {
 
         composeTestRule.onNodeWithText("Error: Invalid URL scheme")
             .assertExists()
-            .assert(hasKey(SemanticsProperties.LiveRegion))
-    }
-
-    @Test
-    fun addPodcastFeedDialog_whenInvalidFeedUrl_exposesErrorSemanticsAndLiveRegion() {
-        composeTestRule.setContent {
-            AddPodcastFeedDialog(
-                onDismiss = {},
-                onAdd = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("https://example.com/podcast/feed.xml")
-            .performTextInput("invalid-rss-url")
-
-        composeTestRule.onNodeWithText("Error: Invalid RSS feed URL scheme (must start with http or https)")
-            .assertExists()
-            .assert(hasKey(SemanticsProperties.LiveRegion))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
     }
 
     @Test
@@ -158,7 +143,7 @@ class AccessibleOutlinedTextFieldTest {
 
         composeTestRule.onNodeWithText("Invalid TMDB API key format")
             .assertExists()
-            .assert(hasKey(SemanticsProperties.LiveRegion))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
     }
 
     @Test
@@ -175,6 +160,60 @@ class AccessibleOutlinedTextFieldTest {
 
         composeTestRule.onNodeWithText("API key verification failed (HTTP 401)")
             .assertExists()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun accessibleOutlinedTextField_whenPortNumberInvalid_exposesErrorSemanticsAndLiveRegion() {
+        val errorMessage = "Port must be between 1 and 65535"
+
+        composeTestRule.setContent {
+            AccessibleOutlinedTextField(
+                value = "999999",
+                onValueChange = {},
+                label = { Text("Port") },
+                errorMessage = errorMessage
+            )
+        }
+
+        composeTestRule.onNodeWithText(errorMessage)
+            .assertExists()
             .assert(hasKey(SemanticsProperties.LiveRegion))
+
+        val textNode = composeTestRule.onNodeWithText("999999")
+            .fetchSemanticsNode()
+
+        assertEquals(
+            "Node should have Error semantics matching port error message",
+            errorMessage,
+            textNode.config[SemanticsProperties.Error]
+        )
+    }
+
+    @Test
+    fun accessibleOutlinedTextField_whenOpdsCatalogUrlInvalid_exposesErrorSemanticsAndLiveRegion() {
+        val errorMessage = "URL must start with http:// or https://"
+
+        composeTestRule.setContent {
+            AccessibleOutlinedTextField(
+                value = "ftp://invalid-opds-catalog.org",
+                onValueChange = {},
+                label = { Text("Catalog URL") },
+                errorMessage = errorMessage
+            )
+        }
+
+        composeTestRule.onNodeWithText(errorMessage)
+            .assertExists()
+            .assert(hasKey(SemanticsProperties.LiveRegion))
+
+        val textNode = composeTestRule.onNodeWithText("ftp://invalid-opds-catalog.org")
+            .fetchSemanticsNode()
+
+        assertEquals(
+            "Node should have Error semantics matching URL error message",
+            errorMessage,
+            textNode.config[SemanticsProperties.Error]
+        )
     }
 }

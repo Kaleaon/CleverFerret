@@ -35,6 +35,7 @@ import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.theme.toCleverFerretTheme
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.reader.EPUBReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import kotlinx.coroutines.launch
 import java.io.File
 import com.universalmedialibrary.ui.media.navigation.MediaRoutes
@@ -70,34 +71,105 @@ fun NavGraphBuilder.playerRoutes(
             boundaryName = "ReaderBoundary",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
         ) {
-            MediaReaderScreen(
-                state = state,
-                onPageChange = { viewModel.goToPage(it) },
-                onChapterChange = { viewModel.goToChapter(it) },
-                onBookmarkToggle = { viewModel.toggleBookmark() },
-                onTocOpen = { /* Handled by sheet in screen */ },
-                onSettingsOpen = { /* Handled by sheet in screen */ },
-                onSearch = { /* Show search dialog */ },
-                onClose = { navController.popBackStack() },
-                onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
-                onTtsToggle = { viewModel.toggleTts() }
-            )
+            val pdfPath = resolvePdfRoutePath(state)
+            if (pdfPath != null) {
+                EnhancedPDFReaderScreen(
+                    pdfFilePath = pdfPath,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                MediaReaderScreen(
+                    state = state,
+                    onPageChange = { viewModel.goToPage(it) },
+                    onChapterChange = { viewModel.goToChapter(it) },
+                    onBookmarkToggle = { viewModel.toggleBookmark() },
+                    onTocOpen = { /* Handled by sheet in screen */ },
+                    onSettingsOpen = { /* Handled by sheet in screen */ },
+                    onSearch = { /* Show search dialog */ },
+                    onClose = { navController.popBackStack() },
+                    onTextSelect = { text, start, end -> viewModel.selectText(text, start, end) },
+                    onTtsToggle = { viewModel.toggleTts() },
+                    settingsCallbacks = ReaderSettingsCallbacks(
+                        onThemeChange = { viewModel.updateTheme(it) },
+                        onTypographyChange = { viewModel.updateTypography(it) },
+                        onFontFamilyChange = { viewModel.updateFontFamily(it) },
+                        onImportFont = { viewModel.importCustomFont(it) },
+                        onScopeChange = { viewModel.setBookSpecificScope(it) }
+                    ),
+                    scrollCallbacks = ReaderScrollCallbacks(
+                        onScrollRatioChanged = { viewModel.onScrollRatioChanged(it) },
+                        onFlushProgress = { viewModel.flushReadingProgress() }
+                    )
+                )
+            }
         }
     }
     
     composable(
-        route = MediaRoutes.AUDIO_PLAYER,
-        arguments = listOf(navArgument("playerType") { type = NavType.StringType })
+        route = MediaRoutes.PODCAST_PLAYER,
+        arguments = listOf(navArgument("episodeId") { type = NavType.StringType })
     ) { backStackEntry ->
+        val episodeId = backStackEntry.arguments?.getString("episodeId")?.toLongOrNull() ?: -1L
+        UiErrorBoundary(
+            boundaryName = "PodcastPlayerBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.podcast.PodcastPlayerScreen(
+                episodeId = episodeId,
+                onBack = { navController.popBackStack() },
+                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) }
+            )
+        }
+    }
+
+    composable(
+        route = "${MediaRoutes.AUDIO_PLAYER}?mediaId={mediaId}",
+        arguments = listOf(
+            navArgument("playerType") { type = NavType.StringType },
+            navArgument("mediaId") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            }
+        )
+    ) { backStackEntry ->
+        val playerType = backStackEntry.arguments?.getString("playerType") ?: "music"
+        val mediaId = backStackEntry.arguments?.getString("mediaId")
         UiErrorBoundary(
             boundaryName = "AudioPlayerBoundary",
             onGoHome = { navController.navigate(MediaRoutes.HOME) },
         ) {
             com.universalmedialibrary.ui.music.UnifiedMusicPlayerScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToQueue = { /* Queue handled in screen or sheet */ },
+                onNavigateToQueue = { navController.navigate(MediaRoutes.AUDIO_QUEUE) },
                 onNavigateToAlbum = { albumId -> navController.navigate(MediaRoutes.mediaDetailRoute("album", albumId)) },
-                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) }
+                onNavigateToVisualizer = { navController.navigate(MediaRoutes.VISUALIZER) },
+                playerType = playerType,
+                mediaId = mediaId
+            )
+        }
+    }
+
+    composable(route = MediaRoutes.AUDIO_QUEUE) {
+        val viewModel: com.universalmedialibrary.ui.music.MusicPlayerViewModel = hiltViewModel()
+        val queue by viewModel.queue.collectAsStateWithLifecycle()
+        val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
+        val currentIndex = queue.indexOfFirst { it.id == currentTrack?.id }
+
+        UiErrorBoundary(
+            boundaryName = "AudioQueueBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.music.EnhancedQueueScreen(
+                queue = queue,
+                currentTrackId = currentTrack?.id,
+                currentIndex = currentIndex,
+                onTrackClick = viewModel::skipToQueuePosition,
+                onRemoveTrack = viewModel::removeFromQueueByIndex,
+                onMoveTrack = viewModel::moveQueueItem,
+                onClearQueue = viewModel::clearQueue,
+                onShuffleQueue = viewModel::shuffleQueue,
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }
@@ -140,11 +212,18 @@ fun NavGraphBuilder.playerRoutes(
     ) { backStackEntry ->
         val uriString = Uri.decode(backStackEntry.arguments?.getString("uri") ?: "")
         val fileName = Uri.decode(backStackEntry.arguments?.getString("name") ?: "")
-        DocumentReaderScreen(
-            uriString = uriString,
-            fileName = fileName,
-            onBack = { navController.popBackStack() }
-        )
+        if (isPdfDocumentRoute(uriString = uriString, fileName = fileName)) {
+            EnhancedPDFReaderScreen(
+                pdfFilePath = uriString,
+                onBack = { navController.popBackStack() }
+            )
+        } else {
+            DocumentReaderScreen(
+                uriString = uriString,
+                fileName = fileName,
+                onBack = { navController.popBackStack() }
+            )
+        }
     }
 
     composable(
@@ -164,14 +243,23 @@ fun NavGraphBuilder.playerRoutes(
     ) { backStackEntry ->
         val path = backStackEntry.arguments?.getString("path") ?: ""
         val decodedPath = remember(path) { Uri.decode(path) }
-        val fileName = remember(decodedPath) { File(decodedPath).name }
 
-        DocumentReaderScreen(
-            uriString = decodedPath,
-            fileName = fileName,
+        EnhancedPDFReaderScreen(
+            pdfFilePath = decodedPath,
             onBack = { navController.popBackStack() }
         )
     }
 
     // =====================================================================
+}
+
+internal fun resolvePdfRoutePath(state: ReaderState): String? {
+    return state.pdfFilePath?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+internal fun isPdfDocumentRoute(uriString: String, fileName: String): Boolean {
+    val cleanFileName = fileName.trim()
+    val cleanUri = uriString.substringBefore('?').substringBefore('#').trim()
+    return cleanFileName.endsWith(".pdf", ignoreCase = true) ||
+        cleanUri.endsWith(".pdf", ignoreCase = true)
 }
