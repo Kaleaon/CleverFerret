@@ -99,3 +99,100 @@ internal fun LibraryTopBar(
         }
     }
 }
+
+@Suppress("FunctionNaming", "LongParameterList", "LongMethod")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ContextualSelectionTopBar(
+    selectedCount: Int,
+    allSelected: Boolean,
+    capabilities: BulkActionCapability,
+    onClearSelection: () -> Unit,
+    onSelectAllClick: () -> Unit,
+    onFavoriteClick: () -> Unit,
+    onMarkCompletedClick: () -> Unit,
+    onAddToCollectionClick: () -> Unit,
+    onRemoveClick: () -> Unit
+) {
+    Surface(
+        color = MediaColors.BackgroundElevated,
+        tonalElevation = MediaElevation.MD
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = "$selectedCount selected",
+                    style = MediaTypography.TitleMedium,
+                    color = MediaColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onClearSelection) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear selection",
+                        tint = MediaColors.TextPrimary
+                    )
+                }
+            },
+            actions = {
+                SelectionActionIconButton(
+                    icon = Icons.Default.SelectAll,
+                    contentDescription = if (allSelected) "Deselect all" else "Select all",
+                    tint = if (allSelected) MediaColors.AccentPrimary else MediaColors.TextPrimary,
+                    onClick = onSelectAllClick
+                )
+                if (capabilities.canFavorite) {
+                    SelectionActionIconButton(
+                        icon = Icons.Default.FavoriteBorder,
+                        contentDescription = "Favorite selected",
+                        onClick = onFavoriteClick
+                    )
+                }
+                if (capabilities.canMarkCompleted) {
+                    SelectionActionIconButton(
+                        icon = Icons.Default.CheckCircleOutline,
+                        contentDescription = "Mark selected completed",
+                        onClick = onMarkCompletedClick
+                    )
+                }
+                if (capabilities.canAddToCollection) {
+                    SelectionActionIconButton(
+                        icon = Icons.Default.PlaylistAdd,
+                        contentDescription = "Add selected to collection",
+                        onClick = onAddToCollectionClick
+                    )
+                }
+                if (capabilities.canRemove) {
+                    SelectionActionIconButton(
+                        icon = Icons.Default.DeleteOutline,
+                        contentDescription = "Remove selected",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onRemoveClick
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent
+            )
+        )
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun SelectionActionIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color = MediaColors.TextPrimary,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint
+        )
+    }
+}

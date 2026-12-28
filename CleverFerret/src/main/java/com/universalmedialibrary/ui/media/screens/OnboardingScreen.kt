@@ -1,7 +1,6 @@
 package com.universalmedialibrary.ui.media.screens
 
 import android.content.Intent
-import android.os.Build
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -28,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.services.MediaScannerService
 import com.universalmedialibrary.ui.media.theme.*
 import com.universalmedialibrary.ui.media.viewmodels.OnboardingViewModel
+import com.universalmedialibrary.utils.PermissionState
 import com.universalmedialibrary.utils.PermissionsHandler
 import com.universalmedialibrary.utils.rememberPermissionsHandler
 import kotlinx.coroutines.launch
@@ -35,29 +35,27 @@ import kotlinx.coroutines.launch
 /**
  * Clean Media-Centric Onboarding Screen
  * 
- * Welcome new users with:
+ * Welcome new users with essential setup steps:
  * - App introduction
- * - Key features showcase
- * - Storage permission setup
- * - Library folder selection
- * - Optional account setup (Plex, cloud services)
- * - Theme selection
+ * - Storage permission setup & library scan
+ * - Readiness check
  */
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OnboardingScreen(
     onComplete: () -> Unit,
     modifier: Modifier = Modifier,
+    onImportFolder: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null,
     viewModel: OnboardingViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val pages = listOf(
         OnboardingPage.Welcome,
-        OnboardingPage.Features,
         OnboardingPage.Storage,
-        OnboardingPage.Accounts,
-        OnboardingPage.Theme,
         OnboardingPage.Ready
     )
     
@@ -65,15 +63,39 @@ fun OnboardingScreen(
     val coroutineScope = rememberCoroutineScope()
     val totalMediaItems by viewModel.totalMediaItemsCount.collectAsStateWithLifecycle()
     val isScanDispatched by viewModel.isScanDispatched.collectAsStateWithLifecycle()
+    val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
+    var permissionsRequested by remember { mutableStateOf(false) }
+    var pendingCompletion by remember { mutableStateOf(false) }
+
+    val handleComplete = {
+        viewModel.completeOnboarding(onComplete)
+    }
 
     val permissionState = rememberPermissionsHandler(
         onAllPermissionsGranted = {
             viewModel.triggerInitialScan()
+            if (pendingCompletion) {
+                handleComplete()
+            }
+        },
+        onPermissionsDenied = {
+            if (pendingCompletion) {
+                handleComplete()
+            }
         }
     )
 
-    val handleComplete = {
-        viewModel.completeOnboarding(onComplete)
+    val requestPermissionsOrComplete = {
+        val hasStorage = PermissionsHandler.hasStoragePermissions(context) ||
+            permissionState.hasStoragePermissions ||
+            permissionState.hasAllPermissions
+        if (!hasStorage && !permissionsRequested) {
+            permissionsRequested = true
+            pendingCompletion = true
+            permissionState.requestPermissions()
+        } else {
+            handleComplete()
+        }
     }
     
     Box(
@@ -95,18 +117,23 @@ fun OnboardingScreen(
         ) { pageIndex ->
             when (pages[pageIndex]) {
                 OnboardingPage.Welcome -> WelcomePage()
-                OnboardingPage.Features -> FeaturesPage()
                 OnboardingPage.Storage -> StoragePage(
                     permissionState = permissionState,
-                    onGrantSuccess = { viewModel.triggerInitialScan() }
+                    scanProgress = scanProgress,
+                    onPermissionRequested = { permissionsRequested = true },
+                    onImportFolder = onImportFolder,
+                    onRestoreBackup = onRestoreBackup,
+                    onConnectServer = onConnectServer
                 )
-                OnboardingPage.Accounts -> AccountsPage()
-                OnboardingPage.Theme -> ThemePage()
                 OnboardingPage.Ready -> ReadyPage(
-                    hasStoragePermissions = PermissionsHandler.hasStoragePermissions(context) || permissionState.hasAllPermissions,
+                    hasStoragePermissions = PermissionsHandler.hasStoragePermissions(context) ||
+                        permissionState.hasStoragePermissions ||
+                        permissionState.hasAllPermissions,
                     totalMediaItems = totalMediaItems,
                     isScanDispatched = isScanDispatched,
-                    onTriggerScan = { viewModel.triggerInitialScan() }
+                    scanProgress = scanProgress,
+                    onTriggerScan = { viewModel.triggerInitialScan() },
+                    onImportFolder = onImportFolder
                 )
             }
         }
@@ -159,7 +186,7 @@ fun OnboardingScreen(
                     }
                 } else {
                     TextButton(
-                        onClick = handleComplete
+                        onClick = requestPermissionsOrComplete
                     ) {
                         Text("Skip")
                     }
@@ -169,7 +196,7 @@ fun OnboardingScreen(
                 Button(
                     onClick = {
                         if (pagerState.currentPage == pages.size - 1) {
-                            handleComplete()
+                            requestPermissionsOrComplete()
                         } else {
                             coroutineScope.launch {
                                 pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -198,7 +225,7 @@ fun OnboardingScreen(
 // =============================================================================
 
 private enum class OnboardingPage {
-    Welcome, Features, Storage, Accounts, Theme, Ready
+    Welcome, Storage, Ready
 }
 
 @Composable
@@ -226,44 +253,16 @@ private fun WelcomePage() {
     }
 }
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @Composable
-private fun FeaturesPage() {
-    OnboardingPageContent(
-        icon = Icons.Default.Dashboard,
-        iconColor = MediaColors.Info,
-        title = "Everything You Need",
-        description = "A complete media experience with powerful features"
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD),
-            modifier = Modifier.padding(horizontal = MediaSpacing.LG)
-        ) {
-            FeatureItem(
-                icon = Icons.Default.MenuBook,
-                title = "Universal Reader",
-                description = "EPUB, PDF, Comics, Documents"
-            )
-            FeatureItem(
-                icon = Icons.Default.Headphones,
-                title = "Audio Player",
-                description = "Music, Audiobooks, Podcasts"
-            )
-            FeatureItem(
-                icon = Icons.Default.Movie,
-                title = "Video Player",
-                description = "Movies, TV Shows with subtitles"
-            )
-            FeatureItem(
-                icon = Icons.Default.Cloud,
-                title = "Sync & Backup",
-                description = "Progress synced across devices"
-            )
-        }
-    }
-}
-
-@Composable
-private fun StoragePage() {
+private fun StoragePage(
+    permissionState: PermissionState,
+    scanProgress: MediaScannerService.ScanProgress = MediaScannerService.ScanProgress(),
+    onPermissionRequested: () -> Unit,
+    onImportFolder: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     var hasTriggeredScan by remember { mutableStateOf(false) }
 
@@ -273,22 +272,13 @@ private fun StoragePage() {
             val intent = Intent(context, MediaScannerService::class.java).apply {
                 action = MediaScannerService.ACTION_SCAN_ALL
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            context.startForegroundService(intent)
         }
     }
 
-    val permissionState = rememberPermissionsHandler(
-        onAllPermissionsGranted = {
-            triggerScan()
-        }
-    )
-
-    val hasStoragePermission = PermissionsHandler.hasStoragePermissions(context) || permissionState.hasAllPermissions
-    val scanProgress by MediaScannerService.scanProgress.collectAsStateWithLifecycle()
+    val hasStoragePermission = PermissionsHandler.hasStoragePermissions(context) ||
+        permissionState.hasStoragePermissions ||
+        permissionState.hasAllPermissions
 
     LaunchedEffect(hasStoragePermission) {
         if (hasStoragePermission) {
@@ -310,6 +300,7 @@ private fun StoragePage() {
             if (!hasStoragePermission) {
                 Button(
                     onClick = {
+                        onPermissionRequested()
                         permissionState.requestPermissions()
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -422,145 +413,78 @@ private fun StoragePage() {
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun AccountsPage() {
-    OnboardingPageContent(
-        icon = Icons.Default.AccountCircle,
-        iconColor = MediaColors.MediaTypes.Movie,
-        title = "Connect Your Accounts",
-        description = "Optional: Connect services for enhanced features"
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MediaSpacing.MD),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            AccountOption(
-                icon = Icons.Default.Cloud,
-                name = "Plex",
-                description = "Sync with your Plex server"
-            )
-            AccountOption(
-                icon = Icons.Default.CloudQueue,
-                name = "Google Drive",
-                description = "Backup and sync files"
-            )
-            AccountOption(
-                icon = Icons.Default.Book,
-                name = "Goodreads",
-                description = "Import reading list"
-            )
-            AccountOption(
-                icon = Icons.Default.MusicNote,
-                name = "Last.fm",
-                description = "Scrobble your music"
+            OnboardingSetupActions(
+                onImportFolder = onImportFolder,
+                onRestoreBackup = onRestoreBackup,
+                onConnectServer = onConnectServer
             )
         }
     }
 }
 
+@Suppress("FunctionNaming")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemePage() {
-    var selectedTheme by remember { mutableStateOf("dark") }
-    var selectedAccent by remember { mutableStateOf("gold") }
-    
-    OnboardingPageContent(
-        icon = Icons.Default.Palette,
-        iconColor = MediaColors.MediaTypes.Music,
-        title = "Choose Your Style",
-        description = "Customize the app appearance"
+private fun OnboardingSetupActions(
+    onImportFolder: (() -> Unit)?,
+    onRestoreBackup: (() -> Unit)?,
+    onConnectServer: (() -> Unit)?
+) {
+    if (onImportFolder == null && onRestoreBackup == null && onConnectServer == null) {
+        return
+    }
+    Spacer(modifier = Modifier.height(MediaSpacing.SM))
+    Text(
+        text = "Or add your media another way",
+        style = MediaTypography.LabelMedium,
+        color = MediaColors.TextSecondary,
+        textAlign = TextAlign.Center
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MediaSpacing.LG)
-        ) {
-            // Theme selection
-            Text(
-                text = "Theme",
-                style = MediaTypography.LabelMedium,
-                color = MediaColors.TextSecondary
-            )
-            
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
-            ) {
-                ThemeOption(
-                    name = "Dark",
-                    color = MediaColors.Background,
-                    isSelected = selectedTheme == "dark",
-                    onClick = { selectedTheme = "dark" }
-                )
-                ThemeOption(
-                    name = "Light",
-                    color = Color.White,
-                    isSelected = selectedTheme == "light",
-                    onClick = { selectedTheme = "light" }
-                )
-                ThemeOption(
-                    name = "AMOLED",
-                    color = Color.Black,
-                    isSelected = selectedTheme == "amoled",
-                    onClick = { selectedTheme = "amoled" }
-                )
+        if (onImportFolder != null) {
+            OutlinedButton(onClick = onImportFolder) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Pick a Folder")
             }
-            
-            Spacer(modifier = Modifier.height(MediaSpacing.MD))
-            
-            // Accent color selection
-            Text(
-                text = "Accent Color",
-                style = MediaTypography.LabelMedium,
-                color = MediaColors.TextSecondary
-            )
-            
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MediaSpacing.MD)
-            ) {
-                AccentOption(
-                    color = MediaColors.AccentPrimary,
-                    isSelected = selectedAccent == "gold",
-                    onClick = { selectedAccent = "gold" }
-                )
-                AccentOption(
-                    color = Color(0xFFE50914),
-                    isSelected = selectedAccent == "red",
-                    onClick = { selectedAccent = "red" }
-                )
-                AccentOption(
-                    color = Color(0xFF1DB954),
-                    isSelected = selectedAccent == "green",
-                    onClick = { selectedAccent = "green" }
-                )
-                AccentOption(
-                    color = Color(0xFF3B82F6),
-                    isSelected = selectedAccent == "blue",
-                    onClick = { selectedAccent = "blue" }
-                )
-                AccentOption(
-                    color = Color(0xFFA855F7),
-                    isSelected = selectedAccent == "purple",
-                    onClick = { selectedAccent = "purple" }
-                )
+        }
+        if (onRestoreBackup != null) {
+            OutlinedButton(onClick = onRestoreBackup) {
+                Icon(Icons.Default.Restore, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Restore Backup")
+            }
+        }
+        if (onConnectServer != null) {
+            OutlinedButton(onClick = onConnectServer) {
+                Icon(Icons.Default.Cloud, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Connect Server")
             }
         }
     }
 }
 
+@Suppress("FunctionNaming", "LongMethod", "LongParameterList")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadyPage(
+internal fun ReadyPage(
     hasStoragePermissions: Boolean,
     totalMediaItems: Int,
     isScanDispatched: Boolean,
-    onTriggerScan: () -> Unit
+    scanProgress: MediaScannerService.ScanProgress = MediaScannerService.ScanProgress(),
+    onTriggerScan: () -> Unit,
+    onImportFolder: (() -> Unit)? = null
 ) {
     LaunchedEffect(hasStoragePermissions) {
-        if (hasStoragePermissions) {
+        if (hasStoragePermissions && !isScanDispatched) {
             onTriggerScan()
         }
     }
-
     OnboardingPageContent(
         icon = Icons.Default.Celebration,
         iconColor = MediaColors.Success,
@@ -592,61 +516,129 @@ private fun ReadyPage(
                 color = MediaColors.BackgroundElevated,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(MediaSpacing.MD),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                ReadyPageStatusContent(
+                    hasStoragePermissions = hasStoragePermissions,
+                    totalMediaItems = totalMediaItems,
+                    scanProgress = scanProgress,
+                    onTriggerScan = onTriggerScan,
+                    onImportFolder = onImportFolder
+                )
+            }
+        }
+    }
+}
+
+@Suppress("FunctionNaming", "LongMethod")
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReadyPageStatusContent(
+    hasStoragePermissions: Boolean,
+    totalMediaItems: Int,
+    scanProgress: MediaScannerService.ScanProgress,
+    onTriggerScan: () -> Unit,
+    onImportFolder: (() -> Unit)?
+) {
+    Column(
+        modifier = Modifier.padding(MediaSpacing.MD),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+    ) {
+        when {
+            scanProgress.isScanning -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MediaColors.AccentPrimary
+                    )
+                    Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                    Text(
+                        text = scanProgress.statusText.ifBlank { "Scanning device for media files..." },
+                        style = MediaTypography.BodyMedium,
+                        color = MediaColors.TextPrimary
+                    )
+                }
+            }
+            totalMediaItems > 0 -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LibraryMusic,
+                        contentDescription = "Scan status",
+                        tint = MediaColors.AccentPrimary
+                    )
+                    Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                    Text(
+                        text = "$totalMediaItems items indexed in library",
+                        style = MediaTypography.BodyMedium,
+                        color = MediaColors.TextPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            hasStoragePermissions -> {
+                Text(
+                    text = "No media files found yet",
+                    style = MediaTypography.BodyMedium,
+                    color = MediaColors.TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Pick a folder to import your library or run a scan again.",
+                    style = MediaTypography.BodySmall,
+                    color = MediaColors.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
                 ) {
-                    if (hasStoragePermissions) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                    if (onImportFolder != null) {
+                        Button(
+                            onClick = onImportFolder,
+                            colors = ButtonDefaults.buttonColors(containerColor = MediaColors.AccentPrimary)
                         ) {
-                            if (totalMediaItems == 0 && isScanDispatched) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MediaColors.AccentPrimary
-                                )
-                                Spacer(modifier = Modifier.width(MediaSpacing.SM))
-                                Text(
-                                    text = "Scanning device for media files...",
-                                    style = MediaTypography.BodyMedium,
-                                    color = MediaColors.TextPrimary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.LibraryMusic,
-                                    contentDescription = "Scan status",
-                                    tint = MediaColors.AccentPrimary
-                                )
-                                Spacer(modifier = Modifier.width(MediaSpacing.SM))
-                                Text(
-                                    text = "$totalMediaItems items indexed in library",
-                                    style = MediaTypography.BodyMedium,
-                                    color = MediaColors.TextPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "Warning",
-                                tint = MediaColors.Warning
-                            )
+                            Icon(Icons.Default.FolderOpen, contentDescription = null)
                             Spacer(modifier = Modifier.width(MediaSpacing.SM))
-                            Text(
-                                text = "Storage access skipped. Grant access later in Settings.",
-                                style = MediaTypography.BodyMedium,
-                                color = MediaColors.TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
+                            Text("Pick a Folder")
                         }
+                    }
+                    OutlinedButton(onClick = onTriggerScan) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                        Text("Scan Again")
+                    }
+                }
+            }
+            else -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Warning",
+                        tint = MediaColors.Warning
+                    )
+                    Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                    Text(
+                        text = "Storage access skipped. Grant access later in Settings.",
+                        style = MediaTypography.BodyMedium,
+                        color = MediaColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (onImportFolder != null) {
+                    OutlinedButton(onClick = onImportFolder) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null)
+                        Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                        Text("Pick a Folder")
                     }
                 }
             }
@@ -669,6 +661,7 @@ private fun OnboardingPageContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(MediaSpacing.XL)
             .padding(bottom = 120.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -703,161 +696,5 @@ private fun OnboardingPageContent(
         Spacer(modifier = Modifier.height(MediaSpacing.XL))
         
         content()
-    }
-}
-
-@Composable
-private fun FeatureItem(
-    icon: ImageVector,
-    title: String,
-    description: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            shape = RoundedCornerShape(MediaCorners.SM),
-            color = MediaColors.AccentPrimary.copy(alpha = 0.1f),
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = "Media image",
-                tint = MediaColors.AccentPrimary,
-                modifier = Modifier.padding(MediaSpacing.SM)
-            )
-        }
-        
-        Spacer(modifier = Modifier.width(MediaSpacing.MD))
-        
-        Column {
-            Text(
-                text = title,
-                style = MediaTypography.BodyMedium,
-                color = MediaColors.TextPrimary,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = description,
-                style = MediaTypography.LabelSmall,
-                color = MediaColors.TextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountOption(
-    icon: ImageVector,
-    name: String,
-    description: String
-) {
-    var connected by remember { mutableStateOf(false) }
-    
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(MediaCorners.MD))
-            .clickable { connected = !connected },
-        color = MediaColors.BackgroundElevated
-    ) {
-        Row(
-            modifier = Modifier.padding(MediaSpacing.MD),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = "Media image",
-                tint = if (connected) MediaColors.AccentPrimary else MediaColors.TextSecondary
-            )
-            
-            Spacer(modifier = Modifier.width(MediaSpacing.MD))
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MediaTypography.BodyMedium,
-                    color = MediaColors.TextPrimary
-                )
-                Text(
-                    text = description,
-                    style = MediaTypography.LabelSmall,
-                    color = MediaColors.TextSecondary
-                )
-            }
-            
-            if (connected) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Connected",
-                    tint = MediaColors.Success
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Media image",
-                    tint = MediaColors.TextTertiary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeOption(
-    name: String,
-    color: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .size(80.dp)
-            .clip(RoundedCornerShape(MediaCorners.MD))
-            .clickable(onClick = onClick)
-            .border(
-                width = if (isSelected) 2.dp else 0.dp,
-                color = if (isSelected) MediaColors.AccentPrimary else Color.Transparent,
-                shape = RoundedCornerShape(MediaCorners.MD)
-            ),
-        color = color
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = name,
-                style = MediaTypography.LabelMedium,
-                color = if (color == Color.White) Color.Black else Color.White
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccentOption(
-    color: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .border(
-                width = if (isSelected) 3.dp else 0.dp,
-                color = if (isSelected) Color.White else Color.Transparent,
-                shape = CircleShape
-            ),
-        color = color
-    ) {
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = "Selected",
-                tint = Color.White,
-                modifier = Modifier.padding(MediaSpacing.SM)
-            )
-        }
     }
 }

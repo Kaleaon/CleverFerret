@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "metadata": {
+    "id": "forest-copper",
+    "name": "Forest Copper",
+    "description": "Deep forest green with warm copper metallic accents",
+    "author": "Ktheme",
+    "version": "1.0.0",
+    "tags": [
+      "metallic",
+      "nature",
+      "dark"
+    ],
+    "createdAt": "2026-02-15T20:42:39.611Z",
+    "updatedAt": "2026-11-25T00:00:00.000Z"
+  },
+  "darkMode": true,
+  "colorScheme": {
+    "error": "#CF6679",
+    "onError": "#1F1F1F",
+    "errorContainer": "#93000A",
+    "onErrorContainer": "#FFDAD6",
+    "primary": "#B87333",
+    "onPrimary": "#0D1E0D",
+    "primaryContainer": "#935E29",
+    "onPrimaryContainer": "#F7EADF",
+    "secondary": "#4E724E",
+    "onSecondary": "#E8F5E8",
+    "secondaryContainer": "#152915",
+    "onSecondaryContainer": "#E8F5E8",
+    "tertiary": "#8FA886",
+    "onTertiary": "#0D1F0D",
+    "tertiaryContainer": "#6D7D68",
+    "onTertiaryContainer": "#040A04",
+    "background": "#0D1F0D",
+    "onBackground": "#E8F5E8",
+    "surface": "#152915",
+    "onSurface": "#E8F5E8",
+    "surfaceVariant": "#2A4D2A",
+    "onSurfaceVariant": "#B8D9B8",
+    "outline": "#7B9A7B",
+    "outlineVariant": "#3D5A3D",
+    "scrim": "#000000",
+    "inverseSurface": "#E8F5E8",
+    "inverseOnSurface": "#0D1F0D",
+    "inversePrimary": "#7A4F28"
+  },
+  "effects": {
+    "metallic": {
+      "enabled": true,
+      "variant": "COPPER",
+      "gradient": {
+        "base": "#B87333",
+        "highlight": "#E8B4A0",
+        "shadow": "#6B3410",
+        "shimmer": "#F2D2B0"
+      },
+      "intensity": 0.8
+    },
+    "shadows": {
+      "enabled": true,
+      "elevation": 4,
+      "blur": 8,
+      "color": "#00000066"
+    }
+  },
+  "adaptation": {}
+}

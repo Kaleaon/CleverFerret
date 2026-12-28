@@ -1,8 +1,9 @@
 package com.universalmedialibrary.ui.reader
 
+import android.content.ComponentName
 import android.content.Context
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import android.content.ServiceConnection
+import android.os.IBinder
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -15,17 +16,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
+import com.universalmedialibrary.services.tts.TextToSpeechForegroundService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Enhanced Text-to-Speech System
  * Features:
- * - Android TTS integration
+ * - Android TTS integration via dedicated [TextToSpeechForegroundService]
  * - Voice selection (male/female, accents)
  * - Speed control (0.5x to 3.0x)
  * - Pitch control
@@ -33,6 +39,7 @@ import kotlin.math.roundToInt
  * - Sentence-by-sentence navigation
  * - Pause/Resume
  * - Skip forward/backward
+ * - Lock screen MediaSessionCompat controls
  * - Sleep timer
  */
 
@@ -64,13 +71,20 @@ data class TtsPlaybackState(
 )
 
 /**
- * Text-to-Speech Controller
+ * Text-to-Speech Controller bound to [TextToSpeechForegroundService] so playback
+ * survives screen-off / background transitions while syncing sentence highlights
+ * across reader composables.
  */
 class TextToSpeechController(
     private val context: Context
 ) {
-    private var tts: TextToSpeech? = null
-    private var isInitialized = false
+    private val appContext = context.applicationContext
+    private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var boundService: TextToSpeechForegroundService? = null
+    private var isBound = false
+    private var isBinding = false
+    private var stateSyncJob: Job? = null
 
     private val _settings = MutableStateFlow(TtsSettings())
     val settings: StateFlow<TtsSettings> = _settings.asStateFlow()
@@ -78,171 +92,199 @@ class TextToSpeechController(
     private val _playbackState = MutableStateFlow(TtsPlaybackState())
     val playbackState: StateFlow<TtsPlaybackState> = _playbackState.asStateFlow()
 
-    private var currentText: String = ""
-    private var sentences: List<String> = emptyList()
-    private var currentSentenceIndex = 0
+    private var pendingInitCallbacks = mutableListOf<(Boolean) -> Unit>()
+    private var pendingText: String? = null
+    private var pendingBookTitle: String = ""
+    private var pendingPlay = false
+    private var pendingVoice: String? = null
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val ttsBinder = service as? TextToSpeechForegroundService.TtsServiceBinder ?: return
+            val ttsService = ttsBinder.getService()
+            boundService = ttsService
+            isBound = true
+            isBinding = false
+            attachToService(ttsService)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            stateSyncJob?.cancel()
+            stateSyncJob = null
+            boundService = null
+            isBound = false
+            isBinding = false
+        }
+    }
 
     fun initialize(onInitialized: (Boolean) -> Unit) {
+        val service = boundService
+        if (service != null) {
+            service.initialize(onInitialized)
+            return
+        }
+
+        pendingInitCallbacks.add(onInitialized)
         _playbackState.value = _playbackState.value.copy(state = TtsState.INITIALIZING)
-
-        tts = TextToSpeech(context) { status ->
-            isInitialized = status == TextToSpeech.SUCCESS
-            if (isInitialized) {
-                setupTts()
-                _playbackState.value = _playbackState.value.copy(state = TtsState.IDLE)
-                onInitialized(true)
-            } else {
-                _playbackState.value = _playbackState.value.copy(
-                    state = TtsState.ERROR,
-                    errorMessage = "Failed to initialize TTS"
-                )
-                onInitialized(false)
-            }
-        }
+        ensureServiceBound()
     }
 
-    private fun setupTts() {
-        tts?.apply {
-            setSpeechRate(_settings.value.speed)
-            setPitch(_settings.value.pitch)
-            language = Locale.getDefault()
-
-            setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    currentSentenceIndex = utteranceId?.toIntOrNull() ?: 0
-                    _playbackState.value = _playbackState.value.copy(
-                        state = TtsState.PLAYING,
-                        currentSentenceIndex = currentSentenceIndex,
-                        progress = if (sentences.isNotEmpty())
-                            currentSentenceIndex.toFloat() / sentences.size
-                        else 0f
-                    )
-                }
-
-                override fun onDone(utteranceId: String?) {
-                    val index = utteranceId?.toIntOrNull() ?: 0
-                    if (index >= sentences.size - 1) {
-                        // Finished all sentences
-                        _playbackState.value = _playbackState.value.copy(
-                            state = TtsState.IDLE,
-                            progress = 1f
-                        )
-                    } else {
-                        // Play next sentence
-                        playSentence(index + 1)
-                    }
-                }
-
-                override fun onError(utteranceId: String?) {
-                    _playbackState.value = _playbackState.value.copy(
-                        state = TtsState.ERROR,
-                        errorMessage = "Playback error"
-                    )
-                }
-            })
+    fun loadText(text: String, bookTitle: String = "") {
+        val service = boundService
+        if (service != null) {
+            service.loadText(text, bookTitle)
+        } else {
+            pendingText = text
+            pendingBookTitle = bookTitle
+            val sentences = TextToSpeechForegroundService.splitIntoSentences(text)
+            _playbackState.value = _playbackState.value.copy(
+                totalSentences = sentences.size,
+                currentSentenceIndex = 0,
+                progress = 0f
+            )
+            ensureServiceBound()
         }
-    }
-
-    fun loadText(text: String) {
-        // Stop any active playback before loading new text
-        if (_playbackState.value.state == TtsState.PLAYING) {
-            stop()
-        }
-
-        currentText = text
-        sentences = text.split(Regex("[.!?]+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        currentSentenceIndex = 0
-
-        _playbackState.value = _playbackState.value.copy(
-            totalSentences = sentences.size,
-            currentSentenceIndex = 0,
-            progress = 0f
-        )
     }
 
     fun play() {
-        if (!isInitialized) return
-
-        if (_playbackState.value.state == TtsState.PAUSED) {
-            resume()
+        TextToSpeechForegroundService.startForegroundNarration(appContext)
+        val service = boundService
+        if (service != null) {
+            service.play()
         } else {
-            playSentence(currentSentenceIndex)
+            pendingPlay = true
+            ensureServiceBound()
         }
-    }
-
-    private fun playSentence(index: Int) {
-        if (index >= sentences.size) return
-
-        currentSentenceIndex = index
-        tts?.speak(
-            sentences[index],
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            index.toString()
-        )
     }
 
     fun pause() {
-        tts?.stop()
-        _playbackState.value = _playbackState.value.copy(state = TtsState.PAUSED)
+        pendingPlay = false
+        boundService?.pause()
     }
 
     fun resume() {
-        playSentence(currentSentenceIndex)
+        TextToSpeechForegroundService.startForegroundNarration(appContext)
+        val service = boundService
+        if (service != null) {
+            service.resume()
+        } else {
+            pendingPlay = true
+            ensureServiceBound()
+        }
     }
 
     fun stop() {
-        tts?.stop()
-        currentSentenceIndex = 0
-        _playbackState.value = _playbackState.value.copy(
-            state = TtsState.IDLE,
-            currentSentenceIndex = 0,
-            progress = 0f
-        )
+        pendingPlay = false
+        boundService?.stopPlayback()
+            ?: run {
+                _playbackState.value = _playbackState.value.copy(
+                    state = TtsState.IDLE,
+                    currentSentenceIndex = 0,
+                    progress = 0f
+                )
+            }
     }
 
     fun skipForward() {
-        if (currentSentenceIndex < sentences.size - 1) {
-            playSentence(currentSentenceIndex + 1)
-        }
+        boundService?.skipForward()
     }
 
     fun skipBackward() {
-        if (currentSentenceIndex > 0) {
-            playSentence(currentSentenceIndex - 1)
-        }
+        boundService?.skipBackward()
     }
 
     fun seekTo(sentenceIndex: Int) {
-        if (sentenceIndex in sentences.indices) {
-            playSentence(sentenceIndex)
-        }
+        boundService?.seekTo(sentenceIndex)
     }
 
     fun updateSettings(newSettings: TtsSettings) {
         _settings.value = newSettings
-        tts?.setSpeechRate(newSettings.speed)
-        tts?.setPitch(newSettings.pitch)
+        boundService?.updateSettings(newSettings)
     }
 
     fun getAvailableVoices(): List<String> {
-        return tts?.voices?.map { it.name } ?: emptyList()
+        return boundService?.getAvailableVoices() ?: emptyList()
     }
 
     fun setVoice(voiceName: String) {
-        tts?.voices?.find { it.name == voiceName }?.let { voice ->
-            tts?.voice = voice
+        val service = boundService
+        if (service != null) {
+            service.setVoice(voiceName)
+        } else {
+            pendingVoice = voiceName
             _settings.value = _settings.value.copy(voice = voiceName)
         }
     }
 
     fun release() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
-        isInitialized = false
+        stateSyncJob?.cancel()
+        stateSyncJob = null
+        if (isBound) {
+            runCatching { appContext.unbindService(serviceConnection) }
+            isBound = false
+        }
+        isBinding = false
+        boundService = null
+        pendingInitCallbacks.clear()
+        controllerScope.cancel()
+    }
+
+    private fun ensureServiceBound() {
+        if (isBound || isBinding) {
+            return
+        }
+        isBinding = true
+        val bindIntent = TextToSpeechForegroundService.createBindIntent(appContext)
+        val bound = appContext.bindService(bindIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+        if (!bound) {
+            isBinding = false
+            _playbackState.value = _playbackState.value.copy(
+                state = TtsState.ERROR,
+                errorMessage = "Failed to bind TextToSpeechForegroundService"
+            )
+            val callbacks = pendingInitCallbacks.toList()
+            pendingInitCallbacks.clear()
+            callbacks.forEach { it(false) }
+        }
+    }
+
+    private fun attachToService(service: TextToSpeechForegroundService) {
+        stateSyncJob?.cancel()
+        stateSyncJob = controllerScope.launch {
+            launch {
+                service.playbackState.collect { state ->
+                    _playbackState.value = state
+                }
+            }
+            launch {
+                service.settings.collect { serviceSettings ->
+                    _settings.value = serviceSettings
+                }
+            }
+        }
+
+        service.updateSettings(_settings.value)
+        pendingText?.let { text ->
+            service.loadText(text, pendingBookTitle)
+            pendingText = null
+        }
+        pendingVoice?.let { voice ->
+            service.setVoice(voice)
+            pendingVoice = null
+        }
+
+        val callbacks = pendingInitCallbacks.toList()
+        pendingInitCallbacks.clear()
+        if (callbacks.isNotEmpty()) {
+            service.initialize { success ->
+                callbacks.forEach { it(success) }
+            }
+        }
+
+        if (pendingPlay) {
+            pendingPlay = false
+            service.play()
+        }
     }
 }
 
