@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.components
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloatList
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -323,15 +325,15 @@ private fun AlbumArtSliverBackground(albumArtUrl: String?) {
 
     val density = LocalDensity.current
     val maxOffsetPx = remember(density) { with(density) { 64.dp.toPx() } }
-    val infiniteTransition = rememberInfiniteTransition(label = "album_art_scroll")
-    val offset by infiniteTransition.animateFloat(
+    val offset by rememberMotionAwareInfiniteFloat(
         initialValue = -maxOffsetPx,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 8000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "album_art_offset"
+        staticValue = 0f,
+        label = "album_art_scroll"
     )
 
     AsyncImage(
@@ -352,20 +354,19 @@ private fun AlbumArtSliverBackground(albumArtUrl: String?) {
 @Composable
 private fun VisualizerBackground(isPlaying: Boolean) {
     val barCount = 24
-    val infiniteTransition = rememberInfiniteTransition(label = "mini_player_visualizer")
-    // Create all animations outside of remember
-    val barAnimations = List(barCount) { index ->
-        infiniteTransition.animateFloat(
-            initialValue = 0.2f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 900 + index * 35,
-                    easing = LinearEasing
-                ),
-                repeatMode = RepeatMode.Reverse
+    val barAnimations = rememberMotionAwareInfiniteFloatList(
+        count = barCount,
+        initialValue = 0.2f,
+        targetValue = 1f,
+        staticValue = 0.45f,
+        label = "mini_player_visualizer"
+    ) { index ->
+        infiniteRepeatable(
+            animation = tween(
+                durationMillis = 900 + index * 35,
+                easing = LinearEasing
             ),
-            label = "visualizer_bar_$index"
+            repeatMode = RepeatMode.Reverse
         )
     }
 

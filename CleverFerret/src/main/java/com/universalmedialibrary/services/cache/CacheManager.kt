@@ -30,43 +30,24 @@ class CacheManager @Inject constructor(
 ) {
 
     /**
-     * Get the current cache directory based on settings
+     * Get the current cache directory.
+     * Enforces app-private internal cache storage so authenticated remote artwork
+     * and buffered files are never exposed on shared external storage.
      */
     suspend fun getCacheDirectory(): File {
-        val location = settingsRepository.cacheLocationFlow.first()
-        return getCacheDirectoryForLocation(location)
+        return getInternalCacheDirectory()
     }
 
     /**
-     * Get cache directory for specific location
+     * Get cache directory for specific location.
+     * Remote artwork and buffered media are always isolated inside app-private internal storage.
      */
+    @Suppress("UnusedParameter")
     fun getCacheDirectoryForLocation(location: CacheLocation): File {
-        return when (location) {
-            CacheLocation.INTERNAL -> {
-                File(context.cacheDir, "artwork").apply {
-                    if (!exists()) mkdirs()
-                }
-            }
-            CacheLocation.EXTERNAL -> {
-                getExternalCacheDirectory()
-            }
-        }
+        return getInternalCacheDirectory()
     }
 
-    /**
-     * Get external cache directory (SD card)
-     */
-    private fun getExternalCacheDirectory(): File {
-        // Try to get external cache directory
-        val externalCacheDir = context.externalCacheDir
-        
-        if (externalCacheDir != null && isExternalStorageWritable()) {
-            return File(externalCacheDir, "artwork").apply {
-                if (!exists()) mkdirs()
-            }
-        }
-        
-        // Fallback to internal if external is not available
+    private fun getInternalCacheDirectory(): File {
         return File(context.cacheDir, "artwork").apply {
             if (!exists()) mkdirs()
         }

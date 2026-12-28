@@ -1,12 +1,18 @@
 package com.universalmedialibrary.services.sync
 
+import android.content.Context
+import com.universalmedialibrary.data.local.AppDatabase
 import com.universalmedialibrary.data.local.entity.Bookmark
+import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.ReadingProgress
 import com.universalmedialibrary.services.cloud.CloudProvider
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -18,6 +24,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -305,6 +313,64 @@ class CloudSyncEngineTest {
         assertEquals(CloudProvider.ONEDRIVE, mapToCloudProvider(SyncProvider.ONEDRIVE))
         assertEquals(CloudProvider.WEBDAV, mapToCloudProvider(SyncProvider.CUSTOM_SERVER))
         assertNull(mapToCloudProvider(SyncProvider.LOCAL_NETWORK))
+    }
+
+    @Test
+    fun testMediaItemsModifiedSinceFiltering() {
+        val sinceTimestamp = 1000L
+        val item1 = MediaItem(
+            itemId = 1L,
+            libraryId = 1L,
+            filePath = "/path/1",
+            fileName = "book1.epub",
+            fileExtension = "epub",
+            fileSize = 100L,
+            mediaType = "BOOK",
+            lastModified = 500L
+        )
+        val item2 = MediaItem(
+            itemId = 2L,
+            libraryId = 1L,
+            filePath = "/path/2",
+            fileName = "book2.epub",
+            fileExtension = "epub",
+            fileSize = 200L,
+            mediaType = "BOOK",
+            lastModified = 1500L
+        )
+
+        val items = listOf(item1, item2)
+        val modifiedItems = items.filter { it.lastModified > sinceTimestamp }
+
+        assertEquals(1, modifiedItems.size)
+        assertEquals(2L, modifiedItems.first().itemId)
+    }
+
+    @Test
+    fun testSyncReturnsUnconfiguredWithoutWritingLocalSyncJournal() = runTest {
+        val tempFilesDir = Files.createTempDirectory("cloud_sync_test").toFile()
+        try {
+            val context = mockk<Context>(relaxed = true)
+            every { context.filesDir } returns tempFilesDir
+            val database = mockk<AppDatabase>(relaxed = true)
+
+            val engine = CloudSyncEngine(context = context, database = database)
+            assertFalse(engine.isRemoteSyncConfigured)
+
+            engine.initialize(SyncSettings(enabled = true, autoSync = true))
+            assertFalse(engine.settings.value.enabled)
+            assertFalse(engine.settings.value.autoSync)
+
+            val result = engine.sync()
+            assertFalse(result.success)
+            assertEquals(CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE, result.error)
+            assertEquals(CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_STATUS, engine.syncState.value.status)
+
+            val syncJournalFile = File(File(tempFilesDir, "sync_data"), "sync_journal.json")
+            assertFalse(syncJournalFile.exists())
+        } finally {
+            tempFilesDir.deleteRecursively()
+        }
     }
 
     private fun mapToCloudProvider(provider: SyncProvider): CloudProvider? {

@@ -1,5 +1,7 @@
 package com.universalmedialibrary.ui.music
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
+import com.universalmedialibrary.utils.media.formatAsMediaTime
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.cleverferret.core.designsystem.slider.AccessibleMediaSlider
 import com.universalmedialibrary.services.music.Lyrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -188,16 +191,15 @@ fun EnhancedPlayerUI(
  */
 @Composable
 private fun AnimatedBackground(track: Track?) {
-    val infiniteTransition = rememberInfiniteTransition(label = "background")
-    
-    val offset by infiniteTransition.animateFloat(
+    val offset by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
             animation = tween(20000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "offset"
+        staticValue = 0f,
+        label = "background"
     )
 
     Box(
@@ -349,28 +351,11 @@ private fun EnhancedProgressBar(
     onSeek: (Long) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var sliderPosition by remember { mutableStateOf(0f) }
-        var isSliding by remember { mutableStateOf(false) }
-
-        LaunchedEffect(currentPosition) {
-            if (!isSliding) {
-                sliderPosition = if (duration > 0) {
-                    (currentPosition.toFloat() / duration.toFloat())
-                } else 0f
-            }
-        }
-
-        // Standard slider
-        Slider(
-            value = sliderPosition,
-            onValueChange = {
-                isSliding = true
-                sliderPosition = it
-            },
-            onValueChangeFinished = {
-                onSeek((sliderPosition * duration).toLong())
-                isSliding = false
-            },
+        AccessibleMediaSlider(
+            currentPositionMs = currentPosition,
+            durationMs = duration,
+            onSeekMs = onSeek,
+            contentDescription = "Music track progress bar",
             modifier = Modifier.fillMaxWidth()
         )
 

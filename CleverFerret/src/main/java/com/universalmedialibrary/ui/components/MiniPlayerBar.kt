@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import coil.compose.AsyncImage
+import com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors
 
 /**
  * Mini player bar shown at the bottom of screens when media is playing
@@ -81,14 +82,15 @@ fun MiniPlayerBar(
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        val colors = when (mediaType.uppercase()) {
-                            "MUSIC" -> listOf(Color(0xFF4A148C), Color(0xFF9C27B0))
-                            "AUDIOBOOK", "PODCAST" -> listOf(Color(0xFF0D1F12), Color(0xFF4A7C59))
-                            "BOOK" -> listOf(Color(0xFF1B5E20), Color(0xFF4CAF50))
-                            "VIDEO", "MOVIE" -> listOf(Color(0xFF0D47A1), Color(0xFF2196F3))
-                            else -> listOf(Color(0xFF37474F), Color(0xFF78909C))
+                        val categories = currentMediaCategoryColors()
+                        val colorScheme = MaterialTheme.colorScheme
+                        val colors = remember(mediaType, categories) {
+                            categories.gradientFor(mediaType)
                         }
-                        
+                        val iconTint = remember(colors, colorScheme) {
+                            categories.contentColorFor(colors, colorScheme)
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -104,7 +106,7 @@ fun MiniPlayerBar(
                                     else -> Icons.Default.PlayArrow
                                 },
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.6f),
+                                tint = iconTint,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
