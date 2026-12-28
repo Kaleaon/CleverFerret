@@ -72,6 +72,7 @@ data class MediaBadge(
  * Standard poster card with 2:3 aspect ratio
  * Used for books, movies, TV shows, etc.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaPosterCard(
     item: MediaItem,
@@ -80,7 +81,8 @@ fun MediaPosterCard(
     width: Dp = MediaSizes.CardMedium,
     showTitle: Boolean = true,
     showSubtitle: Boolean = true,
-    showProgress: Boolean = true
+    showProgress: Boolean = true,
+    onLongClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -104,15 +106,26 @@ fun MediaPosterCard(
         label = "poster_elevation"
     )
     
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.accessibleClickable(
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(MediaCorners.Card),
+            onClick = onClick
+        )
+    }
+
     Column(
         modifier = modifier
             .width(width)
             .scale(scale)
-            .accessibleClickable(
-                interactionSource = interactionSource,
-                shape = RoundedCornerShape(MediaCorners.Card),
-                onClick = onClick
-            )
+            .then(clickModifier)
     ) {
         // Image container with aspect ratio
         Box(

@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 2,
+  "metadata": {
+    "author": "Apple (Liquid Glass, iOS 26) / Ktheme",
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "description": "Apple Liquid Glass dark scheme — HIG system colours (June 2025 values); default dark accents with black on* ink (the M3-dark pattern) so every on*/base pair clears WCAG AA. Glass lives only in the functional layer over the content layer. Pairs with liquid-glass.json and the modern_glass layout.",
+    "id": "liquid-glass-dark",
+    "name": "Liquid Glass Dark",
+    "tags": [
+      "apple",
+      "liquid-glass",
+      "ios-26",
+      "glass",
+      "dark",
+      "sf-pro"
+    ],
+    "updatedAt": "2026-11-29T00:00:00.000Z",
+    "version": "1.0.0"
+  },
+  "darkMode": true,
+  "colorScheme": {
+    "background": "#000000",
+    "error": "#FF4245",
+    "errorContainer": "#4C1415",
+    "inverseOnSurface": "#1C1C1E",
+    "inversePrimary": "#1E6EF4",
+    "inverseSurface": "#F2F2F7",
+    "onBackground": "#FFFFFF",
+    "onError": "#000000",
+    "onErrorContainer": "#FF6165",
+    "onPrimary": "#000000",
+    "onPrimaryContainer": "#5CB8FF",
+    "onSecondary": "#000000",
+    "onSecondaryContainer": "#A7AAFF",
+    "onSurface": "#FFFFFF",
+    "onSurfaceVariant": "#EBEBF5",
+    "onTertiary": "#000000",
+    "onTertiaryContainer": "#3BDDEC",
+    "outline": "#636366",
+    "outlineVariant": "#2C2C2E",
+    "primary": "#0091FF",
+    "primaryContainer": "#002C4C",
+    "scrim": "#000000",
+    "secondary": "#6D7CFF",
+    "secondaryContainer": "#21254C",
+    "surface": "#000000",
+    "surfaceBright": "#3A3A3C",
+    "surfaceContainer": "#2C2C2E",
+    "surfaceContainerHigh": "#3A3A3C",
+    "surfaceContainerHighest": "#48484A",
+    "surfaceContainerLow": "#1C1C1E",
+    "surfaceContainerLowest": "#000000",
+    "surfaceDim": "#000000",
+    "surfaceVariant": "#1C1C1E",
+    "tertiary": "#00D2E0",
+    "tertiaryContainer": "#003F43"
+  },
+  "effects": {
+    "blur": {
+      "enabled": true,
+      "radius": 20
+    },
+    "liquidGlass": {
+      "clearDimmingOpacity": 0.35,
+      "concentricRadii": true,
+      "layer": "functional",
+      "specularEdge": true,
+      "variant": "regular"
+    },
+    "metallic": {
+      "enabled": false,
+      "gradient": {
+        "base": "#C0C0C0",
+        "highlight": "#E8E8E8",
+        "shadow": "#808080",
+        "shimmer": "#FFFFFF"
+      },
+      "intensity": 0,
+      "variant": "SILVER"
+    },
+    "overlays": {
+      "blendMode": "screen",
+      "color": "#FFFFFF",
+      "enabled": true,
+      "opacity": 0.25
+    },
+    "shadows": {
+      "blur": 2,
+      "color": "#00000022",
+      "elevation": 1,
+      "enabled": true
+    }
+  },
+  "typography": {
+    "fontFamily": "SF Pro, -apple-system, system-ui, sans-serif",
+    "fontSize": {
+      "large": 17,
+      "medium": 15,
+      "small": 12,
+      "xlarge": 22
+    },
+    "fontWeight": {
+      "bold": 700,
+      "light": 300,
+      "medium": 500,
+      "regular": 400
+    },
+    "letterSpacing": 0,
+    "lineHeight": 1.29
+  },
+  "adaptation": {}
+}

@@ -19,11 +19,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.universalmedialibrary.ui.main.MainViewModel
 import com.universalmedialibrary.ui.media.MediaMainActivity
-import com.universalmedialibrary.ui.open.MediaOpenScreen
+import com.universalmedialibrary.ui.theme.CleverFerretTheme
 import com.universalmedialibrary.ui.reader.EnhancedEReaderScreen
+import com.universalmedialibrary.ui.reader.EnhancedPDFReaderScreen
 import com.universalmedialibrary.ui.reader.DocumentReaderScreen
 import com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen
-import com.universalmedialibrary.ui.theme.CleverFerretTheme
+import com.universalmedialibrary.ui.theme.UnifiedCleverFerretTheme
+import com.universalmedialibrary.ui.integration.PlexIntegrationScreen
+import com.universalmedialibrary.ui.components.ResponsiveNavigationScaffold
 import com.universalmedialibrary.utils.ScreenTimeoutManager
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -64,10 +67,15 @@ class MainActivity : ComponentActivity() {
         
         setContent {
             val mainViewModel: MainViewModel = hiltViewModel()
-            val selectedTheme by mainViewModel.selectedTheme.collectAsStateWithLifecycle(ThemePalette.NAVY_GOLD)
+            val selectedTheme by mainViewModel.selectedTheme.collectAsStateWithLifecycle(CleverFerretTheme.NAVY_GOLD)
             val darkMode by mainViewModel.darkMode.collectAsStateWithLifecycle(true)
+            val reduceMotion by mainViewModel.reduceMotion.collectAsStateWithLifecycle(false)
             
-            CleverFerretTheme(palette = selectedTheme, darkTheme = darkMode) {
+            UnifiedCleverFerretTheme(
+                theme = selectedTheme,
+                darkTheme = darkMode,
+                reduceMotion = reduceMotion
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -166,9 +174,8 @@ private fun FileReaderScreen(
             )
         }
         "application/pdf" -> {
-            DocumentReaderScreen(
-                uriString = uriString,
-                fileName = fileName,
+            EnhancedPDFReaderScreen(
+                pdfFilePath = uriString,
                 onBack = onClose
             )
         }
@@ -277,3 +284,14 @@ private fun NoFileScreen(onOpenApp: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun IntegrationNavigationContainer(navController: androidx.navigation.NavHostController = androidx.navigation.compose.rememberNavController()) {
+    ResponsiveNavigationScaffold(
+        navController = navController
+    ) {
+        // settings/integrations/plex
+        PlexIntegrationScreen()
+    }
+}
+

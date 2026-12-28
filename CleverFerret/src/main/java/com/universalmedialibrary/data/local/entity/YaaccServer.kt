@@ -29,8 +29,10 @@ data class YaaccServer(
     
     val lastSynced: Long = 0,
     val isActive: Boolean = true,
-    val dateAdded: Long = System.currentTimeMillis()
+    val dateAdded: Long = System.currentTimeMillis(),
+    val scheme: String = "http",
+    val basePath: String = ""
 ) {
     val serverId: Long get() = id
-    val url: String get() = "http://$host:$port"
+    val url: String get() = buildServerUrl(scheme = scheme, host = host, port = port, basePath = basePath)
 }

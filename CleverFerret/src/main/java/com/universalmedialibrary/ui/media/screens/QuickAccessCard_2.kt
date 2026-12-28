@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors
 
 @Composable
 internal fun QuickAccessCard(
@@ -38,10 +39,15 @@ internal fun QuickAccessCard(
             modifier = Modifier.padding(MediaSpacing.MD),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val categories = currentMediaCategoryColors()
+            val colorScheme = MaterialTheme.colorScheme
+            val iconColor = remember(item, categories, colorScheme) {
+                resolveQuickAccessColor(item, categories, colorScheme)
+            }
             Icon(
                 item.icon,
                 null,
-                tint = item.color,
+                tint = iconColor,
                 modifier = Modifier.size(32.dp)
             )
             Spacer(Modifier.height(MediaSpacing.SM))

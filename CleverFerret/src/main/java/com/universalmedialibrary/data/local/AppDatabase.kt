@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import android.content.Context
 import com.universalmedialibrary.data.local.dao.*
 import com.universalmedialibrary.data.local.entity.*
@@ -16,6 +17,8 @@ import com.universalmedialibrary.data.local.entity.podcast.PodcastSubscriptionEn
 import com.universalmedialibrary.data.local.entity.podcast.PodcastChapterEntity
 import com.universalmedialibrary.data.local.converters.AudioChapterListConverter
 import com.universalmedialibrary.data.Tag
+import com.universalmedialibrary.data.crdt.CrdtOperationRecord
+import com.universalmedialibrary.data.crdt.CrdtTypeConverters
 
 
 /**
@@ -188,20 +191,54 @@ import com.universalmedialibrary.data.Tag
         SmartCollectionCache::class,
         DismissedSuggestion::class,
 
-        // Staged Metadata Candidates
+        // Staged Metadata Candidates & User Metadata Overrides
         StagedMetadataCandidate::class,
+        UserMetadataOverrideEntity::class,
 
         // FTS Virtual Table
         MediaFtsEntity::class,
 
         // Media Stream Cache
-        MediaCacheItem::class
+        MediaCacheItem::class,
+
+        // Custom Font Registry
+        CustomFontEntity::class,
+
+        // Unified Integration External Media Entities
+        ExternalMediaEntity::class,
+
+        // Remote Sync Queue Mutation
+        RemoteSyncMutation::class,
+
+        // CRDT Operation Journal
+        CrdtOperationRecord::class,
+
+        // Progress Sync Journal & Per-Server Sync Cursors / Remote Item Mappings
+        ProgressSyncJournal::class,
+        RemoteSyncCursor::class,
+        RemoteItemMapping::class,
+
+        // Centralized Cross-Media Progress
+        MediaProgress::class,
+
+        // Persistent Scan Checkpoint Store
+        ScanSession::class,
+        ScanWorkItem::class,
+        ScanCursorCheckpoint::class,
+        ScanMutationJournal::class
 
     ],
-    version = 48,
+    version = 60,
     exportSchema = false
 )
-@TypeConverters(Converters::class, AudioChapterListConverter::class, AmbientSoundConverters::class, AudioPackConverters::class, CollaborativeSessionConverters::class)
+@TypeConverters(
+    Converters::class,
+    AudioChapterListConverter::class,
+    AmbientSoundConverters::class,
+    AudioPackConverters::class,
+    CollaborativeSessionConverters::class,
+    CrdtTypeConverters::class
+)
 abstract class AppDatabase : RoomDatabase() {
 
 
@@ -213,12 +250,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mediaItemDao(): MediaItemDao
     abstract fun mediaFtsDao(): MediaFtsDao
     abstract fun mediaCacheDao(): MediaCacheDao
+    abstract fun externalMediaEntityDao(): ExternalMediaEntityDao
     abstract fun metadataDao(): MetadataDao
     abstract fun stagedMetadataCandidateDao(): StagedMetadataCandidateDao
+    abstract fun userMetadataOverrideDao(): UserMetadataOverrideDao
     abstract fun extendedMetadataDao(): ExtendedMetadataDao
     abstract fun listenHistoryDao(): ListenHistoryDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun readingProgressDao(): ReadingProgressDao
+    abstract fun mediaProgressDao(): MediaProgressDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun playbackQueueDao(): PlaybackQueueDao
     abstract fun queueItemDao(): QueueItemDao
@@ -248,6 +288,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun plexServerDao(): PlexServerDao
     abstract fun plexMediaItemDao(): PlexMediaItemDao
     abstract fun plexSyncDao(): PlexSyncDao
+    abstract fun remoteSyncMutationDao(): RemoteSyncMutationDao
 
     // Reader enhancement DAOs
     abstract fun annotationDao(): AnnotationDao
@@ -255,6 +296,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookSourceDao(): BookSourceDao
     abstract fun bookChapterDao(): BookChapterDao
     abstract fun readerSettingsDao(): ReaderSettingsDao
+    abstract fun customFontDao(): CustomFontDao
     abstract fun searchIndexDao(): SearchIndexDao
     abstract fun readingStatisticsDao(): ReadingStatisticsDao
     abstract fun readingAnalyticsDao(): ReadingAnalyticsDao
@@ -305,9 +347,20 @@ abstract class AppDatabase : RoomDatabase() {
     // Collaborative Session DAO
     abstract fun collaborativeSessionDao(): CollaborativeSessionDao
 
+    // CRDT Operation Journal DAO
+    abstract fun crdtOperationJournalDao(): CrdtOperationJournalDao
+
+    // Progress Sync Journal & Remote Sync Cursor / Item Mapping DAOs
+    abstract fun progressSyncJournalDao(): ProgressSyncJournalDao
+    abstract fun remoteSyncCursorDao(): RemoteSyncCursorDao
+    abstract fun remoteItemMappingDao(): RemoteItemMappingDao
+
     // Enhanced Tag System DAOs
     abstract fun tagHierarchyDao(): TagHierarchyDao
     abstract fun smartCollectionDao(): SmartCollectionDao
+
+    // Persistent Scan Checkpoint Store DAO
+    abstract fun scanCheckpointDao(): ScanCheckpointDao
 
 
     companion object {
@@ -318,11 +371,19 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                val appContext = context.applicationContext
+                val keyManager = DatabaseKeyManager(appContext)
+                val passphrase = keyManager.getPassphrase()
+                SQLCipherDatabaseMigration.migrateIfNeeded(appContext, DATABASE_NAME, passphrase)
+
+                val factory = SupportOpenHelperFactory(passphrase)
+
                 val instance = Room.databaseBuilder(
-                    context.applicationContext,
+                    appContext,
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
+                    .openHelperFactory(factory)
                     .addMigrations(
                         AppDatabaseMigrations.MIGRATION_20_21,
                         AppDatabaseMigrations.MIGRATION_21_22,
@@ -348,8 +409,21 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabaseMigrations.MIGRATION_44_45,
                         AppDatabaseMigrations.MIGRATION_45_46,
                         AppDatabaseMigrations.MIGRATION_46_47,
-                        AppDatabaseMigrations.MIGRATION_47_48
+                        AppDatabaseMigrations.MIGRATION_47_48,
+                        AppDatabaseMigrations.MIGRATION_48_49,
+                        AppDatabaseMigrations.MIGRATION_49_50,
+                        AppDatabaseMigrations.MIGRATION_50_51,
+                        AppDatabaseMigrations.MIGRATION_51_52,
+                        AppDatabaseMigrations.MIGRATION_52_53,
+                        AppDatabaseMigrations.MIGRATION_53_54,
+                        AppDatabaseMigrations.MIGRATION_54_55,
+                        AppDatabaseMigrations.MIGRATION_55_56,
+                        AppDatabaseMigrations.MIGRATION_56_57,
+                        AppDatabaseMigrations.MIGRATION_57_58,
+                        AppDatabaseMigrations.MIGRATION_58_59,
+                        AppDatabaseMigrations.MIGRATION_59_60
                     )
+                    .addCallback(MediaFtsTriggerInstaller.createRoomCallback())
                 .fallbackToDestructiveMigration() // Fallback for unexpected migrations only
                 .build()
                 INSTANCE = instance
