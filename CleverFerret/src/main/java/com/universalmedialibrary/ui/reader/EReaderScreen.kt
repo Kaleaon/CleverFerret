@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * E-reader screen for reading ePub books
@@ -39,12 +40,15 @@ fun EReaderScreen(
         viewModel.loadBook(context, bookFilePath)
     }
 
-    Scaffold(
+    UnifiedReaderScaffold(
+        isModalOrSearchActive = showChapterMenu,
+        onNextPage = { viewModel.nextChapter() },
+        onPreviousPage = { viewModel.previousChapter() },
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text(text = uiState.bookTitle, maxLines = 1)
+                        Text(text = uiState.bookTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (uiState.totalChapters > 0) {
                             Text(
                                 text = "Progress ${(100f * (uiState.currentChapterIndex + 1) / uiState.totalChapters).toInt()}%",
@@ -66,7 +70,7 @@ fun EReaderScreen(
                         DropdownMenu(expanded = showChapterMenu, onDismissRequest = { showChapterMenu = false }) {
                             uiState.chapterTitles.forEachIndexed { index, title ->
                                 DropdownMenuItem(
-                                    text = { Text(title, maxLines = 1) },
+                                    text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = {
                                         viewModel.jumpToChapter(index)
                                         showChapterMenu = false

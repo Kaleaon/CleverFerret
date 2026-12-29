@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
+import com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors
+import com.universalmedialibrary.utils.formatFileSize
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -61,15 +63,20 @@ internal fun FileListItem(
             }
             
             // Icon
+            val categories = currentMediaCategoryColors()
+            val colorScheme = MaterialTheme.colorScheme
+            val iconColor = remember(item.fileType, categories, colorScheme) {
+                resolveFileTypeColor(item.fileType, categories, colorScheme)
+            }
             Surface(
                 shape = RoundedCornerShape(MediaCorners.SM),
-                color = item.fileType.color.copy(alpha = 0.15f),
+                color = iconColor.copy(alpha = 0.15f),
                 modifier = Modifier.size(44.dp)
             ) {
                 Icon(
                     item.fileType.icon,
                     null,
-                    tint = item.fileType.color,
+                    tint = iconColor,
                     modifier = Modifier.padding(MediaSpacing.SM)
                 )
             }
@@ -92,7 +99,7 @@ internal fun FileListItem(
                 ) {
                     if (!item.isDirectory) {
                         Text(
-                            formatSize(item.size),
+                            formatFileSize(item.size),
                             style = MediaTypography.LabelSmall,
                             color = MediaColors.TextTertiary
                         )
