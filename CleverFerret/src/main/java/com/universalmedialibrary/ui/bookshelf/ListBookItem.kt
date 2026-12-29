@@ -2,8 +2,10 @@ package com.universalmedialibrary.ui.bookshelf
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 
 /**
  * Enhanced Bookshelf Screen
@@ -57,10 +60,22 @@ internal fun ListBookItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardShape = CardDefaults.shape
+
     Card(
+        shape = cardShape,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .accessibleFocusRing(
+                interactionSource = interactionSource,
+                shape = cardShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (isSelected) 4.dp else 1.dp
         ),
@@ -180,27 +195,35 @@ internal fun ListBookItem(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val colorScheme = MaterialTheme.colorScheme
+                        val semanticTheme = com.cleverferret.core.designsystem.theme.LocalSemanticTheme.current
+                        val statusColors = remember(book.readStatus, colorScheme, semanticTheme) {
+                            resolveReadStatusColors(book.readStatus, colorScheme, semanticTheme)
+                        }
                         Surface(
-                            color = getReadStatusColor(book.readStatus),
+                            color = statusColors.container,
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
                                 text = formatReadStatus(book.readStatus),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                color = statusColors.content
                             )
                         }
 
                         // Rating
                         if (book.rating > 0) {
+                            val ratingColor = remember(colorScheme, semanticTheme) {
+                                resolveRatingStarColor(colorScheme, semanticTheme)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 repeat(book.rating) {
                                     Icon(
                                         Icons.Default.Star,
                                         contentDescription = "Media image",
                                         modifier = Modifier.size(14.dp),
-                                        tint = Color(0xFFFFD700)
+                                        tint = ratingColor
                                     )
                                 }
                             }

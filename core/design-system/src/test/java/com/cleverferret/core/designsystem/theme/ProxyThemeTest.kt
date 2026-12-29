@@ -2,11 +2,18 @@ package com.cleverferret.core.designsystem.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.node.ModifierNodeElement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProxyThemeTest {
@@ -137,6 +144,95 @@ class ProxyThemeTest {
         assertFalse(
             "LocalSemanticTheme should be dynamic compositionLocalOf, not staticCompositionLocalOf",
             isStatic
+        )
+    }
+
+    @Test
+    fun testBuildParsedSemanticColorMapPrecedenceAndCaching() {
+        val semanticTheme = KthemeThemeAdapterV1.SemanticTheme(
+            id = "precedence-test",
+            dark = true,
+            semanticColors = mapOf(
+                KthemeThemeAdapterV1.SemanticRole.ACTION_PRIMARY.token to "#112233",
+                "shared_token" to "#AABBCC"
+            ),
+            passthroughRoles = mapOf(
+                "shared_token" to "#000000",
+                "only_passthrough" to "#445566",
+                "bad_hex" to "not-a-color"
+            )
+        )
+
+        val parsed = buildParsedSemanticColorMap(semanticTheme)
+        assertEquals(Color(0xFF112233), parsed[KthemeThemeAdapterV1.SemanticRole.ACTION_PRIMARY.token])
+        assertEquals(Color(0xFFAABBCC), parsed["shared_token"])
+        assertEquals(Color(0xFF445566), parsed["only_passthrough"])
+        assertEquals(null, parsed["bad_hex"])
+    }
+
+    @Test
+    fun testCornerTokensToMaterial3ShapesReturnsCachedInstance() {
+        val corners = CFLayout.Compose.corners
+        val first = corners.toMaterial3Shapes()
+        val second = corners.toMaterial3Shapes()
+        assertSame("toMaterial3Shapes() must return cached Shapes instance", first, second)
+        assertSame("largeShape must return cached CornerBasedShape", corners.largeShape, corners.largeShape)
+    }
+
+    @Test
+    fun testAllSixThemeModifiersReturnModifierNodeElements() {
+        val modifiers = listOf(
+            "drawWithTheme" to Modifier.drawWithTheme { theme -> drawRect(theme.primary()) },
+            "drawThemeColor" to Modifier.drawThemeColor { it.surface() },
+            "drawWithThemeCache" to Modifier.drawWithThemeCache { theme ->
+                val color = theme.surfaceVariant()
+                onDrawBehind { drawRect(color) }
+            },
+            "drawWithThemeContent" to Modifier.drawWithThemeContent { theme ->
+                drawRect(theme.background())
+                drawContent()
+            },
+            "themeGraphicsLayer" to Modifier.themeGraphicsLayer { theme ->
+                ambientShadowColor = theme.primary()
+            },
+            "themeProxyTint" to Modifier.themeProxyTint(colorGetter = { it.secondary() })
+        )
+
+        for ((name, modifier) in modifiers) {
+            assertTrue(
+                "$name must return a ModifierNodeElement, got ${modifier.javaClass.name}",
+                modifier is ModifierNodeElement<*>
+            )
+            assertFalse(
+                "$name must not use legacy ComposedModifier",
+                modifier.javaClass.name.contains("ComposedModifier")
+            )
+        }
+    }
+
+    @Test
+    fun testThemeModifierElementsStructuralEquality() {
+        val onDraw: DrawScope.(ProxyTheme) -> Unit = { theme -> drawRect(theme.primary()) }
+        val colorGetter: (ProxyTheme) -> Color = { it.surface() }
+        val onContentDraw: ContentDrawScope.(ProxyTheme) -> Unit = { drawContent() }
+        val layerBlock: GraphicsLayerScope.(ProxyTheme) -> Unit = { alpha = 0.5f }
+
+        assertEquals(Modifier.drawWithTheme(onDraw), Modifier.drawWithTheme(onDraw))
+        assertEquals(Modifier.drawWithTheme(onDraw).hashCode(), Modifier.drawWithTheme(onDraw).hashCode())
+
+        assertEquals(Modifier.drawThemeColor(colorGetter), Modifier.drawThemeColor(colorGetter))
+        assertEquals(Modifier.drawThemeColor(colorGetter).hashCode(), Modifier.drawThemeColor(colorGetter).hashCode())
+
+        assertEquals(Modifier.drawWithThemeContent(onContentDraw), Modifier.drawWithThemeContent(onContentDraw))
+        assertEquals(Modifier.themeGraphicsLayer(layerBlock), Modifier.themeGraphicsLayer(layerBlock))
+
+        assertEquals(
+            Modifier.themeProxyTint(colorGetter, BlendMode.SrcIn),
+            Modifier.themeProxyTint(colorGetter, BlendMode.SrcIn)
+        )
+        assertNotEquals(
+            Modifier.themeProxyTint(colorGetter, BlendMode.SrcIn),
+            Modifier.themeProxyTint(colorGetter, BlendMode.Multiply)
         )
     }
 }

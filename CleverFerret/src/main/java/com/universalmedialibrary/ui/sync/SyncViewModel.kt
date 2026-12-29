@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.cloud.WebDavService
 import com.universalmedialibrary.services.sync.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -12,22 +13,72 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class SyncViewModel @Inject constructor(
+class SyncViewModel private constructor(
     private val cloudSyncEngine: CloudSyncEngine,
-    @ApplicationContext private val context: Context
+    private val context: Context,
+    private val webDavService: WebDavService?
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        cloudSyncEngine: CloudSyncEngine,
+        webDavService: WebDavService,
+        @ApplicationContext context: Context
+    ) : this(cloudSyncEngine, context, webDavService)
+
+    internal constructor(
+        cloudSyncEngine: CloudSyncEngine,
+        context: Context
+    ) : this(cloudSyncEngine, context, null)
 
     private val _uiState = MutableStateFlow(SyncUiState())
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
 
     val syncState: StateFlow<SyncState> = cloudSyncEngine.syncState
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_SUBSCRIPTION_TIMEOUT_MS), SyncState())
 
     private val _syncOptions = MutableStateFlow(SyncOptions())
     val syncOptions: StateFlow<SyncOptions> = _syncOptions.asStateFlow()
 
     init {
         loadLastSyncInfo()
+        observeConflicts()
+        loadWebDavStatus()
+    }
+
+    private fun observeConflicts() {
+        viewModelScope.launch {
+            cloudSyncEngine.conflicts.collect { conflicts ->
+                _uiState.update { current ->
+                    current.copy(
+                        pendingConflicts = conflicts,
+                        currentConflict = conflicts.firstOrNull()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadWebDavStatus() {
+        val service = webDavService ?: return
+        viewModelScope.launch {
+            val configured = service.isServerConfigured()
+            val url = service.getConfiguredServerUrl()
+            val username = service.getConfiguredUsername().orEmpty()
+            _uiState.update { current ->
+                current.copy(
+                    isRemoteSyncConfigured = configured,
+                    webDavConfigured = configured,
+                    webDavServerUrl = url,
+                    webDavUsername = username,
+                    webDavConnectionState = if (configured) {
+                        WebDavConnectionState.CONNECTED
+                    } else {
+                        WebDavConnectionState.NOT_CONFIGURED
+                    }
+                )
+            }
+        }
     }
 
     fun startSync(options: SyncOptions = _syncOptions.value) {
@@ -77,12 +128,105 @@ class SyncViewModel @Inject constructor(
         startSync()
     }
 
+    fun configureWebDav(serverUrl: String, username: String, password: String) {
+        val service = webDavService ?: return
+        val trimmedUrl = serverUrl.trim()
+        val trimmedUser = username.trim()
+        if (trimmedUrl.isBlank() || trimmedUser.isBlank() || password.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    webDavConnectionState = WebDavConnectionState.ERROR,
+                    webDavStatusMessage = "Server URL, username, and password are required."
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    webDavConnectionState = WebDavConnectionState.TESTING,
+                    webDavStatusMessage = null
+                )
+            }
+            val connected = service.connect(trimmedUrl, trimmedUser, password)
+            if (connected) {
+                _uiState.update {
+                    it.copy(
+                        isRemoteSyncConfigured = true,
+                        webDavConfigured = true,
+                        webDavServerUrl = trimmedUrl,
+                        webDavUsername = trimmedUser,
+                        webDavConnectionState = WebDavConnectionState.CONNECTED,
+                        webDavStatusMessage = "WebDAV credentials saved"
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        webDavConnectionState = WebDavConnectionState.ERROR,
+                        webDavStatusMessage = "Failed to save WebDAV credentials"
+                    )
+                }
+            }
+        }
+    }
+
+    fun disconnectWebDav() {
+        val service = webDavService ?: return
+        service.disconnect()
+        _uiState.update {
+            it.copy(
+                isRemoteSyncConfigured = false,
+                webDavConfigured = false,
+                webDavServerUrl = null,
+                webDavUsername = "",
+                webDavConnectionState = WebDavConnectionState.NOT_CONFIGURED,
+                webDavStatusMessage = "WebDAV disconnected"
+            )
+        }
+    }
+
+    fun testWebDavConnection() {
+        val service = webDavService ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    webDavConnectionState = WebDavConnectionState.TESTING,
+                    webDavStatusMessage = "Testing WebDAV connection..."
+                )
+            }
+            val result = service.testConnection()
+            if (result.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isRemoteSyncConfigured = true,
+                        webDavConfigured = true,
+                        webDavConnectionState = WebDavConnectionState.CONNECTED,
+                        webDavStatusMessage = "Connection verified"
+                    )
+                }
+            } else {
+                val message = result.exceptionOrNull()?.message ?: "Unable to reach WebDAV server"
+                _uiState.update {
+                    it.copy(
+                        webDavConnectionState = WebDavConnectionState.ERROR,
+                        webDavStatusMessage = message
+                    )
+                }
+            }
+        }
+    }
+
     fun handleConflict(conflict: SyncConflict, resolution: ConflictResolutionStrategy) {
         viewModelScope.launch {
             try {
-                cloudSyncEngine.resolveConflict(conflict.itemId, resolution == ConflictResolutionStrategy.USE_LOCAL)
-                _uiState.value = _uiState.value.copy(currentConflict = null)
-                if (_uiState.value.isSyncing) startSync()
+                cloudSyncEngine.resolveConflict(conflict.itemId, resolution)
+                val remaining = _uiState.value.pendingConflicts.filterNot { it.itemId == conflict.itemId }
+                _uiState.value = _uiState.value.copy(
+                    pendingConflicts = remaining,
+                    currentConflict = remaining.firstOrNull()
+                )
             } catch (e: Exception) {
                 val errorMsg = e.message ?: "Failed to resolve conflict"
                 _uiState.value = _uiState.value.copy(
@@ -95,11 +239,21 @@ class SyncViewModel @Inject constructor(
 
     fun updateSyncOptions(options: SyncOptions) {
         _syncOptions.value = options
+        scheduleAutoSync(options.autoSync)
     }
 
     fun toggleAutoSync(enabled: Boolean) {
+        _syncOptions.value = _syncOptions.value.copy(autoSync = enabled)
+        if (_uiState.value.webDavConfigured) {
+            scheduleAutoSync(enabled)
+        }
+    }
+
+    fun toggleWifiOnly(enabled: Boolean) {
         _syncOptions.value = _syncOptions.value.copy(syncOnlyOnWifi = enabled)
-        scheduleAutoSync(enabled)
+        if (_syncOptions.value.autoSync && _uiState.value.webDavConfigured) {
+            scheduleAutoSync(true)
+        }
     }
 
     fun setConflictResolution(strategy: ConflictResolutionStrategy) {
@@ -119,7 +273,7 @@ class SyncViewModel @Inject constructor(
             try {
                 val lastSync = cloudSyncEngine.syncState.value.lastSyncTime
                 _uiState.value = _uiState.value.copy(lastSyncTime = lastSync)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Continue without last sync info
             }
         }
@@ -152,7 +306,6 @@ class SyncViewModel @Inject constructor(
             )
         }
     }
-
     /**
      * Schedule auto-sync using WorkScheduler
      */
@@ -161,29 +314,49 @@ class SyncViewModel @Inject constructor(
             if (enabled) {
                 WorkScheduler.scheduleFeedCatalogSync(
                     context = context,
-                    intervalMinutes = 30,
+                    intervalMinutes = DEFAULT_AUTO_SYNC_INTERVAL_MINUTES,
                     wifiOnly = _syncOptions.value.syncOnlyOnWifi
                 )
-                android.util.Log.i("SyncViewModel", "Auto-sync scheduled via WorkScheduler")
+                android.util.Log.i(TAG, "Auto-sync scheduled via WorkScheduler")
             } else {
                 WorkScheduler.cancelFeedCatalogSync(context)
-                android.util.Log.i("SyncViewModel", "Auto-sync cancelled via WorkScheduler")
+                android.util.Log.i(TAG, "Auto-sync cancelled via WorkScheduler")
             }
         } catch (e: Exception) {
-            android.util.Log.e("SyncViewModel", "Failed to schedule auto-sync: ${e.message}")
+            android.util.Log.e(TAG, "Failed to schedule auto-sync: ${e.message}")
         }
     }
+
+    private companion object {
+        const val TAG = "SyncViewModel"
+        const val STATE_SUBSCRIPTION_TIMEOUT_MS = 5000L
+        const val DEFAULT_AUTO_SYNC_INTERVAL_MINUTES = 30L
+    }
+}
+
+enum class WebDavConnectionState {
+    NOT_CONFIGURED,
+    CONNECTED,
+    TESTING,
+    ERROR
 }
 
 data class SyncUiState(
     val isSyncing: Boolean = false,
+    val isRemoteSyncConfigured: Boolean = false,
+    val unconfiguredMessage: String = CloudSyncEngine.REMOTE_SYNC_UNCONFIGURED_MESSAGE,
     val lastSyncTime: Long? = null,
     val lastSyncResult: SyncResult? = null,
     val currentConflict: SyncConflict? = null,
     val pendingConflicts: List<SyncConflict> = emptyList(),
     val showSyncComplete: Boolean = false,
     val error: String? = null,
-    val errorType: SyncErrorType? = null
+    val errorType: SyncErrorType? = null,
+    val webDavConfigured: Boolean = false,
+    val webDavServerUrl: String? = null,
+    val webDavUsername: String = "",
+    val webDavConnectionState: WebDavConnectionState = WebDavConnectionState.NOT_CONFIGURED,
+    val webDavStatusMessage: String? = null
 )
 
 /**

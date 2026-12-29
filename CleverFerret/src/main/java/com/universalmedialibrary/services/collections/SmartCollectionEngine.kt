@@ -35,6 +35,8 @@ class SmartCollectionEngine @Inject constructor(
         encodeDefaults = true
     }
 
+    private val queryBuilder = SmartCollectionQueryBuilder(json)
+
     // ==================== COLLECTION SUGGESTIONS ====================
 
     /**
@@ -432,18 +434,17 @@ class SmartCollectionEngine @Inject constructor(
             }
             else -> {
                 // Parse and evaluate query rules
-                evaluateQueryRules(rule.queryRules, rule.maxItems ?: 100)
+                evaluateQueryRules(rule)
             }
         }
     }
 
     /**
-     * Evaluate custom query rules
+     * Evaluate custom query rules using whitelisted columns and parameterized Room @RawQuery bindings.
      */
-    private suspend fun evaluateQueryRules(queryRulesJson: String, maxItems: Int): List<Long> {
-        // For complex queries, would need to parse and dynamically build SQL
-        // For now, return empty list as placeholder
-        return emptyList()
+    private suspend fun evaluateQueryRules(rule: SmartCollectionRule): List<Long> {
+        val query = queryBuilder.build(rule) ?: return emptyList()
+        return smartCollectionDao.executeRawItemIdQuery(query)
     }
 
     /**

@@ -149,20 +149,16 @@ internal suspend fun importRecursivelyImpl(
             }
             is CopyResult.Failed -> {
                 currentSummary = currentSummary.copy(errors = currentSummary.errors + 1)
-                // Fallback: quarantine the original name to avoid losing track
+                // Fallback: quarantine a copy to avoid losing track, while keeping source intact
                 val qDir = getOrCreateNestedDirs(context, outputRoot, listOf("Quarantine"))
-                val qResult = copyDocumentFileWithStrategy(context, child, qDir, srcName, ImportConflictStrategy.RENAME)
-                if (qResult is CopyResult.Copied && options.moveFiles) runCatching { child.delete() }
+                copyDocumentFileWithStrategy(context, child, qDir, srcName, ImportConflictStrategy.RENAME)
                 return@forEach
             }
         }
 
-        if (options.moveFiles) {
-            runCatching { child.delete() }
-        }
-
-        // Insert into DB (avoid duplicates by URI)
-        if (!copied.isFile) {
+        // Verify copied destination file before DB commit or source deletion
+        if (!FileSafetyGuardrail.verifyCopiedDocument(child, copied)) {
+            runCatching { copied.delete() }
             currentSummary = currentSummary.copy(errors = currentSummary.errors + 1)
             return@forEach
         }
@@ -294,6 +290,13 @@ internal suspend fun importRecursivelyImpl(
             // We already copied the file to output; count it as processed even if DB insert was skipped.
         }
 
+        FileSafetyGuardrail.commitVerifiedSourceDeletion(
+            src = child,
+            dst = copied,
+            shouldDeleteSource = options.moveFiles,
+            dbCommitted = true
+        )
+
         currentSummary = currentSummary.copy(imported = currentSummary.imported + 1)
     }
 
@@ -376,8 +379,7 @@ internal suspend fun executeImportPlanAdvancedImpl(
                     summary = summary.copy(errors = summary.errors + 1)
                     if (effectiveStrategy != ImportConflictStrategy.QUARANTINE) {
                         val qDir = getOrCreateNestedDirs(context, outputRoot, listOf("Quarantine"))
-                        val qResult = copyDocumentFileWithStrategy(context, srcDoc, qDir, item.sourceDisplayName, ImportConflictStrategy.RENAME)
-                        if (qResult is CopyResult.Copied && options.moveFiles) runCatching { srcDoc.delete() }
+                        copyDocumentFileWithStrategy(context, srcDoc, qDir, item.sourceDisplayName, ImportConflictStrategy.RENAME)
                     }
                     errors += "Failed to copy ${item.sourceDisplayName}: ${copyResult.reason}"
                     operations += ImportOperationLog(
@@ -395,9 +397,10 @@ internal suspend fun executeImportPlanAdvancedImpl(
                 }
             }
 
-            if (!copied.isFile) {
+            if (!FileSafetyGuardrail.verifyCopiedDocument(srcDoc, copied)) {
+                runCatching { copied.delete() }
                 summary = summary.copy(errors = summary.errors + 1)
-                errors += "Copied result not a file: ${item.sourceDisplayName}"
+                errors += "Copied result failed validation: ${item.sourceDisplayName}"
                 operations += ImportOperationLog(
                     index = index,
                     sourceUri = item.sourceUri,
@@ -407,21 +410,21 @@ internal suspend fun executeImportPlanAdvancedImpl(
                     destinationDisplayName = null,
                     mediaType = item.mediaType,
                     status = ImportOperationStatus.FAILED,
-                    message = "Destination not a file"
+                    message = "Destination validation failed"
                 )
                 continue
             }
 
-            if (options.moveFiles) {
-                runCatching { srcDoc.delete() }
-            }
-
-            summary = summary.copy(imported = summary.imported + 1)
-
             val destUriStr = copied.uri.toString()
             val existing = mediaItemDao.getItemByPath(destUriStr)
             if (existing != null) {
-                summary = summary.copy(skipped = summary.skipped + 1)
+                FileSafetyGuardrail.commitVerifiedSourceDeletion(
+                    src = srcDoc,
+                    dst = copied,
+                    shouldDeleteSource = options.moveFiles,
+                    dbCommitted = true
+                )
+                summary = summary.copy(imported = summary.imported + 1, skipped = summary.skipped + 1)
                 operations += ImportOperationLog(
                     index = index,
                     sourceUri = item.sourceUri,
@@ -564,6 +567,15 @@ internal suspend fun executeImportPlanAdvancedImpl(
                     )
                 )
             }
+
+            FileSafetyGuardrail.commitVerifiedSourceDeletion(
+                src = srcDoc,
+                dst = copied,
+                shouldDeleteSource = options.moveFiles,
+                dbCommitted = true
+            )
+
+            summary = summary.copy(imported = summary.imported + 1)
 
             operations += ImportOperationLog(
                 index = index,

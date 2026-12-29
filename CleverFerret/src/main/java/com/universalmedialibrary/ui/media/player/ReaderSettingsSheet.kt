@@ -25,21 +25,30 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.universalmedialibrary.data.local.entity.CustomFontEntity
 import com.universalmedialibrary.ui.media.theme.*
-import androidx.compose.ui.viewinterop.AndroidView
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPicker
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerCallbacks
+import com.universalmedialibrary.ui.reader.typography.ReaderFontPickerState
 
+@Suppress("FunctionNaming")
 @Composable
 internal fun ReaderSettingsSheet(
     theme: ReaderTheme,
     typography: ReaderTypography,
+    customFonts: List<CustomFontEntity> = emptyList(),
+    canUseBookSpecificScope: Boolean = false,
+    useBookSpecificScope: Boolean = false,
     onThemeChange: (ReaderTheme) -> Unit,
-    onTypographyChange: (ReaderTypography) -> Unit
+    onTypographyChange: (ReaderTypography) -> Unit,
+    onFontSelected: (String) -> Unit = {},
+    onImportFontClick: () -> Unit = {},
+    onScopeChange: (Boolean) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(MediaSpacing.MD)
     ) {
         Text(
@@ -48,6 +57,22 @@ internal fun ReaderSettingsSheet(
             color = MediaColors.TextPrimary,
             modifier = Modifier.padding(bottom = MediaSpacing.LG)
         )
+
+        ReaderFontPicker(
+            state = ReaderFontPickerState(
+                selectedFontKey = typography.fontFamilyKey,
+                customFonts = customFonts,
+                canUseBookSpecificScope = canUseBookSpecificScope,
+                useBookSpecificScope = useBookSpecificScope
+            ),
+            callbacks = ReaderFontPickerCallbacks(
+                onFontSelected = onFontSelected,
+                onImportFontClick = onImportFontClick,
+                onScopeChange = onScopeChange
+            )
+        )
+
+        Spacer(modifier = Modifier.height(MediaSpacing.LG))
         
         // Theme selector
         Text(

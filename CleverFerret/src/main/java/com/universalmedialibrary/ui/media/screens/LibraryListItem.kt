@@ -30,10 +30,14 @@ import com.universalmedialibrary.ui.components.dynamicStateDescription
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryListItem(
     item: MediaItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+    selectionMode: Boolean = false
 ) {
     val liveRegionManager = LocalLiveRegionManager.current
 
@@ -44,10 +48,25 @@ internal fun LibraryListItem(
         }
     }
 
+    val rowBackground = if (isSelected) {
+        MediaColors.AccentPrimary.copy(alpha = 0.14f)
+    } else {
+        Color.Transparent
+    }
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .background(rowBackground)
+            .then(clickModifier)
             .padding(horizontal = MediaSpacing.ScreenHorizontal, vertical = MediaSpacing.SM),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -168,13 +187,22 @@ internal fun LibraryListItem(
             }
         }
         
-        // Action button
-        IconButton(onClick = onClick) {
+        // Action or selection indicator
+        if (selectionMode) {
             Icon(
-                imageVector = if (item.progress > 0) Icons.Default.PlayArrow else Icons.Default.ChevronRight,
-                contentDescription = "Media image",
-                tint = if (item.progress > 0) MediaColors.AccentPrimary else MediaColors.TextTertiary
+                imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = if (isSelected) MediaColors.AccentPrimary else MediaColors.TextTertiary,
+                modifier = Modifier.padding(horizontal = MediaSpacing.SM)
             )
+        } else {
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = if (item.progress > 0) Icons.Default.PlayArrow else Icons.Default.ChevronRight,
+                    contentDescription = "Media image",
+                    tint = if (item.progress > 0) MediaColors.AccentPrimary else MediaColors.TextTertiary
+                )
+            }
         }
     }
 }

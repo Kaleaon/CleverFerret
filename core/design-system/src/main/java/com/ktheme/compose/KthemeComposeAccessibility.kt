@@ -4,11 +4,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -19,6 +23,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 
 /**
  * Centralized Design System modifier extension for buttons.
@@ -144,4 +158,64 @@ fun AccessibleRatingGroup(
             starContent(index, isFilled)
         }
     }
+}
+
+/**
+ * Enforces a minimum height while allowing containers to expand vertically when text scales
+ * (WCAG 2.2 SC 1.4.4 Resize Text / Common Failure F69).
+ * Thin zero-overhead wrapper around [Modifier.heightIn].
+ */
+fun Modifier.minScalableHeight(minHeight: Dp): Modifier = this.heightIn(min = minHeight)
+
+/**
+ * Resolves the default [TextOverflow] for [EllipsizedText]: uses [TextOverflow.Ellipsis]
+ * whenever [maxLines] is bounded, avoiding silent clipping.
+ */
+internal fun defaultOverflowForMaxLines(maxLines: Int): TextOverflow =
+    if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip
+
+/**
+ * Thin wrapper around Material 3 [Text] that defaults [overflow] to [TextOverflow.Ellipsis]
+ * whenever [maxLines] is bounded, preventing silent text clipping under WCAG 2.2 SC 1.4.4.
+ */
+@Suppress("LongParameterList")
+@Composable
+fun EllipsizedText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontStyle: FontStyle? = null,
+    fontWeight: FontWeight? = null,
+    fontFamily: FontFamily? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    textDecoration: TextDecoration? = null,
+    textAlign: TextAlign? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = defaultOverflowForMaxLines(maxLines),
+    softWrap: Boolean = true,
+    minLines: Int = 1,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    style: TextStyle = LocalTextStyle.current
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        fontStyle = fontStyle,
+        fontWeight = fontWeight,
+        fontFamily = fontFamily,
+        letterSpacing = letterSpacing,
+        textDecoration = textDecoration,
+        textAlign = textAlign,
+        lineHeight = lineHeight,
+        overflow = overflow,
+        softWrap = softWrap,
+        maxLines = maxLines,
+        minLines = minLines,
+        onTextLayout = onTextLayout,
+        style = style
+    )
 }

@@ -1,6 +1,9 @@
 package com.universalmedialibrary.api.plugin
 
 import android.util.Log
+import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptor
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptorRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,10 +22,18 @@ import javax.inject.Singleton
  * lifecycle, configuration, and event dispatching.
  */
 @Singleton
-class PluginRegistryImpl @Inject constructor() : PluginRegistry {
+class PluginRegistryImpl @Inject constructor(
+    private val interceptorRegistry: PipelineStageInterceptorRegistry = PipelineStageInterceptorRegistry()
+) : PluginRegistry {
     
     companion object {
         const val DEFAULT_HOST_API_VERSION = "1.0.0"
+        @Volatile
+        var defaultInstance: PluginRegistry? = null
+    }
+
+    init {
+        defaultInstance = this
     }
 
     var hostApiVersion: String = DEFAULT_HOST_API_VERSION
@@ -30,6 +41,92 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
     private val plugins = ConcurrentHashMap<String, Plugin>()
     private val pluginConfigs = ConcurrentHashMap<String, MutableMap<String, Any>>()
     private val lifecycleCallbacks = java.util.concurrent.CopyOnWriteArrayList<PluginLifecycleCallback>()
+    private val formatExtractorsByExtension = ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<FormatExtractorPlugin>>()
+    private val formatExtractorsByMimeType = ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<FormatExtractorPlugin>>()
+    private val formatExtractors = java.util.concurrent.CopyOnWriteArrayList<FormatExtractorPlugin>()
+
+    private fun normalizeExtension(ext: String): String = ext.lowercase().removePrefix(".").trim()
+
+    private fun addExtractorToMap(
+        map: ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<FormatExtractorPlugin>>,
+        key: String,
+        extractor: FormatExtractorPlugin
+    ) {
+        val list = map.computeIfAbsent(key) { java.util.concurrent.CopyOnWriteArrayList() }
+        if (!list.contains(extractor)) {
+            list.add(extractor)
+        }
+    }
+
+    private fun indexFormatExtractor(extractor: FormatExtractorPlugin) {
+        if (!formatExtractors.contains(extractor)) {
+            formatExtractors.add(extractor)
+        }
+        for (ext in extractor.supportedExtensions) {
+            val key = normalizeExtension(ext)
+            if (key.isNotEmpty()) {
+                addExtractorToMap(formatExtractorsByExtension, key, extractor)
+            }
+        }
+        for (mime in extractor.supportedMimeTypes) {
+            val key = mime.lowercase().trim()
+            if (key.isNotEmpty()) {
+                addExtractorToMap(formatExtractorsByMimeType, key, extractor)
+            }
+        }
+    }
+
+    private fun deindexFormatExtractor(extractor: FormatExtractorPlugin) {
+        formatExtractors.remove(extractor)
+        extractor.supportedExtensions.forEach { ext ->
+            val key = normalizeExtension(ext)
+            formatExtractorsByExtension[key]?.remove(extractor)
+        }
+        extractor.supportedMimeTypes.forEach { mime ->
+            val key = mime.lowercase().trim()
+            formatExtractorsByMimeType[key]?.remove(extractor)
+        }
+    }
+
+    private fun handleExtractorStateChange(plugin: Plugin, enabled: Boolean, wasEnabled: Boolean) {
+        if (plugin is FormatExtractorPlugin) {
+            if (enabled && !wasEnabled) {
+                indexFormatExtractor(plugin)
+            } else if (!enabled && wasEnabled) {
+                deindexFormatExtractor(plugin)
+            }
+        }
+    }
+
+    private fun extractStageInterceptors(plugin: Plugin): List<PipelineStageInterceptor> {
+        return buildList {
+            if (plugin is PipelineInterceptorPlugin) {
+                addAll(plugin.getStageInterceptors())
+            }
+            if (plugin is PipelineStageInterceptor && none { it === plugin }) {
+                add(plugin)
+            }
+        }
+    }
+
+    private fun registerPluginStageInterceptors(plugin: Plugin) {
+        extractStageInterceptors(plugin).forEach { interceptor ->
+            interceptorRegistry.register(
+                interceptor = interceptor,
+                stages = interceptor.targetStages,
+                priority = interceptor.priority,
+                ownerPluginId = plugin.id
+            )
+        }
+    }
+
+    private fun handleStageInterceptorStateChange(plugin: Plugin, enabled: Boolean, wasEnabled: Boolean) {
+        if (enabled && !wasEnabled) {
+            registerPluginStageInterceptors(plugin)
+        } else if (!enabled && wasEnabled) {
+            interceptorRegistry.unregisterForOwner(plugin.id)
+        }
+    }
     
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     
@@ -101,6 +198,58 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
             .filterIsInstance<SocialIntegrationPlugin>()
             .filter { it.isEnabled }
     }
+
+    override fun getFormatExtractors(): List<FormatExtractorPlugin> {
+        return formatExtractors.filter { it.isEnabled }
+    }
+
+    override fun getFormatExtractorByExtension(extension: String): FormatExtractorPlugin? {
+        val key = normalizeExtension(extension)
+        return formatExtractorsByExtension[key]?.firstOrNull { it.isEnabled }
+    }
+
+    override fun getFormatExtractorByMimeType(mimeType: String): FormatExtractorPlugin? {
+        val key = mimeType.lowercase().trim()
+        return formatExtractorsByMimeType[key]?.firstOrNull { it.isEnabled }
+    }
+
+    override fun getFormatExtractorBySignature(signature: ByteArray): FormatExtractorPlugin? {
+        return formatExtractors.firstOrNull { it.isEnabled && it.matchesSignature(signature) }
+    }
+
+    override fun registerFormatExtractor(plugin: FormatExtractorPlugin) {
+        registerPlugin(plugin)
+    }
+
+    override fun unregisterFormatExtractor(id: String) {
+        unregisterPlugin(id)
+    }
+
+    override fun registerStageInterceptor(
+        interceptor: PipelineStageInterceptor,
+        stages: Set<PipelineStage>,
+        priority: Int,
+        pluginId: String?
+    ) {
+        interceptorRegistry.register(
+            interceptor = interceptor,
+            stages = stages,
+            priority = priority,
+            ownerPluginId = pluginId
+        )
+    }
+
+    override fun unregisterStageInterceptor(interceptor: PipelineStageInterceptor) {
+        interceptorRegistry.unregister(interceptor)
+    }
+
+    override fun unregisterPluginStageInterceptors(pluginId: String) {
+        interceptorRegistry.unregisterForOwner(pluginId)
+    }
+
+    override fun getStageInterceptors(stage: PipelineStage): List<PipelineStageInterceptor> {
+        return interceptorRegistry.getInterceptorsForStage(stage)
+    }
     
     override fun registerPlugin(plugin: Plugin) {
         val validationResult = PluginManifestValidator.validate(plugin.manifest, hostApiVersion)
@@ -121,6 +270,12 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
         }
 
         plugins[plugin.id] = plugin
+        if (plugin is FormatExtractorPlugin && plugin.isEnabled) {
+            indexFormatExtractor(plugin)
+        }
+        if (plugin.isEnabled) {
+            registerPluginStageInterceptors(plugin)
+        }
         
         // Initialize default config
         val defaultConfig = mutableMapOf<String, Any>()
@@ -143,9 +298,11 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
                 try {
                     val initResult = plugin.initialize()
                     if (initResult.isFailure) {
+                        interceptorRegistry.unregisterForOwner(plugin.id)
                         _events.emit(PluginEvent.PluginError(plugin.id, initResult.exceptionOrNull() ?: Exception("Plugin initialization failed")))
                     }
                 } catch (e: Exception) {
+                    interceptorRegistry.unregisterForOwner(plugin.id)
                     _events.emit(PluginEvent.PluginError(plugin.id, e))
                 }
             }
@@ -154,6 +311,10 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
     
     override fun unregisterPlugin(id: String) {
         plugins.remove(id)?.let { plugin ->
+            if (plugin is FormatExtractorPlugin) {
+                deindexFormatExtractor(plugin)
+            }
+            interceptorRegistry.unregisterForOwner(id)
             scope.launch {
                 try {
                     plugin.shutdown()
@@ -171,15 +332,28 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
         plugins[id]?.let { plugin ->
             val wasEnabled = plugin.isEnabled
             plugin.isEnabled = enabled
+            handleExtractorStateChange(plugin, enabled, wasEnabled)
+            handleStageInterceptorStateChange(plugin, enabled, wasEnabled)
             
             if (enabled && !wasEnabled) {
                 scope.launch {
                     try {
-                        plugin.initialize()
-                        lifecycleCallbacks.forEach { it.onPluginEnabled(plugin) }
-                        _events.emit(PluginEvent.PluginEnabled(id))
+                        val initResult = plugin.initialize()
+                        if (initResult.isFailure) {
+                            plugin.isEnabled = false
+                            handleExtractorStateChange(plugin, enabled = false, wasEnabled = true)
+                            interceptorRegistry.unregisterForOwner(id)
+                            val error = initResult.exceptionOrNull()
+                                ?: IllegalStateException("Plugin initialization failed")
+                            _events.emit(PluginEvent.PluginError(id, error))
+                        } else {
+                            lifecycleCallbacks.forEach { it.onPluginEnabled(plugin) }
+                            _events.emit(PluginEvent.PluginEnabled(id))
+                        }
                     } catch (e: Exception) {
                         plugin.isEnabled = false
+                        handleExtractorStateChange(plugin, enabled = false, wasEnabled = true)
+                        interceptorRegistry.unregisterForOwner(id)
                         _events.emit(PluginEvent.PluginError(id, e))
                     }
                 }
@@ -226,12 +400,21 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
     /**
      * Aggregate search across all enabled metadata providers
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun searchAllProviders(query: MetadataQuery): List<MetadataSearchResult> {
         val providers = query.mediaType?.let { getProvidersForMediaType(it) }
             ?: getMetadataProviders()
         
         return providers.flatMap { provider ->
-            provider.search(query).getOrElse { emptyList() }
+            try {
+                provider.search(query).getOrElse { emptyList() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("PluginRegistryImpl", "Metadata provider '${provider.id}' threw during search", e)
+                scope.launch { _events.emit(PluginEvent.PluginError(provider.id, e)) }
+                emptyList()
+            }
         }.sortedByDescending { it.relevanceScore }
     }
     
@@ -255,6 +438,7 @@ class PluginRegistryImpl @Inject constructor() : PluginRegistry {
 /**
  * Aggregated metadata service that uses all enabled plugins
  */
+@Suppress("TooGenericExceptionCaught")
 class AggregatedMetadataService(
     private val registry: PluginRegistryImpl
 ) {
@@ -274,7 +458,14 @@ class AggregatedMetadataService(
         }
         
         return providers.flatMap { provider ->
-            provider.search(query).getOrElse { emptyList() }
+            try {
+                provider.search(query).getOrElse { emptyList() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("AggregatedMetadataService", "Provider '${provider.id}' threw during search", e)
+                emptyList()
+            }
         }.distinctBy { "${it.providerId}:${it.id}" }
             .sortedByDescending { it.relevanceScore }
     }
@@ -290,7 +481,14 @@ class AggregatedMetadataService(
         val provider = registry.getMetadataProviders()
             .find { it.id == providerId } ?: return null
         
-        return provider.fetchDetails(id, mediaType).getOrNull()
+        return try {
+            provider.fetchDetails(id, mediaType).getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("AggregatedMetadataService", "Provider '$providerId' threw during fetchDetails", e)
+            null
+        }
     }
     
     /**
@@ -304,7 +502,14 @@ class AggregatedMetadataService(
         val provider = registry.getMetadataProviders()
             .find { it.id == providerId } ?: return null
         
-        return provider.fetchCoverArt(id, size).getOrNull()
+        return try {
+            provider.fetchCoverArt(id, size).getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("AggregatedMetadataService", "Provider '$providerId' threw during fetchCoverArt", e)
+            null
+        }
     }
     
     /**
@@ -314,11 +519,20 @@ class AggregatedMetadataService(
         basedOn: List<Pair<String, String>>,  // List of (id, providerId) pairs
         limit: Int = 20
     ): List<MetadataSearchResult> {
+        if (basedOn.isEmpty()) return emptyList()
+        val perProviderLimit = (limit / basedOn.size).coerceAtLeast(1)
         return basedOn.flatMap { (id, providerId) ->
             val provider = registry.getMetadataProviders()
                 .find { it.id == providerId }
-            provider?.fetchRecommendations(id, limit / basedOn.size)?.getOrElse { emptyList() }
-                ?: emptyList()
+            try {
+                provider?.fetchRecommendations(id, perProviderLimit)?.getOrElse { emptyList() }
+                    ?: emptyList()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("AggregatedMetadataService", "Provider '$providerId' threw during getRecommendations", e)
+                emptyList()
+            }
         }.distinctBy { "${it.providerId}:${it.id}" }
             .take(limit)
     }

@@ -15,7 +15,7 @@
       "calm"
     ],
     "createdAt": "2026-02-16T13:00:59.876Z",
-    "updatedAt": "2026-02-16T13:00:59.876Z"
+    "updatedAt": "2026-11-25T00:00:00.000Z"
   },
   "darkMode": false,
   "colorScheme": {
@@ -23,15 +23,15 @@
     "onError": "#FFFFFF",
     "errorContainer": "#FFDAD6",
     "onErrorContainer": "#410002",
-    "primary": "#3A7CA5",
-    "onPrimary": "#F3FAFF",
+    "primary": "#38779E",
+    "onPrimary": "#F5FAFD",
     "primaryContainer": "#C4DFF2",
     "onPrimaryContainer": "#17374D",
-    "secondary": "#4DAA7C",
+    "secondary": "#4B9D75",
     "onSecondary": "#062A1C",
     "secondaryContainer": "#CBEFDF",
     "onSecondaryContainer": "#184933",
-    "tertiary": "#7D9AB2",
+    "tertiary": "#7292AC",
     "onTertiary": "#0E2333",
     "tertiaryContainer": "#D8E6F0",
     "onTertiaryContainer": "#264256",
@@ -41,7 +41,7 @@
     "onSurface": "#1F394B",
     "surfaceVariant": "#E5EEF4",
     "onSurfaceVariant": "#445F72",
-    "outline": "#6D8799",
+    "outline": "#6B8698",
     "outlineVariant": "#B5C8D5",
     "scrim": "#000000",
     "inverseSurface": "#1F394B",

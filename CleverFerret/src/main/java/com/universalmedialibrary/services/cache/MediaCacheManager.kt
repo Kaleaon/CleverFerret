@@ -11,6 +11,8 @@ import com.universalmedialibrary.data.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,8 +30,13 @@ class MediaCacheManager @Inject constructor(
     private val mediaCacheDao: MediaCacheDao,
     private val settingsRepository: SettingsRepository
 ) {
+    private val evictionMutex = Mutex()
+
     companion object {
         private const val TAG = "MediaCacheManager"
+        private const val BYTES_PER_MB: Long = 1024L * 1024L
+        private const val TARGET_QUOTA_NUMERATOR: Long = 8L
+        private const val TARGET_QUOTA_DENOMINATOR: Long = 10L
         const val MIN_SAFETY_STORAGE_BYTES: Long = 500 * 1024 * 1024L // 500 MB disk safety limit
     }
 
@@ -193,45 +200,133 @@ class MediaCacheManager @Inject constructor(
     }
 
     /**
+     * Proactively verifies cache quota and 500 MB disk safety threshold before allocating a download.
+     *
+     * If adding [estimatedBytes] would breach the configured [SettingsRepository.maxCacheSizeMBFlow]
+     * quota or drop available storage below [MIN_SAFETY_STORAGE_BYTES], unpinned cached items are
+     * evicted in LRU order (oldest [MediaCacheItem.lastAccessed] first) until projected usage is at
+     * or below 80% of the quota and the 500 MB safety threshold is satisfied.
+     *
+     * Pinned items (`isPinned = true`) are never evicted. Returns true if capacity is available
+     * after eviction, or false if the download cannot safely fit.
+     */
+    suspend fun ensureCapacityForDownload(estimatedBytes: Long = 0L): Boolean = evictionMutex.withLock {
+        try {
+            val requiredBytes = estimatedBytes.coerceAtLeast(0L)
+            val maxSizeMB = settingsRepository.maxCacheSizeMBFlow.first()
+            val maxSizeBytes = maxSizeMB.toLong().coerceAtLeast(0L) * BYTES_PER_MB
+            val targetSizeBytes = (maxSizeBytes * TARGET_QUOTA_NUMERATOR) / TARGET_QUOTA_DENOMINATOR
+
+            if (requiredBytes > maxSizeBytes) {
+                Log.w(
+                    TAG,
+                    "Requested download ($requiredBytes bytes) exceeds configured max cache quota ($maxSizeBytes bytes)"
+                )
+                return@withLock false
+            }
+
+            val totalCachedBytes = mediaCacheDao.getTotalCachedSizeBytes() ?: 0L
+            val initialAvailableBytes = getAvailableStorageBytes()
+            val fitsQuota = totalCachedBytes + requiredBytes <= maxSizeBytes
+            val fitsDiskSafety = hasEnoughDiskSpace(initialAvailableBytes, requiredBytes)
+
+            if (fitsQuota && fitsDiskSafety) {
+                return@withLock true
+            }
+
+            evictUnpinnedItemsForCapacity(
+                initialCachedBytes = totalCachedBytes,
+                requiredBytes = requiredBytes,
+                maxSizeBytes = maxSizeBytes,
+                targetSizeBytes = targetSizeBytes,
+                initialAvailableBytes = initialAvailableBytes
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error ensuring cache capacity for download", e)
+            false
+        }
+    }
+
+    private suspend fun evictUnpinnedItemsForCapacity(
+        initialCachedBytes: Long,
+        requiredBytes: Long,
+        maxSizeBytes: Long,
+        targetSizeBytes: Long,
+        initialAvailableBytes: Long
+    ): Boolean {
+        var currentCachedBytes = initialCachedBytes
+        var reclaimedDiskBytes = 0L
+        val unpinnedLRU = mediaCacheDao.getUnpinnedCachedItemsLRU()
+
+        for (item in unpinnedLRU) {
+            val effectiveAvailable = computeEffectiveAvailableBytes(initialAvailableBytes, reclaimedDiskBytes)
+            val reachedTargetQuota = currentCachedBytes + requiredBytes <= targetSizeBytes
+            val reachedDiskSafety = hasEnoughDiskSpace(effectiveAvailable, requiredBytes)
+            if (reachedTargetQuota && reachedDiskSafety) {
+                break
+            }
+
+            val (accountedSize, freedDiskSize) = evictSingleItem(item)
+            currentCachedBytes = (currentCachedBytes - accountedSize).coerceAtLeast(0L)
+            reclaimedDiskBytes += freedDiskSize
+        }
+
+        val finalAvailable = computeEffectiveAvailableBytes(initialAvailableBytes, reclaimedDiskBytes)
+        val fitsAfterEviction = currentCachedBytes + requiredBytes <= maxSizeBytes &&
+            hasEnoughDiskSpace(finalAvailable, requiredBytes)
+
+        if (!fitsAfterEviction) {
+            Log.w(
+                TAG,
+                "Insufficient cache capacity after LRU eviction " +
+                    "(cached=$currentCachedBytes, required=$requiredBytes, max=$maxSizeBytes, available=$finalAvailable)"
+            )
+        }
+        return fitsAfterEviction
+    }
+
+    private suspend fun evictSingleItem(item: MediaCacheItem): Pair<Long, Long> {
+        val file = File(item.localPath)
+        val actualDiskSize = if (file.exists()) file.length() else 0L
+        val deleted = if (file.exists()) file.delete() else false
+        val accountedSize = maxOf(actualDiskSize, item.fileSize)
+        val freedDiskSize = if (deleted) accountedSize else 0L
+
+        mediaCacheDao.updateDownloadProgress(
+            itemId = item.itemId,
+            downloadedBytes = 0L,
+            fileSize = 0L,
+            downloadState = DownloadState.QUEUED
+        )
+        Log.d(TAG, "Evicted cached item ${item.itemId} (${item.remoteUri}) from media cache")
+        return accountedSize to freedDiskSize
+    }
+
+    private suspend fun computeEffectiveAvailableBytes(
+        initialAvailableBytes: Long,
+        reclaimedDiskBytes: Long
+    ): Long {
+        val currentAvailable = getAvailableStorageBytes()
+        val projectedAvailable = if (initialAvailableBytes <= Long.MAX_VALUE - reclaimedDiskBytes) {
+            initialAvailableBytes + reclaimedDiskBytes
+        } else {
+            Long.MAX_VALUE
+        }
+        return maxOf(currentAvailable, projectedAvailable)
+    }
+
+    private fun hasEnoughDiskSpace(availableBytes: Long, requiredBytes: Long): Boolean {
+        if (availableBytes < MIN_SAFETY_STORAGE_BYTES) {
+            return false
+        }
+        return availableBytes - MIN_SAFETY_STORAGE_BYTES >= requiredBytes
+    }
+
+    /**
      * Purges oldest unpinned media files when media cache exceeds max storage quota.
      */
     suspend fun enforceStorageLimits() {
-        try {
-            val maxSizeMB = settingsRepository.maxCacheSizeMBFlow.first()
-            val maxSizeBytes = maxSizeMB.toLong() * 1024L * 1024L
-            val targetSizeBytes = (maxSizeBytes * 8L) / 10L // Target 80% capacity
-
-            var totalCachedBytes = mediaCacheDao.getTotalCachedSizeBytes() ?: 0L
-
-            if (totalCachedBytes <= maxSizeBytes && isStorageSpaceAvailable()) {
-                return
-            }
-
-            val unpinnedLRU = mediaCacheDao.getUnpinnedCachedItemsLRU()
-
-            for (item in unpinnedLRU) {
-                if (totalCachedBytes <= targetSizeBytes && isStorageSpaceAvailable()) {
-                    break
-                }
-
-                val file = File(item.localPath)
-                val fileSize = if (file.exists()) file.length() else item.fileSize
-                if (file.exists()) {
-                    file.delete()
-                }
-
-                totalCachedBytes -= fileSize
-                mediaCacheDao.updateDownloadProgress(
-                    itemId = item.itemId,
-                    downloadedBytes = 0L,
-                    fileSize = 0L,
-                    downloadState = DownloadState.QUEUED
-                )
-                Log.d(TAG, "Evicted cached item ${item.itemId} (${item.remoteUri}) from media cache")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error enforcing storage limits", e)
-        }
+        ensureCapacityForDownload(estimatedBytes = 0L)
     }
 
     /**

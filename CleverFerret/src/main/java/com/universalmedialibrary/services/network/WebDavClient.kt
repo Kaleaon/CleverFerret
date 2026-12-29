@@ -11,7 +11,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.net.URI
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.xml.parsers.DocumentBuilderFactory
@@ -25,6 +28,14 @@ class WebDavClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient
 ) {
+    private val timedOkHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .connectTimeout(WEBDAV_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(WEBDAV_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(WEBDAV_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(WEBDAV_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
     private var baseUrl: String = ""
     private var credentials: String = ""
 
@@ -33,15 +44,20 @@ class WebDavClient @Inject constructor(
      */
     fun initialize(serverUrl: String, username: String, password: String) {
         baseUrl = serverUrl.trimEnd('/')
-        credentials = Credentials.basic(username, password)
+        credentials = if (username.isNotBlank() || password.isNotBlank()) {
+            Credentials.basic(username, password)
+        } else {
+            ""
+        }
     }
 
     /**
      * List files and directories at the given path
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun listFiles(path: String = "/"): Result<List<WebDavFile>> = withContext(Dispatchers.IO) {
         try {
-            val url = "$baseUrl${path.ensureStartsWithSlash()}"
+            val url = buildRequestUrl(path)
             
             val requestBody = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -56,14 +72,16 @@ class WebDavClient @Inject constructor(
                 </d:propfind>
             """.trimIndent().toRequestBody("application/xml".toMediaType())
             
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .method("PROPFIND", requestBody)
-                .header("Authorization", credentials)
                 .header("Depth", "1")
-                .build()
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
             
-            okHttpClient.newCall(request).execute().use { response ->
+            timedOkHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
                         Exception("WebDAV request failed: ${response.code} ${response.message}")
@@ -74,7 +92,7 @@ class WebDavClient @Inject constructor(
                     Exception("Empty response body")
                 )
                 
-                val files = parseWebDavResponse(responseBody, path)
+                val files = parseWebDavResponse(responseBody, url)
                 Result.success(files)
             }
         } catch (e: Exception) {
@@ -83,29 +101,82 @@ class WebDavClient @Inject constructor(
     }
 
     /**
-     * Download a file from WebDAV server
+     * Download a file from WebDAV server.
+     * Copies the response body into memory before closing the OkHttp response so callers
+     * always receive a readable stream.
      */
-    suspend fun downloadFile(remotePath: String): Result<InputStream> = withContext(Dispatchers.IO) {
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun downloadFile(remotePath: String): Result<InputStream> {
+        return downloadBytes(remotePath).map { ByteArrayInputStream(it) }
+    }
+
+    /**
+     * Download raw bytes from WebDAV server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun downloadBytes(remotePath: String): Result<ByteArray> = withContext(Dispatchers.IO) {
         try {
-            val url = "$baseUrl${remotePath.ensureStartsWithSlash()}"
-            
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", credentials)
-                .build()
-            
-            okHttpClient.newCall(request).execute().use { response ->
+            val url = buildRequestUrl(remotePath)
+
+            val requestBuilder = Request.Builder().url(url)
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
+
+            timedOkHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        Exception("Download failed: ${response.code} ${response.message}")
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Download failed: ${response.code} ${response.message}"
+                        )
                     )
                 }
-                
-                val inputStream = response.body?.byteStream() ?: return@withContext Result.failure(
+
+                val bytes = response.body?.bytes() ?: return@withContext Result.failure(
                     Exception("Empty response body")
                 )
-                
-                Result.success(inputStream)
+
+                Result.success(bytes)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Upload raw bytes (such as JSON sync deltas) directly to WebDAV server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun uploadBytes(
+        data: ByteArray,
+        remotePath: String,
+        contentType: String = "application/json"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val url = buildRequestUrl(remotePath)
+            val requestBody = data.toRequestBody(contentType.toMediaType())
+
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .put(requestBody)
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
+
+            timedOkHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Upload failed: ${response.code} ${response.message}"
+                        )
+                    )
+                }
+
+                Result.success(Unit)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -181,18 +252,23 @@ class WebDavClient @Inject constructor(
      */
     suspend fun createDirectory(path: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val url = "$baseUrl${path.ensureStartsWithSlash()}"
+            val url = buildRequestUrl(path)
             
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .method("MKCOL", null)
-                .header("Authorization", credentials)
-                .build()
+            if (credentials.isNotBlank()) {
+                requestBuilder.header("Authorization", credentials)
+            }
+            val request = requestBuilder.build()
             
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful && response.code != 405) { // 405 means already exists
+            timedOkHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && response.code != HTTP_METHOD_NOT_ALLOWED) { // 405 means already exists
                     return@withContext Result.failure(
-                        Exception("Create directory failed: ${response.code} ${response.message}")
+                        WebDavHttpException(
+                            statusCode = response.code,
+                            message = "Create directory failed: ${response.code} ${response.message}"
+                        )
                     )
                 }
                 
@@ -291,72 +367,93 @@ class WebDavClient @Inject constructor(
     /**
      * Parse WebDAV PROPFIND response XML
      */
-    private fun parseWebDavResponse(xml: String, requestPath: String): List<WebDavFile> {
+    private fun parseWebDavResponse(xml: String, requestUrl: String): List<WebDavFile> {
         val files = mutableListOf<WebDavFile>()
-        
+        val normalizedRequestPath = normalizeWebDavPath(requestUrl)
+
         try {
             val factory = DocumentBuilderFactory.newInstance()
             factory.isNamespaceAware = true
             val builder = factory.newDocumentBuilder()
             val document = builder.parse(xml.byteInputStream())
-            
+
             val responses = document.getElementsByTagNameNS("DAV:", "response")
-            
+
             for (i in 0 until responses.length) {
-                val response = responses.item(i) as Element
-                
-                val href = response.getElementsByTagNameNS("DAV:", "href")
-                    .item(0)?.textContent ?: continue
-                
-                // Skip the parent directory itself
-                if (href.trimEnd('/') == requestPath.trimEnd('/')) continue
-                
-                val propstat = response.getElementsByTagNameNS("DAV:", "propstat").item(0) as? Element
-                    ?: continue
-                
-                val prop = propstat.getElementsByTagNameNS("DAV:", "prop").item(0) as? Element
-                    ?: continue
-                
-                val displayName = prop.getElementsByTagNameNS("DAV:", "displayname")
-                    .item(0)?.textContent ?: href.substringAfterLast('/')
-                
-                val contentLength = prop.getElementsByTagNameNS("DAV:", "getcontentlength")
-                    .item(0)?.textContent?.toLongOrNull() ?: 0L
-                
-                val lastModified = prop.getElementsByTagNameNS("DAV:", "getlastmodified")
-                    .item(0)?.textContent ?: ""
-                
-                val resourceType = prop.getElementsByTagNameNS("DAV:", "resourcetype")
-                    .item(0) as? Element
-                
-                val isDirectory = resourceType?.getElementsByTagNameNS("DAV:", "collection")
-                    ?.length ?: 0 > 0
-                
-                val contentType = prop.getElementsByTagNameNS("DAV:", "getcontenttype")
-                    .item(0)?.textContent
-                
-                files.add(
-                    WebDavFile(
-                        name = displayName,
-                        path = href,
-                        isDirectory = isDirectory,
-                        size = contentLength,
-                        lastModified = lastModified,
-                        contentType = contentType
-                    )
-                )
+                val response = responses.item(i) as? Element ?: continue
+                parseResponseElement(response, normalizedRequestPath)?.let(files::add)
             }
         } catch (e: Exception) {
             // Return empty list on parse error
         }
-        
+
         return files
+    }
+
+    private fun normalizeWebDavPath(urlOrHref: String): String =
+        runCatching { URI(urlOrHref).path.orEmpty() }
+            .getOrDefault(urlOrHref)
+            .trimEnd('/')
+
+    private fun parseResponseElement(response: Element, normalizedRequestPath: String): WebDavFile? {
+        val href = response.getElementsByTagNameNS("DAV:", "href").item(0)?.textContent ?: return null
+        val normalizedHrefPath = normalizeWebDavPath(href)
+        if (normalizedHrefPath == normalizedRequestPath) return null
+
+        val propstat = response.getElementsByTagNameNS("DAV:", "propstat").item(0) as? Element ?: return null
+        val prop = propstat.getElementsByTagNameNS("DAV:", "prop").item(0) as? Element ?: return null
+
+        val displayName = prop.getElementsByTagNameNS("DAV:", "displayname")
+            .item(0)?.textContent?.takeIf { it.isNotBlank() }
+            ?: normalizedHrefPath.substringAfterLast('/')
+        val contentLength = prop.getElementsByTagNameNS("DAV:", "getcontentlength")
+            .item(0)?.textContent?.toLongOrNull() ?: 0L
+        val lastModified = prop.getElementsByTagNameNS("DAV:", "getlastmodified")
+            .item(0)?.textContent ?: ""
+        val resourceType = prop.getElementsByTagNameNS("DAV:", "resourcetype").item(0) as? Element
+        val isDirectory = (resourceType?.getElementsByTagNameNS("DAV:", "collection")?.length ?: 0) > 0
+        val contentType = prop.getElementsByTagNameNS("DAV:", "getcontenttype").item(0)?.textContent
+
+        return WebDavFile(
+            name = displayName,
+            path = href,
+            isDirectory = isDirectory,
+            size = contentLength,
+            lastModified = lastModified,
+            contentType = contentType
+        )
+    }
+
+    private fun buildRequestUrl(path: String): String {
+        val trimmed = path.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            return trimmed
+        }
+        val basePath = runCatching { URI(baseUrl).path.orEmpty().trimEnd('/') }.getOrDefault("")
+        if (basePath.isNotEmpty() && trimmed.startsWith(basePath)) {
+            val origin = baseUrl.removeSuffix(basePath)
+            return "$origin${trimmed.ensureStartsWithSlash()}"
+        }
+        return "$baseUrl${trimmed.ensureStartsWithSlash()}"
     }
 
     private fun String.ensureStartsWithSlash(): String {
         return if (startsWith("/")) this else "/$this"
     }
+
+    companion object {
+        private const val WEBDAV_TIMEOUT_SECONDS = 10L
+        private const val HTTP_METHOD_NOT_ALLOWED = 405
+    }
 }
+
+/**
+ * Structured HTTP error returned by WebDAV operations.
+ */
+class WebDavHttpException(
+    val statusCode: Int,
+    message: String
+) : Exception(message)
 
 /**
  * Data class representing a WebDAV file or directory

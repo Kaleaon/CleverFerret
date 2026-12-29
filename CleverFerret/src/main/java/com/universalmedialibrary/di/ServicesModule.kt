@@ -156,7 +156,8 @@ object ServicesModule {
         mediaItemDao: MediaItemDao,
         database: AppDatabase,
         calibreImportService: CalibreImportService,
-        opdsClient: OPDSClient
+        opdsClient: OPDSClient,
+        calibreSqliteBridge: com.universalmedialibrary.services.integration.calibre.CalibreSqliteBridge
     ): com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService {
         // CalibreIntegrationService(context, apiKeyRepository)
         return com.universalmedialibrary.services.integration.calibre.CalibreIntegrationService(
@@ -166,7 +167,8 @@ object ServicesModule {
             mediaItemDao = mediaItemDao,
             database = database,
             calibreImportService = calibreImportService,
-            opdsClient = opdsClient
+            opdsClient = opdsClient,
+            calibreSqliteBridge = calibreSqliteBridge
         )
     }
 
@@ -231,9 +233,22 @@ object ServicesModule {
     @Singleton
     fun provideMetadataApiService(
         apiKeyRepository: APIKeyRepository,
-        tvMazeService: com.universalmedialibrary.services.metadata.TVMazeService
+        tvMazeService: com.universalmedialibrary.services.metadata.TVMazeService,
+        centralizedApiClient: com.universalmedialibrary.services.metadata.CentralizedMetadataApiClient,
+        metadataNetworkPolicy: com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
     ): com.universalmedialibrary.services.metadata.MetadataApiService =
-        com.universalmedialibrary.services.metadata.MetadataApiService(apiKeyRepository, tvMazeService)
+        com.universalmedialibrary.services.metadata.MetadataApiService(
+            apiKeyRepository,
+            tvMazeService,
+            centralizedApiClient,
+            metadataNetworkPolicy
+        )
+
+    @Provides
+    @Singleton
+    fun provideCloudSyncTransport(
+        webDavSyncTransport: com.universalmedialibrary.services.sync.WebDavSyncTransport
+    ): com.universalmedialibrary.services.sync.CloudSyncTransport = webDavSyncTransport
 
     @Provides
     @Singleton

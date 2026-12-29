@@ -45,28 +45,14 @@ fun NavGraphBuilder.discoveryRoutes(
     onShowSnackbar: (String) -> Unit
 ) {
     composable(MediaRoutes.OPDS_BROWSER) {
-        val viewModel: OPDSViewModel = hiltViewModel()
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
-        
-        OPDSBrowserScreen(
-            state = state,
-            onCatalogClick = { catalog -> viewModel.openCatalog(catalog) },
-            onEntryClick = { entry ->
-                // Either download or show details
-                if (entry.isDownloadable) {
-                    viewModel.download(entry)
-                } else {
-                    navController.navigate(MediaRoutes.mediaDetailRoute("opds", entry.id))
-                }
-            },
-            onSearch = { query -> viewModel.search(query) },
-            onAddCatalog = { url -> viewModel.addCatalog(url) },
-            onBackClick = { 
-                if (!viewModel.navigateBack()) {
-                    navController.popBackStack()
-                }
-            }
-        )
+        UiErrorBoundary(
+            boundaryName = "OPDSBrowserBoundary",
+            onGoHome = { navController.navigate(MediaRoutes.HOME) },
+        ) {
+            com.universalmedialibrary.ui.opds.OPDSCatalogBrowserScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
     }
 
     // Legacy compatibility: canonicalize old route without a source segment.

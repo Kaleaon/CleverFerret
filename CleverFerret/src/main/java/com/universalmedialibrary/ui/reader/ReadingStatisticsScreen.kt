@@ -18,6 +18,7 @@ import com.universalmedialibrary.ui.icons.PhosphorIcons
 import com.universalmedialibrary.data.local.entity.ReadingStatistics
 import java.text.SimpleDateFormat
 import java.util.*
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * Screen showing reading statistics and progress
@@ -196,7 +197,7 @@ private fun ReadingProgressChart(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp),
+                    .minScalableHeight(120.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

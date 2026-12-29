@@ -1,6 +1,10 @@
 package com.universalmedialibrary.services.media
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -197,5 +201,68 @@ class SleepTimerManagerTest {
 
         assertEquals(0.7f, sleepTimerManager.getBaseVolume(), 0.001f)
         assertFalse(sleepTimerManager.shouldFadeOut())
+        sleepTimerManager.stopTimer()
+    }
+
+    @Test
+    fun addTime_duringActiveCountdown_persistsAcrossSubsequentTicks() {
+        val testScope = TestScope(StandardTestDispatcher())
+        val manager = SleepTimerManager(testScope)
+
+        manager.startTimer(durationMinutes = 1, fadeOut = true, onComplete = {})
+        testScope.runCurrent()
+
+        // Let 5 seconds elapse: 60 -> 55
+        testScope.advanceTimeBy(5_000L)
+        testScope.runCurrent()
+        assertEquals(55L, manager.state.value.remainingSeconds)
+
+        // Add 10 minutes (+600s): 55 -> 655
+        manager.addTime(10)
+        assertEquals(655L, manager.state.value.remainingSeconds)
+
+        // Advance 3 more seconds: 655 -> 652 (must NOT revert to 52!)
+        testScope.advanceTimeBy(3_000L)
+        testScope.runCurrent()
+        assertEquals(652L, manager.state.value.remainingSeconds)
+
+        manager.stopTimer()
+    }
+
+    @Test
+    fun addTime_duringFadeOutWindow_restoresFullBaseVolumeAndCancelsFadeOut() {
+        val testScope = TestScope(StandardTestDispatcher())
+        val manager = SleepTimerManager(testScope)
+        val volumeChanges = mutableListOf<Float>()
+
+        manager.startTimer(
+            durationMinutes = 1,
+            fadeOut = true,
+            initialBaseVolume = 0.8f,
+            onVolumeChange = { volumeChanges.add(it) },
+            onComplete = {}
+        )
+        testScope.runCurrent()
+
+        // Advance 55 seconds into the last 10-second fade-out window (remaining = 5s)
+        testScope.advanceTimeBy(55_000L)
+        testScope.runCurrent()
+        assertTrue(manager.shouldFadeOut())
+        assertEquals(5L, manager.state.value.remainingSeconds)
+        assertTrue(volumeChanges.last() < 0.8f)
+
+        // Add 10 minutes: remaining = 605s, fade-out cancelled, full baseVolume restored
+        manager.addTime(10)
+        assertFalse(manager.shouldFadeOut())
+        assertEquals(605L, manager.state.value.remainingSeconds)
+        assertEquals(0.8f, volumeChanges.last(), 0.001f)
+
+        // Subsequent tick keeps extended time without re-attenuating
+        testScope.advanceTimeBy(1_000L)
+        testScope.runCurrent()
+        assertEquals(604L, manager.state.value.remainingSeconds)
+        assertFalse(manager.shouldFadeOut())
+
+        manager.stopTimer()
     }
 }

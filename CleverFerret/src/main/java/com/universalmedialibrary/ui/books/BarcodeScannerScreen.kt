@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.integration.android.IntentIntegrator
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.cleverferret.core.designsystem.minScalableHeight
 
 /**
  * Barcode Scanner Screen
@@ -118,7 +119,7 @@ fun BarcodeScannerScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .minScalableHeight(56.dp),
                 enabled = !uiState.isSearching
             ) {
                 Icon(

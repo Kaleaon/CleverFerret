@@ -234,9 +234,9 @@ fun MediaItemDetailScreen(
                         // Progress Section
                         uiState.progress?.let { progress ->
                             ProgressSection(
-                                progress = progress.percentage,
-                                lastPosition = progress.currentPosition,
-                                totalDuration = null // Duration not stored in ReadingProgress
+                                progress = progress.normalizedPercentage(),
+                                lastPosition = progress.positionMs,
+                                totalDuration = progress.durationMs.takeIf { it > 0L }
                             )
                         }
 

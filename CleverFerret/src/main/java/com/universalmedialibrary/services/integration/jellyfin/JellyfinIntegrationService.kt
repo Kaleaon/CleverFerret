@@ -41,6 +41,17 @@ class JellyfinIntegrationService @Inject constructor(
 
     fun createApi(baseUrl: String, interceptor: okhttp3.Interceptor? = null): JellyfinApi {
         val clientBuilder = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val updatedRequest = if (request.header("X-Emby-Authorization") == null) {
+                    request.newBuilder()
+                        .header("X-Emby-Authorization", CLIENT_AUTH_HEADER)
+                        .build()
+                } else {
+                    request
+                }
+                chain.proceed(updatedRequest)
+            }
         if (interceptor != null) {
             clientBuilder.addInterceptor(interceptor)
         }
@@ -51,6 +62,11 @@ class JellyfinIntegrationService @Inject constructor(
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(JellyfinApi::class.java)
+    }
+
+    companion object {
+        private const val CLIENT_AUTH_HEADER =
+            "MediaBrowser Client=\"CleverFerret\", Device=\"Android\", DeviceId=\"CleverFerret-Android\", Version=\"1.0\""
     }
 
     override suspend fun connect(config: Map<String, String>): Boolean {

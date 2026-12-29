@@ -6,21 +6,25 @@
     "description": "Bold dramatic obsidian black with vibrant crimson accents",
     "author": "Ktheme",
     "version": "1.0.0",
-    "tags": ["metallic", "dramatic", "dark"],
+    "tags": [
+      "metallic",
+      "dramatic",
+      "dark"
+    ],
     "createdAt": "2026-02-15T20:42:39.611Z",
-    "updatedAt": "2026-02-15T20:42:39.611Z"
+    "updatedAt": "2026-11-25T00:00:00.000Z"
   },
   "darkMode": true,
   "colorScheme": {
     "error": "#FF6B6B",
     "onError": "#0A0A0A",
     "errorContainer": "#CC0000",
-    "onErrorContainer": "#FFD9D9",
+    "onErrorContainer": "#FFDADA",
     "primary": "#DC143C",
-    "onPrimary": "#0A0A0A",
+    "onPrimary": "#F5F5F5",
     "primaryContainer": "#B00F30",
-    "onPrimaryContainer": "#E5395F",
-    "secondary": "#262626",
+    "onPrimaryContainer": "#F7C2CD",
+    "secondary": "#A8505A",
     "onSecondary": "#F5F5F5",
     "secondaryContainer": "#141414",
     "onSecondaryContainer": "#F5F5F5",

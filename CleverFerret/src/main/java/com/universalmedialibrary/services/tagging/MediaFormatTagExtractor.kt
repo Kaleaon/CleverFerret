@@ -41,14 +41,20 @@ class MediaFormatTagExtractor @Inject constructor(
      * Extracts raw genre and tag strings from the media item file and returns
      * normalized, deduplicated tag strings that do not exceed 64 characters.
      */
-    suspend fun extractTags(mediaItem: MediaItem): List<String> = withContext(Dispatchers.IO) {
-        val file = File(mediaItem.filePath)
+    suspend fun extractTags(mediaItem: MediaItem): List<String> =
+        extractTags(File(mediaItem.filePath), mediaItem.mediaType)
+
+    /**
+     * Extracts raw genre and tag strings from [file] for the given [mediaType] and returns
+     * normalized, deduplicated tag strings that do not exceed 64 characters.
+     */
+    suspend fun extractTags(file: File, mediaType: String): List<String> = withContext(Dispatchers.IO) {
         if (!file.exists() || !file.canRead()) {
             return@withContext emptyList()
         }
 
         val rawTags = try {
-            when (mediaItem.mediaType.uppercase(Locale.ROOT)) {
+            when (mediaType.uppercase(Locale.ROOT)) {
                 "BOOK", "DOCUMENT" -> extractBookTags(file)
                 "COMIC" -> extractComicTags(file)
                 "MOVIE", "VIDEO" -> extractVideoTags(file)
@@ -155,7 +161,7 @@ class MediaFormatTagExtractor @Inject constructor(
             if (ParserFactory.isSupported(file.name)) {
                 val selection = ParserFactory.selectParser(file.name)
                 val doc = selection.parser.parse(file.absolutePath)
-                listOfNotNull(doc.metadata.subject)
+                doc.metadata.keywords + listOfNotNull(doc.metadata.subject)
             } else {
                 emptyList()
             }

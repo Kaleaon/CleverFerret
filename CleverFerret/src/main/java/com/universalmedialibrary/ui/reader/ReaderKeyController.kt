@@ -33,8 +33,8 @@ object ReaderKeyDispatcher {
         isAltPressed: Boolean = false
     ): ReaderKeyAction {
         return when (key) {
-            Key.DirectionRight, Key.PageDown, Key.DirectionDown -> ReaderKeyAction.NEXT_PAGE
-            Key.DirectionLeft, Key.PageUp, Key.DirectionUp -> ReaderKeyAction.PREVIOUS_PAGE
+            Key.DirectionRight, Key.PageDown, Key.DirectionDown, Key.VolumeDown -> ReaderKeyAction.NEXT_PAGE
+            Key.DirectionLeft, Key.PageUp, Key.DirectionUp, Key.VolumeUp -> ReaderKeyAction.PREVIOUS_PAGE
             Key.DirectionCenter, Key.Enter, Key.Spacebar -> ReaderKeyAction.TOGGLE_UI
             Key.M, Key.Menu, Key.Escape -> ReaderKeyAction.SHOW_MENU
             else -> ReaderKeyAction.NONE

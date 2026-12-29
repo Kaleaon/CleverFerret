@@ -4,11 +4,13 @@ import com.google.common.truth.Truth.assertThat
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
+import com.universalmedialibrary.data.local.dao.UnifiedTagDao
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
 import com.universalmedialibrary.data.local.entity.StagedMetadataCandidate
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.ui.metadata.review.MetadataReviewQueueViewModel
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +45,7 @@ class IngestionStagingGatewaysTest {
         stagedDao = FakeStagedCandidateDao()
         metadataDao = FakeMetadataDao()
         mediaItemDao = FakeMediaItemDao()
-        stagingRepository = MetadataStagingRepository(stagedDao, metadataDao, mediaItemDao, testDispatcher)
+        stagingRepository = MetadataStagingRepository(stagedDao, metadataDao, mediaItemDao, mockk(relaxed = true), testDispatcher)
         healthMonitor = SourceHealthMonitor()
         stateStore = InMemoryIncrementalStateStore()
         pipeline = IngestionPipeline(
@@ -241,6 +243,10 @@ class IngestionStagingGatewaysTest {
             return flow
         }
 
+        override fun observePendingCandidateCount(): Flow<Int> {
+            return MutableStateFlow(list.count { it.status == "PENDING" })
+        }
+
         override suspend fun getPendingCandidates(): List<StagedMetadataCandidate> {
             return list.filter { it.status == "PENDING" }
         }
@@ -363,6 +369,14 @@ class IngestionStagingGatewaysTest {
         override suspend fun getMetadataBookBatch(itemIds: List<Long>): List<com.universalmedialibrary.data.local.entity.MetadataBook> = emptyList()
         override suspend fun getAuthorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
         override suspend fun getSeriesBatch(itemIds: List<Long>): List<MetadataDao.ItemSeries> = emptyList()
+        override suspend fun getCreatorsBatch(itemIds: List<Long>): List<MetadataDao.ItemAuthor> = emptyList()
+        override suspend fun getGenresBatch(itemIds: List<Long>): List<MetadataDao.ItemGenreName> = emptyList()
+        override suspend fun getMetadataMovieBatch(
+            itemIds: List<Long>
+        ): List<com.universalmedialibrary.data.local.entity.MetadataMovie> = emptyList()
+        override suspend fun getMetadataMusicTrackBatch(
+            itemIds: List<Long>
+        ): List<com.universalmedialibrary.data.local.entity.MetadataMusicTrack> = emptyList()
 
         override suspend fun getCommonMetadataByItemId(itemId: Long): MetadataCommon? = map[itemId]
         override suspend fun getGenresForItem(itemId: Long): List<com.universalmedialibrary.data.local.entity.Genre> = emptyList()
@@ -382,11 +396,16 @@ class IngestionStagingGatewaysTest {
 
         override fun getMediaItemsForLibrary(libraryId: Long): Flow<List<MediaItem>> = MutableStateFlow(map.values.filter { it.libraryId == libraryId })
         override suspend fun getMediaItemById(itemId: Long): MediaItem? = map[itemId]
+        override suspend fun getMediaItemsByIds(itemIds: List<Long>): List<MediaItem> = itemIds.mapNotNull { map[it] }
+        override suspend fun deleteMediaItemsByIds(itemIds: List<Long>) {
+            itemIds.forEach { map.remove(it) }
+        }
         override suspend fun getMediaItemByFilePath(filePath: String): MediaItem? = map.values.find { it.filePath == filePath }
         override suspend fun getExistingFilePaths(filePaths: List<String>): List<String> = filePaths.filter { path -> map.values.any { it.filePath == path } }
         override suspend fun getItemByPath(path: String): MediaItem? = map.values.find { it.filePath == path }
         override suspend fun getItemCountForLibrary(libraryId: Long): Int = map.values.count { it.libraryId == libraryId }
         override suspend fun getMediaItemCount(): Int = map.size
+        override fun observeMediaItemCount(): Flow<Int> = MutableStateFlow(map.size)
         override fun getMediaItemsByLibrary(libraryId: Long): Flow<List<MediaItem>> = MutableStateFlow(map.values.filter { it.libraryId == libraryId })
         override suspend fun getMediaItemByPath(filePath: String): MediaItem? = map.values.find { it.filePath == filePath }
         override fun getMediaItemsByType(mediaType: String): Flow<List<MediaItem>> = MutableStateFlow(map.values.filter { it.mediaType == mediaType })
@@ -405,8 +424,6 @@ class IngestionStagingGatewaysTest {
         override suspend fun updateAvailableStatus(itemId: Long, isAvailable: Boolean) {
             map[itemId]?.let { map[itemId] = it.copy(isAvailable = isAvailable) }
         }
-        override suspend fun getMediaItemsModifiedSince(sinceTimestamp: Long): List<MediaItem> =
-            map.values.filter { it.lastModified > sinceTimestamp }
 
         override suspend fun updateDownloadInfo(itemId: Long, cachePath: String?, status: String, progress: Float) {
             map[itemId]?.let { map[itemId] = it.copy(localCachePath = cachePath, downloadStatus = status, downloadProgress = progress) }
@@ -435,10 +452,27 @@ class IngestionStagingGatewaysTest {
             isFavorite: Boolean?,
             limit: Int
         ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithoutTypeFilter(
+            query: String,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
+        override suspend fun searchMediaItemsWithTypeFilter(
+            query: String,
+            mediaTypes: List<String>,
+            minRating: Float?,
+            maxRating: Float?,
+            isFavorite: Boolean?,
+            limit: Int
+        ): List<MediaItem> = emptyList()
 
         override fun getAllMediaItemsFlow(): Flow<List<MediaItem>> = MutableStateFlow(map.values.toList())
         override suspend fun getMediaItemsWithTags(tagIds: List<Long>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun getMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getRecentMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
+        override suspend fun getFavoriteMediaItemsByTypes(mediaTypes: List<String>, limit: Int): List<MediaItem> = emptyList()
         override suspend fun insertMediaItems(mediaItems: List<MediaItem>) {
             mediaItems.forEach { map[it.itemId] = it }
         }
@@ -472,15 +506,9 @@ class IngestionStagingGatewaysTest {
                 map[item.itemId] = item.copy(isAvailable = isAvailable)
             }
         }
-        override suspend fun updateDownloadInfo(itemId: Long, cachePath: String?, status: String, progress: Float) {
-            map[itemId]?.let { map[itemId] = it.copy(localCachePath = cachePath, downloadStatus = status, downloadProgress = progress) }
+        override suspend fun updateThumbnail(itemId: Long, thumbnailPath: String?, hasThumbnail: Boolean) {
+            map[itemId]?.let { map[itemId] = it.copy(thumbnailPath = thumbnailPath, hasThumbnail = hasThumbnail) }
         }
-        override suspend fun updateDownloadStatus(itemId: Long, status: String, progress: Float) {
-            map[itemId]?.let { map[itemId] = it.copy(downloadStatus = status, downloadProgress = progress) }
-        }
-        override suspend fun getMediaItemsByDownloadStatus(status: String): List<MediaItem> =
-            map.values.filter { it.downloadStatus == status }
-        override suspend fun getItemByPathOrCachePath(path: String): MediaItem? =
-            map.values.find { it.filePath == path || it.localCachePath == path }
+        override suspend fun getPlexMediaItemsByServer(machineIdentifier: String): List<MediaItem> = emptyList()
     }
 }

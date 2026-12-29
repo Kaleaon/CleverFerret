@@ -3,12 +3,18 @@ package com.universalmedialibrary.ui.media.theme
 import android.animation.ValueAnimator
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.InfiniteRepeatableSpec
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 
 /**
  * Shared motion tokens/specs for media surfaces.
@@ -49,4 +55,58 @@ object MediaMotion {
 val LocalReduceMotion = com.universalmedialibrary.ui.theme.LocalReduceMotion
 
 @Composable
-fun isReducedMotionEnabled(): Boolean = MediaMotion.isReducedMotionEnabled()
+fun isReducedMotionEnabled(): Boolean =
+    LocalReduceMotion.current || MediaMotion.isReducedMotionEnabled()
+
+/**
+ * Reusable motion-aware infinite float animation.
+ * Returns a static [staticValue] without starting an infinite transition when [LocalReduceMotion] is active.
+ */
+@Composable
+fun rememberMotionAwareInfiniteFloat(
+    initialValue: Float,
+    targetValue: Float,
+    animationSpec: InfiniteRepeatableSpec<Float>,
+    staticValue: Float = initialValue,
+    label: String = "motionAwareFloat"
+): State<Float> {
+    if (LocalReduceMotion.current) {
+        return rememberUpdatedState(staticValue)
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = label)
+    return infiniteTransition.animateFloat(
+        initialValue = initialValue,
+        targetValue = targetValue,
+        animationSpec = animationSpec,
+        label = label
+    )
+}
+
+/**
+ * Reusable motion-aware list of infinite float animations sharing a single [rememberInfiniteTransition].
+ * Returns static [staticValue] states when [LocalReduceMotion] is active.
+ */
+@Suppress("LongParameterList")
+@Composable
+fun rememberMotionAwareInfiniteFloatList(
+    count: Int,
+    initialValue: Float,
+    targetValue: Float,
+    staticValue: Float = initialValue,
+    label: String = "motionAwareFloatList",
+    animationSpecForIndex: (Int) -> InfiniteRepeatableSpec<Float>
+): List<State<Float>> {
+    if (LocalReduceMotion.current) {
+        val staticState = rememberUpdatedState(staticValue)
+        return remember(count, staticState) { List(count) { staticState } }
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = label)
+    return List(count) { index ->
+        infiniteTransition.animateFloat(
+            initialValue = initialValue,
+            targetValue = targetValue,
+            animationSpec = animationSpecForIndex(index),
+            label = "${label}_$index"
+        )
+    }
+}

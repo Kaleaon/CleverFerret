@@ -39,19 +39,22 @@ object UniversalTagSearchModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList")
     fun provideUniversalSearchEngine(
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
         tagRepository: TagRepository,
         tagHierarchyDao: TagHierarchyDao,
-        searchHistoryDao: SearchHistoryDao
+        searchHistoryDao: SearchHistoryDao,
+        ftsSearchFacade: FtsSearchFacade
     ): UniversalSearchEngine {
         return UniversalSearchEngine(
             mediaItemDao,
             metadataDao,
             tagRepository,
             tagHierarchyDao,
-            searchHistoryDao
+            searchHistoryDao,
+            ftsSearchFacade
         )
     }
 

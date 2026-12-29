@@ -16,7 +16,6 @@
     <ID>ComplexCondition:PageEdgeDetector.kt$PageEdgeDetector$bounds.left == 0 &amp;&amp; bounds.top == 0 &amp;&amp; bounds.right == bitmap.width &amp;&amp; bounds.bottom == bitmap.height</ID>
     <ID>ComplexCondition:ReorderableState.kt$ReorderableState$item.itemIndex == draggingItemIndex || item.bottom &lt; top || item.top &gt; bottom || item.right &lt; left || item.left &gt; right</ID>
     <ID>ComplexCondition:ScannedFileItem.kt$(file.type == ScannedFileType.BOOK || file.type == ScannedFileType.MUSIC || file.type == ScannedFileType.AUDIOBOOK) &amp;&amp; file.metadata == null</ID>
-    <ID>ComplexCondition:UniversalReaderService.kt$UniversalReaderService$trimmedLine.matches(Regex("^(Chapter|CHAPTER)\\s+\\d+.*")) || trimmedLine.matches(Regex("^\\d+\\.\\s+.*")) || (trimmedLine.length &lt; 100 &amp;&amp; trimmedLine.isNotEmpty() &amp;&amp; !trimmedLine.contains('.') &amp;&amp; trimmedLine == trimmedLine.uppercase())</ID>
     <ID>ConstructorParameterNaming:AppSettingsModels.kt$AppSettings$val interface_: InterfaceSettings = InterfaceSettings()</ID>
     <ID>ConstructorParameterNaming:LibrivoxApi.kt$LibrivoxAuthor$val first_name: String? = null</ID>
     <ID>ConstructorParameterNaming:LibrivoxApi.kt$LibrivoxAuthor$val last_name: String? = null</ID>
@@ -123,7 +122,6 @@
     <ID>CyclomaticComplexMethod:ComicMetadataService.kt$ComicMetadataService$private fun parseComicInfoXml(xmlContent: String): ComicMetadata</ID>
     <ID>CyclomaticComplexMethod:ComicReaderEngine.kt$ComicReaderEngine$override suspend fun open(context: Context, source: BookSource): Result&lt;Unit&gt;</ID>
     <ID>CyclomaticComplexMethod:ComicReaderEngine.kt$ComicReaderEngine$suspend fun getPageBitmap(pageIndex: Int): Bitmap?</ID>
-    <ID>CyclomaticComplexMethod:ComicReaderScreen.kt$@Deprecated( message = "Migrated to ModernComicReaderScreen in ui.modern.reader", replaceWith = ReplaceWith( "ModernComicReaderScreen(uriString, fileName, onBack)", "com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen" ) ) @OptIn(ExperimentalMaterial3Api::class) @Composable fun ComicReaderScreen( uriString: String, fileName: String, onBack: () -&gt; Unit, settingsViewModel: SettingsViewModel = hiltViewModel(), comicReaderViewModel: ComicReaderViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:DictionaryTranslation.kt$@Composable fun QuickLookupPopup( selectedText: String, onDismiss: () -&gt; Unit, service: DictionaryService, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:DocumentReaderScreen.kt$@Composable private fun PdfReaderView(uri: Uri)</ID>
     <ID>CyclomaticComplexMethod:EPUBReaderScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EPUBReaderScreen( navController: NavController, bookUri: String, viewModel: EPUBReaderViewModel = hiltViewModel() )</ID>
@@ -180,7 +178,7 @@
     <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable private fun FileReaderScreen( fileUri: Uri, onClose: () -&gt; Unit, onOpenInApp: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:MangaLibraryRepository.kt$MangaLibraryRepository$suspend fun getFilteredLibrary(filter: LibraryFilter): List&lt;LibraryManga&gt;</ID>
     <ID>CyclomaticComplexMethod:MangaSourceService.kt$MangaSourceService$private fun parseMangaDexManga(data: JSONObject): OnlineManga</ID>
-    <ID>CyclomaticComplexMethod:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: () -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>CyclomaticComplexMethod:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: (Int) -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:MediaBadge.kt$@Composable fun MediaPosterCard( item: MediaItem, onClick: () -&gt; Unit, modifier: Modifier = Modifier, width: Dp = MediaSizes.CardMedium, showTitle: Boolean = true, showSubtitle: Boolean = true, showProgress: Boolean = true )</ID>
     <ID>CyclomaticComplexMethod:MediaBookReader.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun MediaBookReader( state: BookReaderState, onPageChange: (Int) -&gt; Unit, onChapterSelect: (BookChapter) -&gt; Unit, onBookmarkToggle: () -&gt; Unit, onAddHighlight: (HighlightInfo) -&gt; Unit, onAddAnnotation: (AnnotationInfo) -&gt; Unit, onSettingsChange: (ReaderSettings) -&gt; Unit, onTTSToggle: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:MediaButtonReceiver.kt$MediaButtonReceiver$override fun onReceive(context: Context, intent: Intent)</ID>
@@ -274,13 +272,10 @@
     <ID>CyclomaticComplexMethod:UniversalMediaLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun UniversalMediaLibraryScreen( navController: NavController, libraryId: Long = 1L, viewModel: UniversalMediaLibraryViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:UniversalMediaLibraryScreen.kt$fun MediaType.displayName(): String</ID>
     <ID>CyclomaticComplexMethod:UniversalMediaLibraryScreen.kt$fun MediaType.getIcon(): ImageVector</ID>
-    <ID>CyclomaticComplexMethod:UniversalReaderService.kt$UniversalReaderService$private fun detectChapters(content: String): List&lt;Chapter&gt;</ID>
-    <ID>CyclomaticComplexMethod:UniversalReaderService.kt$UniversalReaderService$suspend fun openDocument(mediaItem: MediaItem): Boolean</ID>
     <ID>CyclomaticComplexMethod:UniversalSearchAndDiscoveryScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun UniversalSearchAndDiscoveryScreen( navController: NavController? = null, viewModel: UniversalSearchViewModel = hiltViewModel(), onBackClick: (() -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:UniversalSearchEngine.kt$UniversalSearchEngine$private suspend fun searchMediaItems( textQuery: String, mediaTypes: List&lt;String&gt;, tagIds: List&lt;Long&gt;, filters: UniversalSearchFilters, sortBy: UniversalSortBy, sortDescending: Boolean, limit: Int, offset: Int ): List&lt;EngineSearchResult&gt;</ID>
     <ID>CyclomaticComplexMethod:UniversalTagSiteHelpers.kt$internal fun categorizeRoyalRoadTag(tagName: String): TagCategory</ID>
     <ID>CyclomaticComplexMethod:UserLibraryBackupService.kt$UserLibraryBackupService$suspend fun restoreFromBackup( backupPath: String, mergeMode: Boolean = true ): RestoreResult</ID>
-    <ID>CyclomaticComplexMethod:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:VisualizerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualizerScreen( onBack: () -&gt; Unit, onNavigateToPresets: () -&gt; Unit = {}, viewModel: VisualizerViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:VisualizerViewModel.kt$VisualizerViewModel$fun initialize()</ID>
     <ID>CyclomaticComplexMethod:WaveformGenerator.kt$WaveformGenerator$suspend fun generate( file: File, durationMsHint: Long? = null, maxSamples: Int = DEFAULT_TARGET_SAMPLES, frameDurationMs: Int = DEFAULT_FRAME_DURATION_MS ): WaveformResult?</ID>
@@ -516,7 +511,6 @@
     <ID>FunctionNaming:CollectionsScreen.kt$@Composable private fun CreateCollectionDialog( onDismiss: () -&gt; Unit, onConfirm: (String, CollectionType, String?) -&gt; Unit )</ID>
     <ID>FunctionNaming:CollectionsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CollectionsScreen( viewModel: CollectionsViewModel = hiltViewModel(), onOpenCollection: (Long) -&gt; Unit )</ID>
     <ID>FunctionNaming:CollectionsSection.kt$@Composable internal fun CollectionsSection( collections: List&lt;HomeCollection&gt;, onCollectionClick: (HomeCollection) -&gt; Unit )</ID>
-    <ID>FunctionNaming:ComicReaderScreen.kt$@Deprecated( message = "Migrated to ModernComicReaderScreen in ui.modern.reader", replaceWith = ReplaceWith( "ModernComicReaderScreen(uriString, fileName, onBack)", "com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen" ) ) @OptIn(ExperimentalMaterial3Api::class) @Composable fun ComicReaderScreen( uriString: String, fileName: String, onBack: () -&gt; Unit, settingsViewModel: SettingsViewModel = hiltViewModel(), comicReaderViewModel: ComicReaderViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:ComicReaderSettingsSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ComicReaderSettingsSheet( settings: ViewerSettings, comicSettings: ComicSettings, onDismiss: () -&gt; Unit, onSettingsChanged: (ViewerSettings) -&gt; Unit, onComicSettingsChanged: (ComicSettings) -&gt; Unit )</ID>
     <ID>FunctionNaming:ComicReaderTranslationOverlay.kt$@Composable fun ComicReaderTranslationControls( viewModel: ComicReaderTranslationViewModel = hiltViewModel(), onOpenSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:ComicReaderTranslationOverlay.kt$@Composable fun TranslationStatusBadge( isEnabled: Boolean, isLoading: Boolean, hasData: Boolean, modifier: Modifier = Modifier )</ID>
@@ -870,7 +864,7 @@
     <ID>FunctionNaming:MediaAmbientScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAmbientScreen( state: AmbientScreenState, onSoundToggle: (AmbientSound) -&gt; Unit, onVolumeChange: (AmbientSound, Float) -&gt; Unit, onPresetSelect: (AmbientPreset) -&gt; Unit, onSavePreset: (String) -&gt; Unit, onBackClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MediaAmbientScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable private fun AmbientTopBar( isPlaying: Boolean, onBackClick: () -&gt; Unit, onTimerClick: () -&gt; Unit, onSaveClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:MediaAppNavigation.kt$@Composable fun MediaAppNavHost( navController: NavHostController, onShowSnackbar: (String) -&gt; Unit, startDestination: String = MediaRoutes.HOME, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: () -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>FunctionNaming:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: (Int) -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MediaAuthScreen.kt$@Composable private fun AuthenticatedContent( username: String?, onDiscoverServers: () -&gt; Unit, onSignOut: () -&gt; Unit )</ID>
     <ID>FunctionNaming:MediaAuthScreen.kt$@Composable private fun ErrorContent( message: String, onRetry: () -&gt; Unit )</ID>
     <ID>FunctionNaming:MediaAuthScreen.kt$@Composable private fun IdleContent( onStartAuth: () -&gt; Unit, onSignInWithCredentials: (String, String) -&gt; Unit = { _, _ -&gt; } )</ID>
@@ -1269,12 +1263,6 @@
     <ID>FunctionNaming:MusicPlayerScreen.kt$@Composable private fun SecondaryControlsSection( onVolumeClick: () -&gt; Unit, onEqualizerClick: () -&gt; Unit, onShareClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MusicPlayerScreen.kt$@Composable private fun TrackInfoSection( track: TrackInfo, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MusicPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MusicPlayerScreen( onNavigateBack: () -&gt; Unit, onNavigateToQueue: () -&gt; Unit, onNavigateToAlbum: (String) -&gt; Unit, onNavigateToVisualizer: () -&gt; Unit = {}, viewModel: MusicPlayerViewModel = hiltViewModel() )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@Composable private fun ConnectionStatusCard( isConnected: Boolean, connectedDevice: NetworkDevice? )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@Composable private fun DeviceCapabilitiesRow( capabilities: DeviceCapabilities )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@Composable private fun NetworkDeviceCard( device: NetworkDevice, onConnect: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@Composable private fun NetworkFileBrowser( files: List&lt;NetworkFile&gt;, currentPath: String, onNavigateUp: () -&gt; Unit, onFileClick: (NetworkFile) -&gt; Unit, onDownloadFile: (NetworkFile) -&gt; Unit )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@Composable private fun NetworkFileRow( file: NetworkFile, onClick: () -&gt; Unit, onDownload: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:NetworkExplorerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun NetworkExplorerScreen( onNavigateBack: () -&gt; Unit, onOpenMedia: (NetworkFile) -&gt; Unit, viewModel: NetworkExplorerViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:NetworkStorageSettingsScreen.kt$@Composable private fun EmptyStorageCard(message: String)</ID>
     <ID>FunctionNaming:NetworkStorageSettingsScreen.kt$@Composable private fun NetworkStorageCard( storageName: String, storageUrl: String, storageType: String, isConnected: Boolean, onTest: () -&gt; Unit, onBrowse: () -&gt; Unit, onDelete: () -&gt; Unit )</ID>
     <ID>FunctionNaming:NetworkStorageSettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun NetworkStorageSettingsScreen( onBack: () -&gt; Unit, viewModel: NetworkStorageSettingsViewModel = hiltViewModel() )</ID>
@@ -1331,8 +1319,6 @@
     <ID>FunctionNaming:OldTimeRadioScreen.kt$@Composable private fun OTRSeriesCard( series: OTRSeries, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:OldTimeRadioScreen.kt$@Composable private fun SeriesTab( series: List&lt;OTRSeries&gt;, onNavigateToSeries: (String) -&gt; Unit )</ID>
     <ID>FunctionNaming:OldTimeRadioScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun OldTimeRadioScreen( onNavigateBack: () -&gt; Unit, onNavigateToSeries: (String) -&gt; Unit, onNavigateToEpisode: (Long) -&gt; Unit, viewModel: OldTimeRadioViewModel = hiltViewModel() )</ID>
-    <ID>FunctionNaming:OldTimeRadioSeriesDetailScreen.kt$@Composable private fun EpisodeCard( episode: OldTimeRadioEpisode, onClick: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:OldTimeRadioSeriesDetailScreen.kt$@Deprecated( message = "Migrated to ModernOldTimeRadioSeriesDetailScreen in ui.modern.radio", replaceWith = ReplaceWith( "ModernOldTimeRadioSeriesDetailScreen(seriesTitle, onNavigateBack, onNavigateToPlayer)", "com.universalmedialibrary.ui.modern.radio.ModernOldTimeRadioSeriesDetailScreen" ) ) @OptIn(ExperimentalMaterial3Api::class) @Composable fun OldTimeRadioSeriesDetailScreen( seriesTitle: String, onNavigateBack: () -&gt; Unit, onNavigateToPlayer: (Long) -&gt; Unit, viewModel: OldTimeRadioSeriesViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:OldTimeRadioShowCard.kt$@Composable internal fun OldTimeRadioShowCard( show: OldTimeRadioShow, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:OnboardingScreen.kt$@Composable private fun OnboardingPage( page: OnboardingPageData, isPermissionPage: Boolean = false, hasStoragePermission: Boolean = false, onRequestPermission: () -&gt; Unit = {} )</ID>
     <ID>FunctionNaming:OnboardingScreen.kt$@Composable private fun OnboardingPageContent( icon: ImageVector, iconColor: Color, title: String, description: String, content: @Composable () -&gt; Unit )</ID>
@@ -1808,25 +1794,15 @@
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@Composable private fun EditTagDialog( tag: UnifiedTag, categories: List&lt;TagCategory&gt;, currentCategoryIds: List&lt;Long&gt;, onDismiss: () -&gt; Unit, onSave: (UnifiedTag, List&lt;Long&gt;) -&gt; Unit )</ID>
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@Composable private fun TagRow( tag: UnifiedTag, onEdit: () -&gt; Unit, onDelete: () -&gt; Unit, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UniversalTagManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalTagManagerScreen( navController: NavController, viewModel: UniversalTagManagerViewModel = hiltViewModel() )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun EnhancedVideoControls( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun ErrorOverlay( error: String, onRetry: () -&gt; Unit, onSwitchPlayer: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun ExoPlayerView( playerView: PlayerView?, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun PlayerInfoOverlay( playerState: UniversalPlayerState, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun SystemPlayerView( videoUri: Uri, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@Composable private fun VLCPlayerView( vlcVideoLayout: Any?, // VLCVideoLayout?, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:UniversalVideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalVideoPlayerScreen( videoUri: Uri, viewModel: UniversalVideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:UpdateItem.kt$@Composable internal fun UpdateItem( update: WebFictionUpdate, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UrlImportDialog.kt$@Composable internal fun UrlImportDialog( url: String, onUrlChange: (String) -&gt; Unit, onDismiss: () -&gt; Unit, onImport: () -&gt; Unit )</ID>
     <ID>FunctionNaming:UserFeedback.kt$@Composable fun UserFeedbackSnackbarHost( hostState: SnackbarHostState, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VerticalIndicator.kt$@Composable internal fun VerticalIndicator( icon: androidx.compose.ui.graphics.vector.ImageVector, level: Float )</ID>
     <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun BottomControlsBar( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
-    <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun EnhancedVideoControls( playerState: com.universalmedialibrary.ui.player.UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VideoControlsComponents.kt$@Composable fun TopControlsBar( title: String, currentChapter: String?, onBack: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit )</ID>
     <ID>FunctionNaming:VideoLibraryScreen.kt$@Composable private fun VideoCard( video: VideoItem, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:VideoLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VideoLibraryScreen( navController: NavController, viewModel: VideoLibraryViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:VideoPlayerBottomBar.kt$@Composable internal fun VideoPlayerBottomBar( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
-    <ID>FunctionNaming:VideoPlayerScreen.kt$@Composable fun VideoPlayerScreen( videoId: Long, onBack: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>FunctionNaming:VideoPlayerTopBar.kt$@Composable internal fun VideoPlayerTopBar( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:VisualControls.kt$@Composable private fun BrightnessControl( brightness: Float, onBrightnessChange: (Float) -&gt; Unit )</ID>
     <ID>FunctionNaming:VisualControls.kt$@Composable private fun ColorTemperatureControl( temperature: Float, onTemperatureChange: (Float) -&gt; Unit )</ID>
@@ -2070,7 +2046,6 @@
     <ID>LongMethod:ComicInfoParser.kt$ComicInfoParser$fun parse(inputStream: InputStream): ComicInfo</ID>
     <ID>LongMethod:ComicMetadataService.kt$ComicMetadataService$private fun parseComicInfoXml(xmlContent: String): ComicMetadata</ID>
     <ID>LongMethod:ComicReaderEngine.kt$ComicReaderEngine$override suspend fun open(context: Context, source: BookSource): Result&lt;Unit&gt;</ID>
-    <ID>LongMethod:ComicReaderScreen.kt$@Deprecated( message = "Migrated to ModernComicReaderScreen in ui.modern.reader", replaceWith = ReplaceWith( "ModernComicReaderScreen(uriString, fileName, onBack)", "com.universalmedialibrary.ui.modern.reader.ModernComicReaderScreen" ) ) @OptIn(ExperimentalMaterial3Api::class) @Composable fun ComicReaderScreen( uriString: String, fileName: String, onBack: () -&gt; Unit, settingsViewModel: SettingsViewModel = hiltViewModel(), comicReaderViewModel: ComicReaderViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:ComicReaderSettingsSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ComicReaderSettingsSheet( settings: ViewerSettings, comicSettings: ComicSettings, onDismiss: () -&gt; Unit, onSettingsChanged: (ViewerSettings) -&gt; Unit, onComicSettingsChanged: (ComicSettings) -&gt; Unit )</ID>
     <ID>LongMethod:ComicReaderTranslationOverlay.kt$@Composable fun ComicReaderTranslationControls( viewModel: ComicReaderTranslationViewModel = hiltViewModel(), onOpenSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ComicReaderViewModel.kt$ComicReaderViewModel$fun loadComic(context: Context, comicPath: String, comicId: Long, geminiApiKey: String? = null)</ID>
@@ -2273,7 +2248,7 @@
     <ID>LongMethod:MangaSourceService.kt$MangaSourceService$private fun parseMangaDexManga(data: JSONObject): OnlineManga</ID>
     <ID>LongMethod:MediaAmbientScreen.kt$@Composable private fun AmbientNowPlayingBar( activeSounds: List&lt;AmbientSound&gt;, masterVolume: Float, onMasterVolumeChange: (Float) -&gt; Unit, onStopAll: () -&gt; Unit )</ID>
     <ID>LongMethod:MediaAmbientScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAmbientScreen( state: AmbientScreenState, onSoundToggle: (AmbientSound) -&gt; Unit, onVolumeChange: (AmbientSound, Float) -&gt; Unit, onPresetSelect: (AmbientPreset) -&gt; Unit, onSavePreset: (String) -&gt; Unit, onBackClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: () -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>LongMethod:MediaAudioPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAudioPlayerScreen( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: (Int) -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MediaAuthScreen.kt$@Composable private fun IdleContent( onStartAuth: () -&gt; Unit, onSignInWithCredentials: (String, String) -&gt; Unit = { _, _ -&gt; } )</ID>
     <ID>LongMethod:MediaAuthScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MediaAuthScreen( navController: NavController, viewModel: MediaAuthViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:MediaBadge.kt$@Composable fun MediaPosterCard( item: MediaItem, onClick: () -&gt; Unit, modifier: Modifier = Modifier, width: Dp = MediaSizes.CardMedium, showTitle: Boolean = true, showSubtitle: Boolean = true, showProgress: Boolean = true )</ID>
@@ -2402,7 +2377,6 @@
     <ID>LongMethod:MultiRoomAudioScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MultiRoomAudioScreen( onBack: () -&gt; Unit, onOpenRoomChat: (String) -&gt; Unit = {}, viewModel: MultiRoomAudioViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:MusicLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MusicLibraryScreen( navController: NavController, viewModel: MusicLibraryViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:MusicLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun MusicLibraryScreen( state: MusicLibraryState, onArtistClick: (MusicArtist) -&gt; Unit, onAlbumClick: (MusicAlbum) -&gt; Unit, onTrackClick: (MusicTrack) -&gt; Unit, onPlaylistClick: (MusicPlaylist) -&gt; Unit, onShuffleAll: () -&gt; Unit, onBackClick: () -&gt; Unit, onSearchClick: () -&gt; Unit, onPlayPause: () -&gt; Unit = {}, onSkipPrevious: () -&gt; Unit = {}, onSkipNext: () -&gt; Unit = {}, onOpenNowPlaying: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:MusicLibraryViewModel.kt$MusicLibraryViewModel$private fun scanMusicFromMediaStore(): List&lt;Track&gt;</ID>
     <ID>LongMethod:MusicNotationDisplay.kt$@Composable private fun StaffDisplay( notes: List&lt;MidiNote&gt;, timeSignature: String, keySignature: String?, zoomLevel: Float, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MusicNotationDisplay.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MusicNotationDisplay( midiFile: MidiFile, notes: List&lt;MidiNote&gt;, onBack: () -&gt; Unit )</ID>
     <ID>LongMethod:MusicPlayerScreen.kt$@Composable private fun ControlButtonsSection( isPlaying: Boolean, playlistMode: PlaylistMode, canSkipPrevious: Boolean, canSkipNext: Boolean, onPlayPause: () -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onToggleMode: () -&gt; Unit, isFavorite: Boolean = false, onToggleFavorite: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
@@ -2410,7 +2384,6 @@
     <ID>LongMethod:MusicRepository.kt$MusicRepository$private fun scanMusicFromMediaStore(): List&lt;Track&gt;</ID>
     <ID>LongMethod:MusicTagService.kt$MusicTagService$suspend fun suggestTagsForTrack(track: Track): TagSuggestionResult</ID>
     <ID>LongMethod:NavigationSection.kt$fun LazyListScope.navigationSection( uiState: SettingsUiState, viewModel: SettingsViewModel, navController: androidx.navigation.NavController, availableBottomItems: List&lt;NavigationItem&gt; = NavigationItems.items )</ID>
-    <ID>LongMethod:NetworkExplorerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun NetworkExplorerScreen( onNavigateBack: () -&gt; Unit, onOpenMedia: (NetworkFile) -&gt; Unit, viewModel: NetworkExplorerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:NetworkStorageSettingsScreen.kt$@Composable private fun NetworkStorageCard( storageName: String, storageUrl: String, storageType: String, isConnected: Boolean, onTest: () -&gt; Unit, onBrowse: () -&gt; Unit, onDelete: () -&gt; Unit )</ID>
     <ID>LongMethod:NetworkStorageSettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun NetworkStorageSettingsScreen( onBack: () -&gt; Unit, viewModel: NetworkStorageSettingsViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:NetworkStorageSettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable private fun AddNetworkStorageDialog( storageType: StorageType, onStorageTypeChange: (StorageType) -&gt; Unit, onDismiss: () -&gt; Unit, onAdd: (name: String, server: String, share: String, domain: String, username: String, password: String, port: Int) -&gt; Unit )</ID>
@@ -2437,7 +2410,6 @@
     <ID>LongMethod:OfflineBufferingWorker.kt$OfflineBufferingWorker$override suspend fun doWork(): Result</ID>
     <ID>LongMethod:OldTimeRadioImportService.kt$OldTimeRadioImportService$suspend fun importFeaturedEpisodes( limit: Int = 40, chunkSize: Int = 250, onProgress: (inserted: Int, total: Int) -&gt; Unit = { _, _ -&gt; } ): ImportResult</ID>
     <ID>LongMethod:OldTimeRadioScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun OldTimeRadioScreen( onNavigateBack: () -&gt; Unit, onNavigateToSeries: (String) -&gt; Unit, onNavigateToEpisode: (Long) -&gt; Unit, viewModel: OldTimeRadioViewModel = hiltViewModel() )</ID>
-    <ID>LongMethod:OldTimeRadioSeriesDetailScreen.kt$@Composable private fun EpisodeCard( episode: OldTimeRadioEpisode, onClick: () -&gt; Unit )</ID>
     <ID>LongMethod:OnboardingScreen.kt$@Composable private fun OnboardingPage( page: OnboardingPageData, isPermissionPage: Boolean = false, hasStoragePermission: Boolean = false, onRequestPermission: () -&gt; Unit = {} )</ID>
     <ID>LongMethod:OnboardingScreen.kt$@Composable private fun ReadyPage( hasStoragePermissions: Boolean, totalMediaItems: Int, isScanDispatched: Boolean, onTriggerScan: () -&gt; Unit )</ID>
     <ID>LongMethod:OnboardingScreen.kt$@Composable private fun StoragePage( permissionState: PermissionState, onPermissionRequested: () -&gt; Unit )</ID>
@@ -2628,7 +2600,6 @@
     <ID>LongMethod:UniversalMediaLibraryScreen.kt$@Composable fun MediaItemCard( item: MediaItemWithMetadata, onClick: () -&gt; Unit, onToggleFavorite: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:UniversalMediaLibraryScreen.kt$@Composable private fun ScanBanner( progress: MediaScannerService.ScanProgress, onCancel: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:UniversalMediaLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun UniversalMediaLibraryScreen( navController: NavController, libraryId: Long = 1L, viewModel: UniversalMediaLibraryViewModel = hiltViewModel() )</ID>
-    <ID>LongMethod:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$private fun buildMediaNotification( channelId: String, mediaSession: MediaSessionCompat, title: String, subtitle: String, description: String?, artwork: Bitmap?, isPlaying: Boolean, showNext: Boolean, showPrev: Boolean, showRewind: Boolean, showForward: Boolean, contentIntent: PendingIntent ): Notification</ID>
     <ID>LongMethod:UniversalSearchAndDiscoveryScreen.kt$@Composable private fun LibraryResultCard(item: MediaItemWithMetadata, onClick: () -&gt; Unit)</ID>
     <ID>LongMethod:UniversalSearchAndDiscoveryScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun UniversalSearchAndDiscoveryScreen( navController: NavController? = null, viewModel: UniversalSearchViewModel = hiltViewModel(), onBackClick: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:UniversalTagBrowserScreen.kt$@Composable private fun TagBrowsingContent( uiState: UniversalTagBrowserUiState, viewModel: UniversalTagBrowserViewModel )</ID>
@@ -2643,8 +2614,6 @@
     <ID>LongMethod:UniversalTagManagerScreen.kt$@Composable private fun TagRow( tag: UnifiedTag, onEdit: () -&gt; Unit, onDelete: () -&gt; Unit, onClick: () -&gt; Unit )</ID>
     <ID>LongMethod:UniversalTagManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalTagManagerScreen( navController: NavController, viewModel: UniversalTagManagerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:UniversalTagSiteHelpers2.kt$internal suspend fun browseScribbleHubByTags(criteria: StorySearchCriteria): Result&lt;StorySearchResult&gt;</ID>
-    <ID>LongMethod:UniversalVideoPlayerScreen.kt$@Composable private fun EnhancedVideoControls( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:UniversalVideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun UniversalVideoPlayerScreen( videoUri: Uri, viewModel: UniversalVideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:UpdateItem.kt$@Composable internal fun UpdateItem( update: WebFictionUpdate, onClick: () -&gt; Unit )</ID>
     <ID>LongMethod:UserLibraryBackupService.kt$UserLibraryBackupService$suspend fun restoreFromBackup( backupPath: String, mergeMode: Boolean = true ): RestoreResult</ID>
     <ID>LongMethod:VideoControlsComponents.kt$@Composable fun BottomControlsBar( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
@@ -2652,7 +2621,6 @@
     <ID>LongMethod:VideoLibraryScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VideoLibraryScreen( navController: NavController, viewModel: VideoLibraryViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:VideoLibraryViewModel.kt$VideoLibraryViewModel$fun scanVideos()</ID>
     <ID>LongMethod:VideoPlayerBottomBar.kt$@Composable internal fun VideoPlayerBottomBar( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:VideoPlayerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class) @Composable fun VideoPlayerScreen( videoFilePath: String, onBack: () -&gt; Unit, viewModel: VideoPlayerViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:VideoPlayerTopBar.kt$@Composable internal fun VideoPlayerTopBar( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:VisualControls.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualControlsPanel( visualSettings: VisualSettings, onSettingsChanged: (VisualSettings) -&gt; Unit, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:VisualizerScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun VisualizerScreen( onBack: () -&gt; Unit, onNavigateToPresets: () -&gt; Unit = {}, viewModel: VisualizerViewModel = hiltViewModel() )</ID>
@@ -2774,7 +2742,7 @@
     <ID>LongParameterList:MaintenanceViewModel.kt$MaintenanceViewModel$( private val repository: MaintenanceRepository, private val duplicateDetectionService: DuplicateDetectionService, private val metadataService: RealMetadataService, private val thumbnailService: ThumbnailService, private val fileChangeScanner: FileChangeScanner, private val mediaRepository: MediaRepository, private val libraryRepository: LibraryRepository )</ID>
     <ID>LongParameterList:MangaExploreScreen.kt$( popularManga: List&lt;OnlineManga&gt;, latestManga: List&lt;OnlineManga&gt;, onMangaClick: (OnlineManga) -&gt; Unit, onSeeAllPopular: () -&gt; Unit, onSeeAllLatest: () -&gt; Unit, isLoading: Boolean )</ID>
     <ID>LongParameterList:MediaAmbientScreen.kt$( state: AmbientScreenState, onSoundToggle: (AmbientSound) -&gt; Unit, onVolumeChange: (AmbientSound, Float) -&gt; Unit, onPresetSelect: (AmbientPreset) -&gt; Unit, onSavePreset: (String) -&gt; Unit, onBackClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongParameterList:MediaAudioPlayerScreen.kt$( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: () -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>LongParameterList:MediaAudioPlayerScreen.kt$( state: AudioPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Float) -&gt; Unit, onSkipPrevious: () -&gt; Unit, onSkipNext: () -&gt; Unit, onRewind: () -&gt; Unit, onFastForward: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onShuffleToggle: () -&gt; Unit, onRepeatToggle: () -&gt; Unit, onSleepTimer: (Int) -&gt; Unit, onQueueOpen: () -&gt; Unit, onChaptersOpen: () -&gt; Unit, onCastClick: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:MediaBadge.kt$( item: MediaItem, onClick: () -&gt; Unit, modifier: Modifier = Modifier, width: Dp = MediaSizes.CardMedium, showTitle: Boolean = true, showSubtitle: Boolean = true, showProgress: Boolean = true )</ID>
     <ID>LongParameterList:MediaBookReader.kt$( state: BookReaderState, onPageChange: (Int) -&gt; Unit, onChapterSelect: (BookChapter) -&gt; Unit, onBookmarkToggle: () -&gt; Unit, onAddHighlight: (HighlightInfo) -&gt; Unit, onAddAnnotation: (AnnotationInfo) -&gt; Unit, onSettingsChange: (ReaderSettings) -&gt; Unit, onTTSToggle: () -&gt; Unit, onClose: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:MediaCacheManager.kt$MediaCacheManager$( itemId: Long, remoteUri: String, downloadUrl: String, fileName: String = "media", fileExtension: String = "", priority: String = DownloadPriority.NORMAL )</ID>
@@ -2973,18 +2941,11 @@
     <ID>LongParameterList:UnifiedPlaybackQueueManager.kt$UnifiedPlaybackQueueManager$( isPlaying: Boolean = _playbackState.value.isPlaying, isPaused: Boolean = _playbackState.value.isPaused, isBuffering: Boolean = _playbackState.value.isBuffering, hasEnded: Boolean = _playbackState.value.hasEnded, currentPositionMs: Long = _playbackState.value.currentPositionMs, duration: Long = _playbackState.value.duration, playbackSpeed: Float = _playbackState.value.playbackSpeed, error: String? = null )</ID>
     <ID>LongParameterList:UnifiedReaderService.kt$UnifiedReaderService$( @ApplicationContext private val context: Context, private val readiumEpubService: ReadiumEpubService, private val readiumPdfService: ReadiumPdfService, private val readiumAudiobookService: ReadiumAudiobookService, private val geminiComicService: GeminiComicService, private val audioPlaybackManager: AudioPlaybackManager, private val formatRegistry: FormatRegistry, private val plexVirtualUriResolver: com.universalmedialibrary.services.plex.PlexVirtualUriResolver? = null )</ID>
     <ID>LongParameterList:UnifiedThemeSystem.kt$( theme: CleverFerretTheme = CleverFerretTheme.NAVY_GOLD, darkTheme: Boolean = isSystemInDarkTheme(), enableGeometricPatterns: Boolean = true, enableMetallicShimmer: Boolean = true, enableCrystalGlow: Boolean = true, content: @Composable () -&gt; Unit )</ID>
-    <ID>LongParameterList:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( channelId: String, mediaSession: MediaSessionCompat, title: String, subtitle: String, description: String?, artwork: Bitmap?, isPlaying: Boolean, showNext: Boolean, showPrev: Boolean, showRewind: Boolean, showForward: Boolean, contentIntent: PendingIntent )</ID>
-    <ID>LongParameterList:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( mediaSession: MediaSessionCompat, bookTitle: String, author: String, chapter: String, coverArt: Bitmap? = null, isPlaying: Boolean, playbackSpeed: Float = 1.0f )</ID>
-    <ID>LongParameterList:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( mediaSession: MediaSessionCompat, podcastTitle: String, episodeTitle: String, duration: String, coverArt: Bitmap? = null, isPlaying: Boolean, playbackSpeed: Float = 1.0f )</ID>
-    <ID>LongParameterList:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( mediaSession: MediaSessionCompat, stationName: String, genre: String, nowPlaying: String?, stationLogo: Bitmap? = null, isPlaying: Boolean )</ID>
-    <ID>LongParameterList:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( mediaSession: MediaSessionCompat, title: String, artist: String, album: String? = null, albumArt: Bitmap? = null, isPlaying: Boolean )</ID>
     <ID>LongParameterList:UniversalSearchEngine.kt$UniversalSearchEngine$( textQuery: String, mediaTypes: List&lt;String&gt;, tagIds: List&lt;Long&gt;, filters: UniversalSearchFilters, sortBy: UniversalSortBy, sortDescending: Boolean, limit: Int, offset: Int )</ID>
     <ID>LongParameterList:UniversalTagBrowserScreen.kt$( category: TagCategory, tags: List&lt;WebFictionTag&gt;, selectedTags: List&lt;String&gt;, isExpanded: Boolean, onToggleExpand: () -&gt; Unit, onTagToggle: (String) -&gt; Unit )</ID>
     <ID>LongParameterList:UniversalTagBrowserViewModel.kt$UniversalTagBrowserViewModel$( throwable: Throwable, fallbackTitle: String, fallbackRating: String?, mediaType: String?, tags: List&lt;String&gt;, retry: () -&gt; Unit )</ID>
     <ID>LongParameterList:UniversalTagSearchModule.kt$UniversalTagSearchModule$( smartCollectionEngine: SmartCollectionEngine, tagRepository: TagRepository, tagHierarchyDao: TagHierarchyDao, smartCollectionDao: SmartCollectionDao, mediaItemDao: MediaItemDao, metadataDao: MetadataDao )</ID>
-    <ID>LongParameterList:UniversalVideoPlayerScreen.kt$( playerState: UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoControlsComponents.kt$( isPlaying: Boolean, currentPosition: Long, duration: Long, playbackSpeed: Float, volume: Float, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onRewind: () -&gt; Unit, onForward: () -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onFullscreen: () -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitles: () -&gt; Unit, onAudioTracks: () -&gt; Unit, onChapters: (() -&gt; Unit)? = null )</ID>
-    <ID>LongParameterList:VideoControlsComponents.kt$( playerState: com.universalmedialibrary.ui.player.UniversalPlayerState, onPlayPause: () -&gt; Unit, onSeek: (Long) -&gt; Unit, onVolumeChange: (Float) -&gt; Unit, onSpeedChange: (Float) -&gt; Unit, onSubtitleToggle: () -&gt; Unit, onAudioTrackChange: (Int) -&gt; Unit, onFullscreenToggle: () -&gt; Unit, onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoControlsComponents.kt$( title: String, currentChapter: String?, onBack: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit )</ID>
     <ID>LongParameterList:VideoPlayerBottomBar.kt$( currentPosition: Long, duration: Long, bufferedPosition: Long, chapters: List&lt;VideoChapter&gt;, onSeek: (Long) -&gt; Unit, onSubtitles: () -&gt; Unit, onQuality: () -&gt; Unit, onEpisodes: (() -&gt; Unit)?, hasSubtitles: Boolean, currentSubtitle: SubtitleTrack?, currentQuality: VideoQuality, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:VideoPlayerTopBar.kt$( title: String, subtitle: String?, isCasting: Boolean, onClose: () -&gt; Unit, onCast: () -&gt; Unit, onPip: () -&gt; Unit, onSettings: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
@@ -3005,7 +2966,6 @@
     <ID>LoopWithTooManyJumpStatements:JellyfinSyncService.kt$JellyfinSyncService$for</ID>
     <ID>LoopWithTooManyJumpStatements:LocalLLMProvider.kt$LocalLLMProvider$while</ID>
     <ID>LoopWithTooManyJumpStatements:MangaTrackingManager.kt$MangaTrackingManager$for</ID>
-    <ID>LoopWithTooManyJumpStatements:MediaScanningService.kt$MediaScanningService$for</ID>
     <ID>LoopWithTooManyJumpStatements:MetadataExtractor.kt$MetadataExtractor$for</ID>
     <ID>LoopWithTooManyJumpStatements:OpenRouterProvider.kt$OpenRouterProvider$while</ID>
     <ID>LoopWithTooManyJumpStatements:PdfOcrIndexingWorker.kt$PdfOcrIndexingWorker$for</ID>
@@ -3669,8 +3629,6 @@
     <ID>MagicNumber:ComicArchiveUtils.kt$ComicArchiveUtils$5</ID>
     <ID>MagicNumber:ComicArchiveUtils.kt$ComicArchiveUtils$60</ID>
     <ID>MagicNumber:ComicMetadataService.kt$ComicMetadataService$3</ID>
-    <ID>MagicNumber:ComicReaderScreen.kt$0.35f</ID>
-    <ID>MagicNumber:ComicReaderScreen.kt$0.65f</ID>
     <ID>MagicNumber:ComicReaderWidget.kt$ComicReaderWidget.Companion$62</ID>
     <ID>MagicNumber:ComicTranslationApiKeyManager.kt$ComicTranslationApiKeyManager$10</ID>
     <ID>MagicNumber:ComicTranslationOverlayCanvas.kt$0.4f</ID>
@@ -5739,8 +5697,6 @@
     <ID>MagicNumber:UnifiedTagIndexingListener.kt$UnifiedTagIndexingListener$10</ID>
     <ID>MagicNumber:UniversalMediaLibraryScreen.kt$0.7f</ID>
     <ID>MagicNumber:UniversalMediaLibraryViewModel.kt$UniversalMediaLibraryViewModel$50</ID>
-    <ID>MagicNumber:UniversalReaderService.kt$UniversalReaderService$50</ID>
-    <ID>MagicNumber:UniversalReaderService.kt$UniversalReaderService$5000</ID>
     <ID>MagicNumber:UniversalSearchAndDiscoveryScreen.kt$12</ID>
     <ID>MagicNumber:UniversalSearchEngine.kt$UniversalSearchEngine$10</ID>
     <ID>MagicNumber:UniversalSearchEngine.kt$UniversalSearchEngine$10f</ID>
@@ -5764,11 +5720,6 @@
     <ID>MagicNumber:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$5</ID>
     <ID>MagicNumber:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$6</ID>
     <ID>MagicNumber:UniversalTagSiteHelpers2.kt$50</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$0.5f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$0.75f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$1.25f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$1.5f</ID>
-    <ID>MagicNumber:UniversalVideoPlayerScreen.kt$3</ID>
     <ID>MagicNumber:UserLibraryBackupService.kt$UserLibraryBackupService$1024</ID>
     <ID>MagicNumber:UtilityIcons.kt$10.0f</ID>
     <ID>MagicNumber:UtilityIcons.kt$10.34f</ID>
@@ -5870,12 +5821,7 @@
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$512</ID>
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$65535</ID>
     <ID>MagicNumber:ValidationUtils.kt$ValidationUtils$8</ID>
-    <ID>MagicNumber:VideoControlsComponents.kt$10_000</ID>
     <ID>MagicNumber:VideoLibraryScreen.kt$60</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$0.8f</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$10000</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$10000L</ID>
-    <ID>MagicNumber:VideoPlayerScreen.kt$3000</ID>
     <ID>MagicNumber:VideoPlayerWidget.kt$VideoPlayerWidget.Companion$63</ID>
     <ID>MagicNumber:VisualControls.kt$0xFF263238</ID>
     <ID>MagicNumber:VisualControls.kt$0xFF3E2723</ID>
@@ -6023,7 +5969,6 @@
     <ID>MaxLineLength:ComicDataServiceTest.kt$ComicDataServiceTest$ComicTranslation(id = 1L, panelId = 101L, comicId = comicId, pageNumber = 1, bubbleX = 10f, bubbleY = 10f, bubbleWidth = 30f, bubbleHeight = 20f, originalText = "Hello", detectedLanguage = "en", translatedText = "Hola")</ID>
     <ID>MaxLineLength:ComicDataServiceTest.kt$ComicDataServiceTest$ComicTranslation(id = 2L, panelId = 102L, comicId = comicId, pageNumber = 1, bubbleX = 110f, bubbleY = 10f, bubbleWidth = 30f, bubbleHeight = 20f, originalText = "World", detectedLanguage = "en", translatedText = "Mundo")</ID>
     <ID>MaxLineLength:ComicDataServiceTest.kt$ComicDataServiceTest$ComicTranslation(id = 3L, panelId = 201L, comicId = comicId, pageNumber = 2, bubbleX = 10f, bubbleY = 10f, bubbleWidth = 40f, bubbleHeight = 30f, originalText = "End", detectedLanguage = "en", translatedText = "Fin")</ID>
-    <ID>MaxLineLength:ComicReaderScreen.kt$val entries = zip.entries().toList().filter { !it.isDirectory &amp;&amp; it.name.matches(Regex(".*\\.(png|jpe?g|webp|bmp)", RegexOption.IGNORE_CASE)) }</ID>
     <ID>MaxLineLength:ComicReaderViewModel.kt$ComicReaderViewModel$.</ID>
     <ID>MaxLineLength:ComicTranslationCacheDao.kt$ComicTranslationCacheDao$@Query("DELETE FROM comic_translation_cache WHERE pageId IN (SELECT pageId FROM comic_translation_cache ORDER BY cachedAt ASC LIMIT :count)")</ID>
     <ID>MaxLineLength:ComicTranslationSettingsScreen.kt$"Configure your Gemini API key to enable AI-powered comic translation. Translation runs on-device using Google ML Kit - no additional API key needed!"</ID>
@@ -6402,7 +6347,6 @@
     <ID>MaxLineLength:UniversalSearchAndDiscoveryScreen.kt$navController?.navigate(MediaRoutes.mediaDetailRoute(item.mediaItem.mediaType, item.mediaItem.itemId.toString()))</ID>
     <ID>MaxLineLength:UniversalSearchViewModel.kt$UniversalSearchViewModel$mediaTypes = if (typeFilter != "ALL" &amp;&amp; typeFilter != "WEB_FICTION" &amp;&amp; typeFilter != "TAGS") listOf(typeFilter) else emptyList()</ID>
     <ID>MaxLineLength:UniversalTagExplorerScreen.kt$text = "${uiState.totalCount} tags ${uiState.selectedMediaType?.let { "• ${mediaTypeLabel(it)}" } ?: ""}".trim()</ID>
-    <ID>MaxLineLength:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$safeInvoke(vlcPlayer, "attachViews", arrayOf(layoutClass, Any::class.java, Boolean::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!), layout, null, false, false)</ID>
     <ID>MaxLineLength:VisualizerScreen.kt$text = "CleverFerret needs microphone permission to analyze your current audio playback and render live visualizations. We never record or store your audio."</ID>
     <ID>MaxLineLength:WebFictionService.kt$WebFictionService$ingestionPipeline</ID>
     <ID>MaxLineLength:WebFictionUrlHelpers.kt$"Unsupported site. Use AO3, FanFiction.Net, Royal Road, WebNovel, Wattpad, Scribble Hub, FimFiction, or supported adult-source domains."</ID>
@@ -6446,7 +6390,6 @@
     <ID>NestedBlockDepth:ComicInfoHandler.kt$ComicInfoHandler$fun writeToCBZ(cbzPath: String, comicInfo: ComicInfo)</ID>
     <ID>NestedBlockDepth:ComicInfoHandler.kt$ComicInfoHandler$private fun parseComicInfo(xml: String): ComicInfo</ID>
     <ID>NestedBlockDepth:ComicInfoParser.kt$ComicInfoParser$fun parse(inputStream: InputStream): ComicInfo</ID>
-    <ID>NestedBlockDepth:ComicReaderScreen.kt$private fun extractCbzImages(context: android.content.Context, uri: Uri): ExtractedComic</ID>
     <ID>NestedBlockDepth:DocParser.kt$DocParser$private fun extractStructure(document: HWPFDocument, content: String): DocumentStructure</ID>
     <ID>NestedBlockDepth:DragGesture.kt$internal suspend fun AwaitPointerEventScope.awaitPointerSlopOrCancellation( pointerId: PointerId, pointerType: PointerType, onPointerSlopReached: (change: PointerInputChange, overSlop: Offset) -&gt; Unit ): PointerInputChange?</ID>
     <ID>NestedBlockDepth:EmbySyncService.kt$EmbySyncService$suspend fun authenticateServer( serverUrl: String, username: String, password: String ): Result&lt;EmbyServer&gt;</ID>
@@ -6465,12 +6408,10 @@
     <ID>NestedBlockDepth:MediaFormatTagExtractor.kt$MediaFormatTagExtractor$private fun findEpubOpfEntry(zip: ZipFile): java.util.zip.ZipEntry?</ID>
     <ID>NestedBlockDepth:MediaScannerHelpers.kt$internal fun countEligibleFiles( directory: File, settings: ResolvedScanSettings? ): Int</ID>
     <ID>NestedBlockDepth:MediaScannerService.kt$MediaScannerService$internal suspend fun scanDirectory( directory: File, resolvedSettings: ResolvedScanSettings? = null, forcedLibrary: Library? = null )</ID>
-    <ID>NestedBlockDepth:MediaScanningService.kt$MediaScanningService$private suspend fun collectMediaFiles( directory: File, library: Library, scanResult: ScanResult ): List&lt;MediaItem&gt;</ID>
     <ID>NestedBlockDepth:MidiParserService.kt$MidiParserService$private fun countNotes(track: Midi1Track): Int</ID>
     <ID>NestedBlockDepth:ModernComicReaderScreen.kt$private fun extractCbzImages(context: Context, uri: Uri): ExtractedComic</ID>
     <ID>NestedBlockDepth:MusicMetadataService.kt$MusicMetadataService$private fun parseLastFmTrackResponse(response: String): LastFmTrackInfo?</ID>
     <ID>NestedBlockDepth:MusicTagService.kt$MusicTagService$private fun parseTagSuggestions(responseText: String): TagSuggestionResult</ID>
-    <ID>NestedBlockDepth:NetworkExplorerService.kt$NetworkExplorerService$private fun getLocalIpAddress(): String?</ID>
     <ID>NestedBlockDepth:NewsManager.kt$NewsManager$private fun downloadArticleContent(article: NewsArticle, recipe: NewsRecipe): String?</ID>
     <ID>NestedBlockDepth:NewsManager.kt$NewsManager$private suspend fun fetchFeed(feed: NewsFeed, recipe: NewsRecipe): List&lt;NewsArticle&gt;</ID>
     <ID>NestedBlockDepth:OPDSClient.kt$OPDSClient$private fun parseFeed(stream: InputStream, requestUrl: String): OPDSFeed</ID>
@@ -6538,7 +6479,6 @@
     <ID>NewLineAtEndOfFile:MediaServerSettingsScreen.kt$com.universalmedialibrary.ui.settings.MediaServerSettingsScreen.kt</ID>
     <ID>NewLineAtEndOfFile:MediaServerSettingsViewModel.kt$com.universalmedialibrary.ui.settings.MediaServerSettingsViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:MidiPlaybackService.kt$com.universalmedialibrary.services.midi.MidiPlaybackService.kt</ID>
-    <ID>NewLineAtEndOfFile:NetworkExplorerViewModel.kt$com.universalmedialibrary.ui.network.NetworkExplorerViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:NetworkModule.kt$com.universalmedialibrary.di.NetworkModule.kt</ID>
     <ID>NewLineAtEndOfFile:NetworkStorageRepository.kt$com.universalmedialibrary.data.repository.NetworkStorageRepository.kt</ID>
     <ID>NewLineAtEndOfFile:NetworkStorageSettingsScreen.kt$com.universalmedialibrary.ui.settings.NetworkStorageSettingsScreen.kt</ID>
@@ -6633,8 +6573,6 @@
     <ID>ReturnCount:loadFileItems.kt$internal fun loadFileItems(directory: File, settings: FileBrowserSettings): List&lt;FileItem&gt;</ID>
     <ID>SpreadOperator:MediaFormatTagExtractor.kt$MediaFormatTagExtractor$(*DELIMITERS)</ID>
     <ID>SpreadOperator:MediaScannerService.kt$MediaScannerService$(*delimiters)</ID>
-    <ID>SpreadOperator:UniversalMediaNotificationManager.kt$UniversalMediaNotificationManager$( *buildCompactViewActions(showPrev, showRewind) )</ID>
-    <ID>SpreadOperator:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$(method, *paramTypes)</ID>
     <ID>SwallowedException:AILibraryBrowserService.kt$AILibraryBrowserService$e: Exception</ID>
     <ID>SwallowedException:AIReadingProgressService.kt$AIReadingProgressService$e: Exception</ID>
     <ID>SwallowedException:AO3Adapter.kt$AO3Adapter$e: Exception</ID>
@@ -6733,7 +6671,6 @@
     <ID>SwallowedException:MediaHomeViewModel.kt$MediaHomeViewModel$e: Exception</ID>
     <ID>SwallowedException:MediaMotion.kt$MediaMotion$e: Throwable</ID>
     <ID>SwallowedException:MediaScannerService.kt$MediaScannerService$e: CancellationException</ID>
-    <ID>SwallowedException:MediaScanningService.kt$MediaScanningService$e: Exception</ID>
     <ID>SwallowedException:MetabodsTagService.kt$MetabodsTagService$e: Exception</ID>
     <ID>SwallowedException:MetadataApiService.kt$MetadataApiService$e: Exception</ID>
     <ID>SwallowedException:MetadataExtractionService.kt$MetadataExtractionService$e: Exception</ID>
@@ -6751,7 +6688,6 @@
     <ID>SwallowedException:MusicTagService.kt$MusicTagService$e: Exception</ID>
     <ID>SwallowedException:MusicViewModel.kt$MusicViewModel$e: Exception</ID>
     <ID>SwallowedException:MyAnimeListTracker.kt$MyAnimeListTracker$e: Exception</ID>
-    <ID>SwallowedException:NetworkExplorerService.kt$NetworkExplorerService$e: Exception</ID>
     <ID>SwallowedException:NewsToEPUBConverter.kt$NewsToEPUBConverter$e: Exception</ID>
     <ID>SwallowedException:OPDSChallengeAuthenticator.kt$OPDSChallengeAuthenticator$e: Exception</ID>
     <ID>SwallowedException:OPDSClient.kt$OPDSClient$e: Exception</ID>
@@ -6818,11 +6754,9 @@
     <ID>SwallowedException:UniversalMediaPlayerService.kt$UniversalMediaPlayerService$e: Exception</ID>
     <ID>SwallowedException:UniversalReaderService.kt$EnhancedUniversalReaderService$e: Exception</ID>
     <ID>SwallowedException:UniversalReaderService.kt$EnhancedUniversalReaderService$e: SQLiteConstraintException</ID>
-    <ID>SwallowedException:UniversalReaderService.kt$UniversalReaderService$e: Exception</ID>
     <ID>SwallowedException:UniversalSearchEngine.kt$UniversalSearchEngine$e: Exception</ID>
     <ID>SwallowedException:UniversalTagManagerScreen.kt$e: Exception</ID>
     <ID>SwallowedException:UniversalTagSiteHelpers.kt$e: Exception</ID>
-    <ID>SwallowedException:UniversalVideoPlayerScreen.kt$e: Exception</ID>
     <ID>SwallowedException:UserLibraryBackupService.kt$UserLibraryBackupService$e: Exception</ID>
     <ID>SwallowedException:VisualizerPreset.kt$VisualizerPresetManager$e: Exception</ID>
     <ID>SwallowedException:WebDavClient.kt$WebDavClient$e: Exception</ID>
@@ -6909,7 +6843,6 @@
     <ID>TooGenericExceptionCaught:ComicMetadataService.kt$ComicMetadataService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ComicProcessorRepository.kt$ComicProcessorRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ComicReaderEngine.kt$ComicReaderEngine$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:ComicReaderScreen.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ComicReaderViewModel.kt$ComicReaderViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ComicTranslationSettingsScreen.kt$ComicTranslationSettingsViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ComicvineMetadataSource.kt$ComicvineMetadataSource$e: Exception</ID>
@@ -7040,7 +6973,6 @@
     <ID>TooGenericExceptionCaught:MediaScannerMediaStoreHelpers.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MediaScannerService.kt$MediaScannerService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MediaScannerService.kt$MediaScannerService.Companion$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:MediaScanningService.kt$MediaScanningService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MediaSectionPagingSource.kt$MediaSectionPagingSource$error: Throwable</ID>
     <ID>TooGenericExceptionCaught:MediaServerRepository.kt$MediaServerRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MetabodsTagService.kt$MetabodsTagService$e: Exception</ID>
@@ -7071,7 +7003,6 @@
     <ID>TooGenericExceptionCaught:MusicTagService.kt$MusicTagService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MusicViewModel.kt$MusicViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MyAnimeListTracker.kt$MyAnimeListTracker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:NetworkExplorerService.kt$NetworkExplorerService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:NetworkStorageRepository.kt$NetworkStorageRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:NewsDownloadService.kt$NewsDownloadService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:NewsManager.kt$NewsManager$e: Exception</ID>
@@ -7192,7 +7123,6 @@
     <ID>TooGenericExceptionCaught:UniversalMediaLibraryViewModel.kt$UniversalMediaLibraryViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalMediaPlayerService.kt$UniversalMediaPlayerService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalReaderService.kt$EnhancedUniversalReaderService$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UniversalReaderService.kt$UniversalReaderService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalSearchEngine.kt$UniversalSearchEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalSearchService.kt$UniversalSearchService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalTagBrowserViewModel.kt$UniversalTagBrowserViewModel$e: Exception</ID>
@@ -7201,11 +7131,8 @@
     <ID>TooGenericExceptionCaught:UniversalTagManagerViewModel.kt$UniversalTagManagerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalTagSiteHelpers.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UniversalTagSiteHelpers2.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UniversalVideoPlayerScreen.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UserLibraryBackupService.kt$UserLibraryBackupService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VideoLibraryViewModel.kt$VideoLibraryViewModel$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:VideoPlayerViewModel.kt$VideoPlayerViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VisualizerPreset.kt$VisualizerPresetManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WaveformGenerator.kt$WaveformGenerator$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WebComicScraperService.kt$WebComicScraperService$e: Exception</ID>
@@ -7415,16 +7342,6 @@
     <ID>UnusedParameter:MusicNotationDisplay.kt$x: Float</ID>
     <ID>UnusedParameter:MusicPlayerScreen.kt$onDragStart: () -&gt; Unit</ID>
     <ID>UnusedParameter:NavigationSection.kt$navController: androidx.navigation.NavController</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$domain: String = ""</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$host: String</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$localPath: String</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$password: String = ""</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$path: String = ""</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$port: Int = 21</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$progressCallback: ((Float) -&gt; Unit)? = null</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$remotePath: String</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$shareName: String</ID>
-    <ID>UnusedParameter:NetworkExplorerService.kt$NetworkExplorerService$username: String = ""</ID>
     <ID>UnusedParameter:NetworkStorageSection.kt$uiState: SettingsUiState</ID>
     <ID>UnusedParameter:NetworkStorageSection.kt$viewModel: SettingsViewModel</ID>
     <ID>UnusedParameter:NetworkStorageService.kt$NetworkStorageService$localUri: Uri</ID>
@@ -7532,12 +7449,8 @@
     <ID>UnusedParameter:UniversalTagManager.kt$UniversalTagManager$mediaType: String</ID>
     <ID>UnusedParameter:UniversalTagSiteHelpers.kt$criteria: StorySearchCriteria</ID>
     <ID>UnusedParameter:UniversalTagSiteHelpers2.kt$criteria: StorySearchCriteria</ID>
-    <ID>UnusedParameter:UniversalVideoPlayerScreen.kt$onAudioTrackChange: (Int) -&gt; Unit</ID>
-    <ID>UnusedParameter:UniversalVideoPlayerViewModel.kt$UniversalVideoPlayerViewModel$uri: Uri</ID>
     <ID>UnusedParameter:UserLibraryBackupService.kt$UserLibraryBackupService$mergeMode: Boolean = true</ID>
     <ID>UnusedParameter:VideoControlsComponents.kt$onChapters: (() -&gt; Unit)? = null</ID>
-    <ID>UnusedParameter:VideoControlsComponents.kt$onPlayerSwitch: (com.universalmedialibrary.services.video.VideoPlayerType) -&gt; Unit</ID>
-    <ID>UnusedParameter:VideoPlayerScreen.kt$videoId: Long</ID>
     <ID>UnusedParameter:WebContentSection.kt$uiState: SettingsUiState</ID>
     <ID>UnusedParameter:WebContentSection.kt$viewModel: SettingsViewModel</ID>
     <ID>UnusedParameter:WebFictionExtractors.kt$story: WebFictionStory</ID>
@@ -7565,10 +7478,6 @@
     <ID>UnusedPrivateMember:MediaNavigation.kt$private fun applyBottomBarPreferencesToMediaDestinations( destinations: List&lt;MediaNavDestination&gt;, bottomBarPreferences: BottomBarPreferences ): List&lt;MediaNavDestination&gt;</ID>
     <ID>UnusedPrivateMember:MetadataApiService.kt$MetadataApiService$private fun createDemoTVShowResults(query: String): List&lt;UnifiedMetadataSearchResult&gt;</ID>
     <ID>UnusedPrivateMember:MidiParserService.kt$MidiParserService$private fun formatKeySignature(sharpsFlats: Int, majorMinor: Int): String</ID>
-    <ID>UnusedPrivateMember:MusicLibraryViewModel.kt$MusicLibraryViewModel$private fun aggregateAlbums(tracks: List&lt;Track&gt;): List&lt;Album&gt;</ID>
-    <ID>UnusedPrivateMember:MusicLibraryViewModel.kt$MusicLibraryViewModel$private fun aggregateArtists(tracks: List&lt;Track&gt;): List&lt;Artist&gt;</ID>
-    <ID>UnusedPrivateMember:MusicLibraryViewModel.kt$MusicLibraryViewModel$private fun aggregateGenres(tracks: List&lt;Track&gt;): List&lt;Genre&gt;</ID>
-    <ID>UnusedPrivateMember:MusicLibraryViewModel.kt$MusicLibraryViewModel$private fun scanMusicFromMediaStore(): List&lt;Track&gt;</ID>
     <ID>UnusedPrivateMember:MusicMetadataService.kt$MusicMetadataService$private fun parseMusicBrainzTrackResponse(response: String): MusicBrainzTrackInfo?</ID>
     <ID>UnusedPrivateMember:OPDSCatalogBrowserScreen.kt$@Composable private fun LoadingView()</ID>
     <ID>UnusedPrivateMember:OPDSCatalogBrowserScreen.kt$@Preview(showBackground = true) @Composable private fun OPDSCatalogShimmerLoadingPreview()</ID>
@@ -7699,7 +7608,6 @@
     <ID>UnusedPrivateProperty:MediaPlayerViewModel.kt$AudioPlayerViewModel$private val musicRepository: MusicRepository</ID>
     <ID>UnusedPrivateProperty:MediaPlayerViewModel.kt$AudioPlayerViewModel$private val podcastRepository: PodcastRepository</ID>
     <ID>UnusedPrivateProperty:MediaPlayerViewModel.kt$VideoPlayerViewModel$@ApplicationContext private val context: Context</ID>
-    <ID>UnusedPrivateProperty:MediaScanningService.kt$MediaScanningService$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:MetadataExtractionService.kt$MetadataExtractionService$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:MetadataExtractionService.kt$MetadataExtractionService$private val mediaRepository: MediaRepository</ID>
     <ID>UnusedPrivateProperty:MetadataExtractionService.kt$MetadataExtractionService$val containerXml = zipFile.getInputStream(containerEntry).bufferedReader().readText()</ID>
@@ -7723,7 +7631,6 @@
     <ID>UnusedPrivateProperty:MusicViewModel.kt$MusicViewModel$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:MyAnimeListTracker.kt$MyAnimeListTracker$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:MyAnimeListTracker.kt$MyAnimeListTracker.Companion$private const val CODE_VERIFIER_KEY = "mal_code_verifier"</ID>
-    <ID>UnusedPrivateProperty:NetworkExplorerService.kt$NetworkExplorerService$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:NetworkStorageSettingsViewModel.kt$NetworkStorageSettingsViewModel$val result = networkStorageRepository.testSmbConnection(config)</ID>
     <ID>UnusedPrivateProperty:NetworkStorageSettingsViewModel.kt$NetworkStorageSettingsViewModel$val result = networkStorageRepository.testWebDavConnection(config)</ID>
     <ID>UnusedPrivateProperty:NewsToEPUBConverter.kt$NewsToEPUBConverter$// Predefined news sources with their selectors private val newsSources = listOf( NewsSource( name = "BBC News", url = "https://www.bbc.com/news", selector = "article[role='main']", titleSelector = "h1", authorSelector = ".ssrcss-68pt20-Text-TextContributorName", dateSelector = "time" ), NewsSource( name = "Reuters", url = "https://www.reuters.com", selector = "div[class*='article-body']", titleSelector = "h1", authorSelector = "a[class*='author']", dateSelector = "time" ), NewsSource( name = "TechCrunch", url = "https://techcrunch.com", selector = "div.content", titleSelector = "h1.article__title", authorSelector = "a.article__byline__author", dateSelector = "time.article__byline__date" ) )</ID>
@@ -7786,7 +7693,6 @@
     <ID>UnusedPrivateProperty:UnifiedReaderService.kt$UnifiedReaderService$@ApplicationContext private val context: Context</ID>
     <ID>UnusedPrivateProperty:UnifiedReaderService.kt$UnifiedReaderService$private val formatRegistry: FormatRegistry</ID>
     <ID>UnusedPrivateProperty:UnifiedTagIndexingListenerTest.kt$UnifiedTagIndexingListenerTest$private val testScope = TestScope(testDispatcher)</ID>
-    <ID>UnusedPrivateProperty:UniversalReaderService.kt$UniversalReaderService$private val mediaRepository: MediaRepository</ID>
     <ID>UnusedPrivateProperty:UniversalSearchViewModel.kt$UniversalSearchViewModel$private val universalSearchEngine: UniversalSearchEngine</ID>
     <ID>UnusedPrivateProperty:UniversalTagService.kt$UniversalTagService$private val fileNameSanitizer: FileNameSanitizer</ID>
     <ID>UnusedPrivateProperty:UniversalTagService.kt$UniversalTagService$private val webFictionService: WebFictionService</ID>
@@ -8409,9 +8315,6 @@
     <ID>WildcardImport:CollectionsSection.kt$import com.universalmedialibrary.ui.media.theme.*</ID>
     <ID>WildcardImport:ComicPanelDao.kt$import androidx.room.*</ID>
     <ID>WildcardImport:ComicReaderRtlWebtoonTest.kt$import org.junit.Assert.*</ID>
-    <ID>WildcardImport:ComicReaderScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:ComicReaderScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:ComicReaderScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:ComicReaderSettingsSheet.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:ComicReaderSettingsSheet.kt$import androidx.compose.animation.core.*</ID>
     <ID>WildcardImport:ComicReaderSettingsSheet.kt$import androidx.compose.foundation.gestures.*</ID>
@@ -9803,13 +9706,6 @@
     <ID>WildcardImport:NavigationSection.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:NavigationSection.kt$import com.universalmedialibrary.ui.settings.*</ID>
     <ID>WildcardImport:NavigationSection.kt$import com.universalmedialibrary.ui.theme.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import androidx.compose.animation.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:NetworkExplorerScreen.kt$import com.universalmedialibrary.services.network.*</ID>
-    <ID>WildcardImport:NetworkExplorerViewModel.kt$import com.universalmedialibrary.services.network.*</ID>
     <ID>WildcardImport:NetworkStorageSection.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:NetworkStorageSection.kt$import androidx.compose.material.icons.filled.*</ID>
     <ID>WildcardImport:NetworkStorageSection.kt$import androidx.compose.material3.*</ID>
@@ -9883,10 +9779,6 @@
     <ID>WildcardImport:OldTimeRadioScreen.kt$import androidx.compose.material.icons.filled.*</ID>
     <ID>WildcardImport:OldTimeRadioScreen.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:OldTimeRadioScreen.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:OldTimeRadioSeriesDetailScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:OldTimeRadioSeriesDetailScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:OldTimeRadioSeriesDetailScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:OldTimeRadioSeriesDetailScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:OldTimeRadioShowCard.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:OldTimeRadioShowCard.kt$import androidx.compose.foundation.*</ID>
     <ID>WildcardImport:OldTimeRadioShowCard.kt$import androidx.compose.foundation.layout.*</ID>
@@ -11178,10 +11070,6 @@
     <ID>WildcardImport:UniversalTagManagerViewModel.kt$import kotlinx.coroutines.flow.*</ID>
     <ID>WildcardImport:UniversalTagSearchModule.kt$import com.universalmedialibrary.data.local.dao.*</ID>
     <ID>WildcardImport:UniversalTagSearchModule.kt$import com.universalmedialibrary.services.search.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:UniversalVideoPlayerScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.foundation.*</ID>
     <ID>WildcardImport:UpdateItem.kt$import androidx.compose.foundation.layout.*</ID>
@@ -11227,10 +11115,6 @@
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:VideoPlayerBottomBar.kt$import com.universalmedialibrary.ui.media.theme.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.material.icons.filled.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:VideoPlayerScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.animation.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.foundation.*</ID>
     <ID>WildcardImport:VideoPlayerTopBar.kt$import androidx.compose.foundation.gestures.*</ID>

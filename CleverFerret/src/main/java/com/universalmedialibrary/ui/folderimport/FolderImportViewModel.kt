@@ -16,6 +16,7 @@ import com.universalmedialibrary.services.metadata.AudioMetadataService
 import com.universalmedialibrary.services.metadata.BookMetadataService
 import com.universalmedialibrary.services.metadata.ComicMetadataService
 import com.universalmedialibrary.services.metadata.FanfictionMetadataService
+import com.universalmedialibrary.services.metadata.MetadataNetworkPolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,13 +25,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.universalmedialibrary.services.metadata.UnifiedMetadataFacade
+import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import kotlinx.coroutines.withContext
 import java.net.URI
 import javax.inject.Inject
 import com.universalmedialibrary.utils.formatFileSize
 
 @HiltViewModel
-class FolderImportViewModel @Inject constructor(
+class FolderImportViewModel @Inject @Suppress("LongParameterList") constructor(
     private val unifiedMetadataFacade: UnifiedMetadataFacade,
     private val bookMetadataService: BookMetadataService,
     private val audioMetadataService: AudioMetadataService,
@@ -38,7 +40,9 @@ class FolderImportViewModel @Inject constructor(
     private val fanfictionMetadataService: FanfictionMetadataService,
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
-    private val metadataStagingRepository: MetadataStagingRepository
+    private val metadataStagingRepository: MetadataStagingRepository,
+    private val tagIndexingListener: TagIndexingIngestionListener,
+    private val metadataNetworkPolicy: MetadataNetworkPolicy
 ) : ViewModel() {
     enum class FileAccessState {
         IDLE,
@@ -124,8 +128,8 @@ class FolderImportViewModel @Inject constructor(
                 videoCount = videoCount
             )}
             
-            // Auto-fetch metadata for books if enabled
-            if (_uiState.value.autoSortEnabled) {
+            // Auto-fetch metadata only when allowed by central privacy policy
+            if (metadataNetworkPolicy.canAutoFetchRemoteMetadata()) {
                 fetchMetadataForFiles(
                     setOf(
                         ScannedFileType.BOOK,
@@ -260,31 +264,16 @@ class FolderImportViewModel @Inject constructor(
     
     fun toggleAutoSort() {
         _uiState.update { it.copy(autoSortEnabled = !it.autoSortEnabled) }
-        
-        if (_uiState.value.autoSortEnabled) {
-            fetchMetadataForAllFiles()
-        }
-    }
-
-    private fun fetchMetadataForAllFiles() {
-        fetchMetadataForFiles(
-            setOf(
-                ScannedFileType.BOOK,
-                ScannedFileType.COMIC,
-                ScannedFileType.MUSIC,
-                ScannedFileType.AUDIOBOOK,
-                ScannedFileType.FANFICTION
-            )
-        )
     }
 
     private fun fetchMetadataForFiles(types: Set<ScannedFileType>) {
         viewModelScope.launch {
+            if (!metadataNetworkPolicy.canAutoFetchRemoteMetadata()) return@launch
             val filesToProcess = _uiState.value.scannedFiles.filter {
                 it.metadata == null && it.type in types
             }
             filesToProcess.forEach { file ->
-                fetchMetadataForFile(file)
+                fetchMetadataForFileInternal(file, isUserInitiated = false)
             }
         }
     }
@@ -298,45 +287,56 @@ class FolderImportViewModel @Inject constructor(
     
     fun fetchMetadataForFile(file: ScannedFile) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isFetchingMetadata = true) }
-            
-            try {
-                when (file.type) {
-                    ScannedFileType.BOOK -> {
-                        // Check if it might be fanfiction
-                        if (isFanfiction(file.name)) {
-                            fetchFanfictionMetadata(file)
-                        } else {
-                            fetchBookMetadata(file)
-                        }
-                    }
-                    
-                    ScannedFileType.COMIC -> {
-                        fetchComicMetadata(file)
-                    }
-                    
-                    ScannedFileType.MUSIC, ScannedFileType.AUDIOBOOK -> {
-                        fetchAudioMetadata(file)
-                    }
-                    
-                    ScannedFileType.FANFICTION -> {
+            fetchMetadataForFileInternal(file, isUserInitiated = true)
+        }
+    }
+
+    private suspend fun fetchMetadataForFileInternal(file: ScannedFile, isUserInitiated: Boolean) {
+        if (!metadataNetworkPolicy.canFetchRemoteMetadata(isUserInitiated = isUserInitiated)) {
+            return
+        }
+
+        _uiState.update { it.copy(isFetchingMetadata = true) }
+        
+        try {
+            when (file.type) {
+                ScannedFileType.BOOK -> {
+                    // Check if it might be fanfiction
+                    if (isFanfiction(file.name)) {
                         fetchFanfictionMetadata(file)
-                    }
-                    
-                    else -> {
-                        // No metadata fetching for other types
+                    } else {
+                        fetchBookMetadata(file, isUserInitiated)
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error fetching metadata for ${file.name}", e)
-            } finally {
-                _uiState.update { it.copy(isFetchingMetadata = false) }
+                
+                ScannedFileType.COMIC -> {
+                    fetchComicMetadata(file, isUserInitiated)
+                }
+                
+                ScannedFileType.MUSIC, ScannedFileType.AUDIOBOOK -> {
+                    fetchAudioMetadata(file, isUserInitiated)
+                }
+                
+                ScannedFileType.FANFICTION -> {
+                    fetchFanfictionMetadata(file)
+                }
+                
+                else -> {
+                    // No metadata fetching for other types
+                }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching metadata for ${file.name}", e)
+        } finally {
+            _uiState.update { it.copy(isFetchingMetadata = false) }
         }
     }
     
-    private suspend fun fetchBookMetadata(file: ScannedFile) {
-        val metadata = bookMetadataService.fetchMetadata(filename = file.name)
+    private suspend fun fetchBookMetadata(file: ScannedFile, isUserInitiated: Boolean) {
+        val metadata = bookMetadataService.fetchMetadata(
+            filename = file.name,
+            isUserInitiated = isUserInitiated
+        )
         
         if (metadata != null) {
             val fileMetadata = FileMetadata(
@@ -352,9 +352,9 @@ class FolderImportViewModel @Inject constructor(
         }
     }
     
-    private suspend fun fetchAudioMetadata(file: ScannedFile) {
+    private suspend fun fetchAudioMetadata(file: ScannedFile, isUserInitiated: Boolean) {
         val uri = Uri.parse(file.uri)
-        val metadata = audioMetadataService.autoTag(uri)
+        val metadata = audioMetadataService.autoTag(uri, isUserInitiated = isUserInitiated)
         
         if (metadata != null) {
             val fileMetadata = FileMetadata(
@@ -375,12 +375,12 @@ class FolderImportViewModel @Inject constructor(
         }
     }
     
-    private suspend fun fetchComicMetadata(file: ScannedFile) {
+    private suspend fun fetchComicMetadata(file: ScannedFile, isUserInitiated: Boolean) {
         // Get actual file path from URI for CBZ parsing
         val filePath = getFilePathFromUri(file.uri)
         
         val metadata = if (filePath != null) {
-            comicMetadataService.autoTag(filePath, file.name)
+            comicMetadataService.autoTag(filePath, file.name, isUserInitiated = isUserInitiated)
         } else {
             // Fallback to just searching by filename
             val (series, issue) = comicMetadataService.parseFilename(file.name)
@@ -495,6 +495,7 @@ class FolderImportViewModel @Inject constructor(
         _uiState.update { it.copy(isImporting = true, importProgress = 0f) }
         
         val failures = mutableListOf<String>()
+        val allowAutoFetch = metadataNetworkPolicy.canAutoFetchRemoteMetadata()
         withContext(Dispatchers.IO) {
             selectedFiles.forEachIndexed { index, file ->
                 _uiState.update { it.copy(
@@ -503,13 +504,16 @@ class FolderImportViewModel @Inject constructor(
                 )}
                 
                 try {
-                    // Fetch metadata if not already fetched
-                    if (file.metadata == null) {
+                    // Fetch remote metadata only when auto-fetch is permitted by central policy
+                    if (allowAutoFetch && file.metadata == null) {
                         _uiState.update { it.copy(isFetchingMetadata = true) }
                         
                         when (file.type) {
                             ScannedFileType.BOOK, ScannedFileType.COMIC -> {
-                                val metadata = bookMetadataService.fetchMetadata(filename = file.name)
+                                val metadata = bookMetadataService.fetchMetadata(
+                                    filename = file.name,
+                                    isUserInitiated = false
+                                )
                                 if (metadata != null) {
                                     val fileMetadata = FileMetadata(
                                         title = metadata.title,
@@ -526,7 +530,7 @@ class FolderImportViewModel @Inject constructor(
                             
                             ScannedFileType.MUSIC, ScannedFileType.AUDIOBOOK -> {
                                 val uri = Uri.parse(file.uri)
-                                val metadata = audioMetadataService.autoTag(uri)
+                                val metadata = audioMetadataService.autoTag(uri, isUserInitiated = false)
                                 if (metadata != null) {
                                     val fileMetadata = FileMetadata(
                                         title = metadata.title,
@@ -585,7 +589,7 @@ class FolderImportViewModel @Inject constructor(
         }
     }
 
-    private suspend fun importFileToLibrary(context: Context, file: ScannedFile) {
+    internal suspend fun importFileToLibrary(context: Context, file: ScannedFile) {
         val uri = Uri.parse(file.uri)
         val document = DocumentFile.fromSingleUri(context, uri)
         val fileName = document?.name ?: file.name
@@ -609,19 +613,97 @@ class FolderImportViewModel @Inject constructor(
         )
 
         val itemId = mediaRepository.createMediaItem(mediaItem)
+        notifyTagIndexingListener(mediaItem.copy(itemId = itemId))
         val metadata = file.metadata
         if (metadata != null) {
             val common = MetadataCommon(
                 itemId = itemId,
                 title = metadata.title ?: fileName.substringBeforeLast('.'),
+                year = metadata.year,
                 summary = metadata.description,
+                coverImagePath = metadata.coverUrl,
                 metadataSource = "Folder Import"
             )
+            val stagedPayload = buildFolderImportPayload(mediaItem.mediaType, metadata)
+            val tagsString = metadata.subjects
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
             metadataStagingRepository.stageMetadataCommon(
                 itemId = itemId,
                 metadata = common,
-                source = "Folder Import"
+                source = "Folder Import",
+                tags = tagsString,
+                mediaType = mediaItem.mediaType,
+                mediaPayload = stagedPayload
             )
+        }
+    }
+
+    private fun buildFolderImportPayload(
+        mediaType: String,
+        metadata: FileMetadata
+    ): com.universalmedialibrary.data.local.entity.StagedMediaPayload? {
+        val normalizedType = mediaType.uppercase()
+        val genres = buildList {
+            metadata.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            addAll(metadata.categories.map { it.trim() }.filter { it.isNotEmpty() })
+        }.distinct()
+
+        val bookPayload = if (normalizedType in setOf("BOOK", "COMIC", "AUDIOBOOK", "DOCUMENT", "FANFICTION")) {
+            com.universalmedialibrary.data.local.entity.StagedBookPayload(
+                authors = metadata.authors,
+                publisher = metadata.publisher,
+                isbn = metadata.isbn,
+                wordCount = metadata.wordCount,
+                series = metadata.series,
+                genres = genres
+            ).takeIf { it.hasContent() }
+        } else {
+            null
+        }
+
+        val musicPayload = if (normalizedType in setOf("MUSIC", "AUDIO", "PODCAST")) {
+            com.universalmedialibrary.data.local.entity.StagedMusicPayload(
+                artist = metadata.authors.firstOrNull(),
+                albumArtist = metadata.albumArtist,
+                album = metadata.album,
+                trackNumber = metadata.trackNumber,
+                discNumber = metadata.discNumber,
+                durationMs = metadata.duration,
+                musicBrainzTrackId = metadata.musicBrainzId,
+                genres = genres
+            ).takeIf { it.hasContent() }
+        } else {
+            null
+        }
+
+        val extendedProps = buildMap {
+            metadata.issueNumber?.takeIf { it.isNotBlank() }?.let { put("issueNumber", it) }
+            metadata.volume?.let { put("volume", it.toString()) }
+            metadata.storyArc?.takeIf { it.isNotBlank() }?.let { put("storyArc", it) }
+            if (metadata.fandoms.isNotEmpty()) put("fandoms", metadata.fandoms.joinToString(", "))
+            if (metadata.relationships.isNotEmpty()) put("relationships", metadata.relationships.joinToString(", "))
+            metadata.rating?.takeIf { it.isNotBlank() }?.let { put("contentRating", it) }
+            if (metadata.warnings.isNotEmpty()) put("warnings", metadata.warnings.joinToString(", "))
+            metadata.chapterInfo?.takeIf { it.isNotBlank() }?.let { put("chapterInfo", it) }
+        }
+
+        return com.universalmedialibrary.data.local.entity.StagedMediaPayload(
+            mediaType = normalizedType,
+            book = bookPayload,
+            music = musicPayload,
+            extendedProperties = extendedProps
+        ).takeIf { it.hasContent() }
+    }
+
+    private fun notifyTagIndexingListener(mediaItem: MediaItem) {
+        runCatching {
+            tagIndexingListener.onMediaItemIngested(mediaItem)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to notify tag indexing listener for item ${mediaItem.itemId}", error)
         }
     }
 

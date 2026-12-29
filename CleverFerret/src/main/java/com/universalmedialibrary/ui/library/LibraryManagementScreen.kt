@@ -28,6 +28,7 @@ import com.universalmedialibrary.services.MediaScannerService
 import com.universalmedialibrary.ui.components.media.*
 import com.universalmedialibrary.ui.modern.theme.CFTokens
 import com.universalmedialibrary.ui.modern.theme.LocalCFTokens
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Main screen for managing media libraries
@@ -304,7 +305,8 @@ private fun ScanProgressCard(
                         text = progress.currentFileName,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

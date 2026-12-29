@@ -76,28 +76,111 @@ internal fun copyDocumentFileWithStrategy(
 
         when (strategy) {
             ImportConflictStrategy.SKIP -> {
-                if (existing != null) return StorageAccessService.CopyResult.Skipped("Destination exists")
-                val target = dstDir.createFile(mime, desiredName) ?: return StorageAccessService.CopyResult.Failed("Create failed")
-                if (copyStream(context, src.uri, target.uri)) StorageAccessService.CopyResult.Copied(target) else StorageAccessService.CopyResult.Failed("Copy failed")
+                if (existing != null) {
+                    StorageAccessService.CopyResult.Skipped("Destination exists")
+                } else {
+                    copyToNewTarget(context, src, dstDir, mime, desiredName)
+                }
             }
             ImportConflictStrategy.REPLACE -> {
-                existing?.delete()
-                val target = dstDir.createFile(mime, desiredName) ?: return StorageAccessService.CopyResult.Failed("Create failed")
-                if (copyStream(context, src.uri, target.uri)) StorageAccessService.CopyResult.Copied(target) else StorageAccessService.CopyResult.Failed("Copy failed")
+                replaceWithStaging(context, src, dstDir, desiredName, existing)
             }
-            ImportConflictStrategy.RENAME -> {
-                val target = createUniqueFile(dstDir, mime, desiredName)
-                if (copyStream(context, src.uri, target.uri)) StorageAccessService.CopyResult.Copied(target) else StorageAccessService.CopyResult.Failed("Copy failed")
-            }
+            ImportConflictStrategy.RENAME,
             ImportConflictStrategy.QUARANTINE -> {
-                // Caller routes to quarantine directory; we just ensure no clobber.
                 val target = createUniqueFile(dstDir, mime, desiredName)
-                if (copyStream(context, src.uri, target.uri)) StorageAccessService.CopyResult.Copied(target) else StorageAccessService.CopyResult.Failed("Copy failed")
+                verifyAndFinalizeCopy(context, src, target)
             }
         }
     } catch (e: Exception) {
         android.util.Log.w("StorageAccessService", "Error copying document file (strategy=$strategy)", e)
         StorageAccessService.CopyResult.Failed(e.message ?: "Copy failed")
+    }
+}
+
+private fun copyToNewTarget(
+    context: Context,
+    src: DocumentFile,
+    dstDir: DocumentFile,
+    mime: String,
+    desiredName: String
+): StorageAccessService.CopyResult {
+    val target = dstDir.createFile(mime, desiredName)
+        ?: return StorageAccessService.CopyResult.Failed("Create failed")
+    return verifyAndFinalizeCopy(context, src, target)
+}
+
+private fun verifyAndFinalizeCopy(
+    context: Context,
+    src: DocumentFile,
+    target: DocumentFile
+): StorageAccessService.CopyResult {
+    val copied = copyStream(context, src.uri, target.uri)
+    val verified = copied && FileSafetyGuardrail.verifyCopiedDocument(src, target)
+    return if (verified) {
+        StorageAccessService.CopyResult.Copied(target)
+    } else {
+        runCatching { target.delete() }
+        val reason = if (!copied) "Copy failed" else "Copy size validation failed"
+        StorageAccessService.CopyResult.Failed(reason)
+    }
+}
+
+private fun replaceWithStaging(
+    context: Context,
+    src: DocumentFile,
+    dstDir: DocumentFile,
+    desiredName: String,
+    existing: DocumentFile?
+): StorageAccessService.CopyResult {
+    val mime = src.type ?: "application/octet-stream"
+    if (existing == null) {
+        return copyToNewTarget(context, src, dstDir, mime, desiredName)
+    }
+
+    val staged = createUniqueFile(dstDir, mime, "$desiredName.tmp")
+    val stagedResult = if (staged == dstDir || !staged.isFile) {
+        StorageAccessService.CopyResult.Failed("Create staged file failed")
+    } else {
+        verifyAndFinalizeCopy(context, src, staged)
+    }
+
+    return if (stagedResult is StorageAccessService.CopyResult.Copied) {
+        finalizeStagedReplace(context, src, dstDir, desiredName, existing, staged)
+    } else {
+        stagedResult
+    }
+}
+
+@Suppress("LongParameterList")
+private fun finalizeStagedReplace(
+    context: Context,
+    src: DocumentFile,
+    dstDir: DocumentFile,
+    desiredName: String,
+    existing: DocumentFile,
+    staged: DocumentFile
+): StorageAccessService.CopyResult {
+    if (!runCatching { existing.delete() }.getOrDefault(false)) {
+        runCatching { staged.delete() }
+        return StorageAccessService.CopyResult.Failed("Failed to remove existing file")
+    }
+
+    val renamed = runCatching { staged.renameTo(desiredName) }.getOrDefault(false)
+    if (renamed) {
+        return StorageAccessService.CopyResult.Copied(dstDir.findFile(desiredName) ?: staged)
+    }
+
+    val mime = src.type ?: "application/octet-stream"
+    val fallbackTarget = dstDir.createFile(mime, desiredName)
+    val fallbackReady = fallbackTarget != null &&
+        copyStream(context, staged.uri, fallbackTarget.uri) &&
+        FileSafetyGuardrail.verifyCopiedDocument(src, fallbackTarget)
+    return if (fallbackReady) {
+        runCatching { staged.delete() }
+        StorageAccessService.CopyResult.Copied(fallbackTarget!!)
+    } else {
+        runCatching { fallbackTarget?.delete() }
+        StorageAccessService.CopyResult.Copied(staged)
     }
 }
 

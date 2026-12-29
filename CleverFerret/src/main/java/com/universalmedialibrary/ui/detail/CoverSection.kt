@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.universalmedialibrary.data.local.entity.UnifiedTag
+import com.universalmedialibrary.ui.modern.theme.currentMediaCategoryColors
 import java.text.DecimalFormat
 import kotlin.math.log10
 import kotlin.math.pow
@@ -64,13 +65,15 @@ internal fun CoverSection(
                 )
             } else {
                 // Placeholder with gradient based on media type
-                val colors = when (mediaType) {
-                    "BOOK" -> listOf(Color(0xFF1B5E20), Color(0xFF4CAF50))
-                    "MUSIC" -> listOf(Color(0xFF4A148C), Color(0xFF9C27B0))
-                    "MOVIE" -> listOf(Color(0xFF0D47A1), Color(0xFF2196F3))
-                    else -> listOf(Color(0xFF37474F), Color(0xFF78909C))
+                val categories = currentMediaCategoryColors()
+                val colorScheme = MaterialTheme.colorScheme
+                val colors = remember(mediaType, categories) {
+                    categories.gradientFor(mediaType)
                 }
-                
+                val iconTint = remember(colors, colorScheme) {
+                    categories.contentColorFor(colors, colorScheme)
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -78,7 +81,7 @@ internal fun CoverSection(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = when (mediaType) {
+                        imageVector = when (mediaType.uppercase()) {
                             "BOOK" -> Icons.Default.Book
                             "MUSIC" -> Icons.Default.MusicNote
                             "MOVIE" -> Icons.Default.Movie
@@ -86,7 +89,7 @@ internal fun CoverSection(
                         },
                         contentDescription = "Media image",
                         modifier = Modifier.size(80.dp),
-                        tint = Color.White.copy(alpha = 0.7f)
+                        tint = iconTint
                     )
                 }
             }

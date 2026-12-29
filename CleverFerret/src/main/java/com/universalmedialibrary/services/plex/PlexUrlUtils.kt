@@ -10,12 +10,31 @@ object PlexUrlUtils {
 
     /**
      * Resolves the direct media stream part endpoint for playback or caching.
-     * Format: {server.url}/library/parts/{ratingKey}/file?X-Plex-Token={token}
+     * Format: {server.url}/library/parts/{ratingKey}/file
+     * Credentials must be sent in the X-Plex-Token HTTP header rather than query parameters.
      */
     fun buildMediaStreamPartUrl(server: PlexServer, ratingKey: String): String {
         val baseUrl = server.url.trimEnd('/')
-        val token = server.token
-        return "$baseUrl/library/parts/$ratingKey/file?X-Plex-Token=$token"
+        return "$baseUrl/library/parts/$ratingKey/file"
+    }
+
+    /**
+     * Strips authentication query parameters (`X-Plex-Token`, `api_key`) from a URL so
+     * persisted records and queued work payloads never retain secrets.
+     */
+    fun stripAuthQueryParams(url: String): String {
+        val queryIndex = url.indexOf('?')
+        if (queryIndex < 0) return url
+        val base = url.substring(0, queryIndex)
+        val rawQuery = url.substring(queryIndex + 1)
+        val remainingParams = rawQuery
+            .split('&')
+            .filter { param ->
+                if (param.isBlank()) return@filter false
+                val key = param.substringBefore('=').lowercase()
+                key != "x-plex-token" && key != "api_key"
+            }
+        return if (remainingParams.isEmpty()) base else "$base?${remainingParams.joinToString("&")}"
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.universalmedialibrary.ui.player
 
+import com.universalmedialibrary.ui.media.theme.rememberMotionAwareInfiniteFloat
 import com.universalmedialibrary.utils.media.formatAsMediaTime
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -96,15 +97,15 @@ fun ModernAudioPlayerScreen(
     }
     
     // Animated vinyl rotation
-    val infiniteTransition = rememberInfiniteTransition(label = "vinyl")
-    val rotation by infiniteTransition.animateFloat(
+    val rotation by rememberMotionAwareInfiniteFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(10000, easing = LinearEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Restart
         ),
-        label = "rotation"
+        staticValue = 0f,
+        label = "vinyl"
     )
 
     Box(
@@ -421,8 +422,7 @@ fun ModernAudioPlayerScreen(
                 QueueSheet(
                     entries = uiState.queueEntries,
                     onPlay = viewModel::playQueueItem,
-                    onMoveUp = { index -> viewModel.moveQueueItem(index, index - 1) },
-                    onMoveDown = { index -> viewModel.moveQueueItem(index, index + 1) },
+                    onMove = viewModel::moveQueueItem,
                     onRemove = viewModel::removeQueueItem,
                     onClose = {
                         coroutineScope.launch {

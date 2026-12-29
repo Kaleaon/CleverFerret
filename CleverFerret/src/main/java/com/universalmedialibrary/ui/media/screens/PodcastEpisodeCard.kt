@@ -33,8 +33,11 @@ internal fun PodcastEpisodeCard(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onPlay: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {}
 ) {
+    var showMoreMenu by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -211,12 +214,35 @@ internal fun PodcastEpisodeCard(
                     }
                 }
                 
-                IconButton(onClick = { /* More options */ }) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More",
-                        tint = MediaColors.TextSecondary
-                    )
+                Box {
+                    IconButton(onClick = { showMoreMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More",
+                            tint = MediaColors.TextSecondary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Play Next") },
+                            leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onPlayNext()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to Queue") },
+                            leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onAddToQueue()
+                            }
+                        )
+                    }
                 }
             }
         }

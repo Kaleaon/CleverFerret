@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cleverferret.core.designsystem.theme.LocalProxyTheme
 import com.cleverferret.core.designsystem.theme.drawWithTheme
+import com.cleverferret.core.designsystem.theme.drawWithThemeCache
 import com.cleverferret.core.designsystem.theme.themeTint
 import com.universalmedialibrary.ui.components.accessibleClickable
 import com.universalmedialibrary.ui.media.theme.MediaColors
@@ -222,15 +224,16 @@ private fun PosterLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithTheme { currentTheme ->
-                            drawRect(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        item.mediaType.color.copy(alpha = 0.3f),
-                                        currentTheme.surfaceVariant()
-                                    )
+                        .drawWithThemeCache { currentTheme ->
+                            val placeholderBrush = Brush.linearGradient(
+                                colors = listOf(
+                                    item.mediaType.color.copy(alpha = 0.3f),
+                                    currentTheme.surfaceVariant()
                                 )
                             )
+                            onDrawBehind {
+                                drawRect(placeholderBrush)
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -471,16 +474,17 @@ private fun WideLayout(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithTheme { currentTheme ->
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                currentTheme.scrim().copy(alpha = 0.8f)
-                            ),
-                            startY = 0.3f
-                        )
+                .drawWithThemeCache { currentTheme ->
+                    val scrimBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            currentTheme.scrim().copy(alpha = 0.8f)
+                        ),
+                        startY = 0.3f
                     )
+                    onDrawBehind {
+                        drawRect(brush = scrimBrush)
+                    }
                 }
         )
 
@@ -553,7 +557,7 @@ private fun HeroLayout(
                 .height(MediaSizes.HeroHeight)
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = null,
+                    indication = LocalIndication.current,
                     onClick = onClick
                 )
         ) {
@@ -571,15 +575,16 @@ private fun HeroLayout(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithTheme { currentTheme ->
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                currentTheme.background()
-                            )
+                .drawWithThemeCache { currentTheme ->
+                    val heroScrimBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            currentTheme.background()
                         )
                     )
+                    onDrawBehind {
+                        drawRect(brush = heroScrimBrush)
+                    }
                 }
         )
 
@@ -618,14 +623,28 @@ private fun HeroLayout(
                 if (onPlayClick != null) {
                     Button(
                         onClick = onPlayClick,
+                        modifier = Modifier
+                            .clip(ButtonDefaults.shape)
+                            .drawWithTheme { currentTheme ->
+                                drawRect(currentTheme.primary())
+                            },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = theme.primary(),
-                            contentColor = theme.onPrimary()
+                            containerColor = Color.Transparent,
+                            contentColor = Color.Unspecified
                         )
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play")
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = "Play",
+                            modifier = Modifier.themeTint(theme.onPrimary),
+                            tint = Color.White
+                        )
                         Spacer(modifier = Modifier.width(MediaSpacing.SM))
-                        Text("Play")
+                        Text(
+                            "Play",
+                            modifier = Modifier.themeTint(theme.onPrimary),
+                            color = Color.Unspecified
+                        )
                     }
                 }
 

@@ -5,16 +5,27 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.universalmedialibrary.data.local.dao.AudiobookDao
+import com.universalmedialibrary.data.local.dao.BookmarkDao
 import com.universalmedialibrary.data.local.dao.PlaylistDao
+import com.universalmedialibrary.data.local.entity.Bookmark
 import com.universalmedialibrary.data.local.entity.Playlist
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferences
+import com.universalmedialibrary.data.preferences.AudioPlaybackPreferencesStore
 import com.universalmedialibrary.data.repository.MediaRepository
+import com.universalmedialibrary.services.audiobook.AudioChapter
 import com.universalmedialibrary.services.music.AdvancedMusicPlayerService
+import com.universalmedialibrary.services.music.AudioEffectsService
+import com.universalmedialibrary.services.music.EqualizerPreset
 import com.universalmedialibrary.services.music.PlaylistMode
 import com.universalmedialibrary.services.music.MusicMetadataService
+import com.universalmedialibrary.services.music.TrackInfo
 import com.universalmedialibrary.services.exoplayer.ExoPlayerService
+import com.universalmedialibrary.services.media.ShakeToExtendController
 import com.universalmedialibrary.services.media.SleepTimerManager
 import com.universalmedialibrary.services.metadata.EnhancedMetadataService
 import com.universalmedialibrary.services.metadata.EnhancedTrackMetadata
+import com.universalmedialibrary.utils.media.formatAsMediaTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +41,7 @@ import javax.inject.Inject
  * ViewModel for the advanced music player screen
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class MusicPlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicPlayerService: AdvancedMusicPlayerService,
@@ -38,8 +50,17 @@ class MusicPlayerViewModel @Inject constructor(
     private val exoPlayerService: ExoPlayerService,
     private val sleepTimerManager: SleepTimerManager,
     private val playlistDao: PlaylistDao,
-    private val mediaRepository: MediaRepository
+    private val mediaRepository: MediaRepository,
+    private val bookmarkDao: BookmarkDao,
+    private val audiobookDao: AudiobookDao,
+    private val audioPlaybackPreferencesStore: AudioPlaybackPreferencesStore,
+    private val shakeToExtendController: ShakeToExtendController
 ) : ViewModel() {
+
+    companion object {
+        private const val FLOW_STOP_TIMEOUT_MS = 5000L
+        private const val MILLIS_PER_SECOND = 1000L
+    }
 
     val playbackState: StateFlow<com.universalmedialibrary.services.music.AdvancedPlaybackState> =
         musicPlayerService.playbackState
@@ -61,17 +82,45 @@ class MusicPlayerViewModel @Inject constructor(
     private val _volume = MutableStateFlow(1.0f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
     
-    private val _equalizerPreset = MutableStateFlow("Normal")
+    private val _equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT.displayName)
     val equalizerPreset: StateFlow<String> = _equalizerPreset.asStateFlow()
+
+    private val _voiceBoostEnabled = MutableStateFlow(false)
+    val voiceBoostEnabled: StateFlow<Boolean> = _voiceBoostEnabled.asStateFlow()
+
+    private val _voiceBoostGainMb = MutableStateFlow(AudioEffectsService.DEFAULT_VOICE_BOOST_GAIN_MB)
+    val voiceBoostGainMb: StateFlow<Int> = _voiceBoostGainMb.asStateFlow()
     
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
+
+    private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
+    val bookmarks: StateFlow<List<Bookmark>> = _bookmarks.asStateFlow()
+
+    private val _chapters = MutableStateFlow<List<AudioChapter>>(emptyList())
+    val chapters: StateFlow<List<AudioChapter>> = _chapters.asStateFlow()
+
+    private val _hasSavedBookSpeed = MutableStateFlow(false)
+    val hasSavedBookSpeed: StateFlow<Boolean> = _hasSavedBookSpeed.asStateFlow()
+
+    private var isAudiobookMode: Boolean = false
+    private var chaptersAreQueueBacked: Boolean = false
+
+    val audioPlaybackPreferences: StateFlow<AudioPlaybackPreferences> =
+        audioPlaybackPreferencesStore.preferences.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(FLOW_STOP_TIMEOUT_MS),
+            initialValue = AudioPlaybackPreferences()
+        )
+
+    val isShakeToExtendAvailable: Boolean
+        get() = shakeToExtendController.isAccelerometerAvailable
     
     // Playlists for "Add to Playlist" feature
     val playlists: StateFlow<List<Playlist>> = playlistDao.getAllPlaylistsFlow()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(FLOW_STOP_TIMEOUT_MS),
             initialValue = emptyList()
         )
     
@@ -79,9 +128,22 @@ class MusicPlayerViewModel @Inject constructor(
     private val _currentTrackMetadata = MutableStateFlow<EnhancedTrackMetadata?>(null)
     val currentTrackMetadata: StateFlow<EnhancedTrackMetadata?> = _currentTrackMetadata.asStateFlow()
     
-    // Seek amounts (configurable)
-    private val seekBackwardMs = 10000L // 10 seconds
-    private val seekForwardMs = 30000L // 30 seconds
+    // Seek amounts backed by AudioPlaybackPreferencesStore
+    private var skipBackwardIntervalSec: Int = AudioPlaybackPreferences.DEFAULT_BACKWARD_SKIP_SEC
+    private var skipForwardIntervalSec: Int = AudioPlaybackPreferences.DEFAULT_FORWARD_SKIP_SEC
+    private var skipSilenceEnabled: Boolean = false
+
+    /**
+     * Load and play a media item by its Room ID if it is not already the active track.
+     */
+    fun loadAndPlayMediaById(mediaId: String) {
+        val itemId = mediaId.trim().toLongOrNull() ?: return
+        if (currentTrack.value?.id == itemId.toString()) return
+        viewModelScope.launch {
+            val mediaItem = mediaRepository.getMediaItemById(itemId) ?: return@launch
+            musicPlayerService.playTrack(mediaItem)
+        }
+    }
 
     /**
      * Toggle play/pause
@@ -137,6 +199,34 @@ class MusicPlayerViewModel @Inject constructor(
      */
     fun addToQueue(mediaItem: com.universalmedialibrary.data.local.entity.MediaItem) {
         musicPlayerService.addToQueue(mediaItem)
+    }
+
+    /**
+     * Insert media item to play immediately after the current track
+     */
+    fun playNext(mediaItem: com.universalmedialibrary.data.local.entity.MediaItem) {
+        musicPlayerService.playNext(mediaItem)
+    }
+
+    /**
+     * Insert track to play immediately after the current track
+     */
+    fun playNext(track: com.universalmedialibrary.services.music.TrackInfo) {
+        musicPlayerService.playNext(track)
+    }
+
+    /**
+     * Move track in queue from one position to another
+     */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        musicPlayerService.moveInQueue(fromIndex, toIndex)
+    }
+
+    /**
+     * Skip playback to a specific position in the queue
+     */
+    fun skipToQueuePosition(index: Int) {
+        musicPlayerService.skipToQueuePosition(index)
     }
 
     /**
@@ -196,11 +286,155 @@ class MusicPlayerViewModel @Inject constructor(
     }
 
     /**
-     * Set playback speed
+     * Configure whether the unified player is currently presenting audiobook mode.
+     * Restores per-book playback speed, chapters, and skip-silence state when active.
+     */
+    fun setAudiobookMode(enabled: Boolean) {
+        val modeChanged = isAudiobookMode != enabled
+        isAudiobookMode = enabled
+        if (enabled) {
+            exoPlayerService.setSkipSilence(skipSilenceEnabled)
+            viewModelScope.launch {
+                restoreAudiobookTrackState(currentTrack.value)
+            }
+        } else if (modeChanged) {
+            exoPlayerService.setSkipSilence(false)
+            _hasSavedBookSpeed.value = false
+            _chapters.value = emptyList()
+            chaptersAreQueueBacked = false
+        }
+    }
+
+    /**
+     * Set playback speed and persist per-book speed when in audiobook mode.
      */
     fun setPlaybackSpeed(speed: Float) {
-        _playbackSpeed.value = speed
-        exoPlayerService.setPlaybackSpeed(speed)
+        val clampedSpeed = speed.coerceIn(
+            AudioPlaybackPreferences.MIN_PLAYBACK_SPEED,
+            AudioPlaybackPreferences.MAX_PLAYBACK_SPEED
+        )
+        _playbackSpeed.value = clampedSpeed
+        exoPlayerService.setPlaybackSpeed(clampedSpeed)
+        if (isAudiobookMode) {
+            val mediaItemId = currentTrack.value?.id
+            if (!mediaItemId.isNullOrBlank()) {
+                _hasSavedBookSpeed.value = true
+                viewModelScope.launch {
+                    audioPlaybackPreferencesStore.setBookPlaybackSpeed(mediaItemId, clampedSpeed)
+                }
+            }
+        }
+    }
+
+    /**
+     * Toggle skip silence and persist preference.
+     */
+    fun toggleSkipSilence() {
+        setSkipSilence(!skipSilenceEnabled)
+    }
+
+    /**
+     * Enable or disable skip silence, applying immediately to ExoPlayer and persisting.
+     */
+    fun setSkipSilence(enabled: Boolean) {
+        skipSilenceEnabled = enabled
+        exoPlayerService.setSkipSilence(enabled)
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setSkipSilence(enabled)
+        }
+    }
+
+    /**
+     * Configure backward skip interval in seconds.
+     */
+    fun setSkipBackwardIntervalSec(seconds: Int) {
+        val safeSeconds = if (seconds > 0) seconds else AudioPlaybackPreferences.DEFAULT_BACKWARD_SKIP_SEC
+        skipBackwardIntervalSec = safeSeconds
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setSkipBackwardIntervalSec(safeSeconds)
+        }
+    }
+
+    /**
+     * Configure forward skip interval in seconds.
+     */
+    fun setSkipForwardIntervalSec(seconds: Int) {
+        val safeSeconds = if (seconds > 0) seconds else AudioPlaybackPreferences.DEFAULT_FORWARD_SKIP_SEC
+        skipForwardIntervalSec = safeSeconds
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setSkipForwardIntervalSec(safeSeconds)
+        }
+    }
+
+    /**
+     * Resolve the active chapter index for the given playback position.
+     */
+    fun getActiveChapterIndex(positionMs: Long): Int {
+        val chapterList = _chapters.value
+        if (chapterList.isEmpty()) return 0
+        if (chaptersAreQueueBacked) {
+            return getCurrentQueueIndex().coerceIn(0, chapterList.lastIndex)
+        }
+        val activeIndex = chapterList.indexOfLast { it.startTimeMs <= positionMs }
+        return if (activeIndex >= 0) activeIndex else 0
+    }
+
+    /**
+     * Seek playback to the specified chapter index. Returns the target position in ms when seeking within a track.
+     */
+    fun selectChapter(index: Int): Long? {
+        val chapterList = _chapters.value
+        val chapter = chapterList.getOrNull(index) ?: return null
+        return if (chaptersAreQueueBacked) {
+            skipToQueuePosition(index)
+            0L
+        } else {
+            seekTo(chapter.startTimeMs)
+            chapter.startTimeMs
+        }
+    }
+
+    /**
+     * Jump to the previous chapter (or start of current track if already on chapter 0).
+     */
+    fun previousChapter(currentPositionMs: Long): Long? {
+        val chapterList = _chapters.value
+        if (chapterList.isEmpty()) {
+            skipToPrevious()
+            return null
+        }
+        if (chaptersAreQueueBacked) {
+            skipToPrevious()
+            return 0L
+        }
+        val activeIndex = getActiveChapterIndex(currentPositionMs)
+        return if (activeIndex > 0) {
+            selectChapter(activeIndex - 1)
+        } else {
+            seekTo(0L)
+            0L
+        }
+    }
+
+    /**
+     * Jump to the next chapter when available.
+     */
+    fun nextChapter(currentPositionMs: Long): Long? {
+        val chapterList = _chapters.value
+        if (chapterList.isEmpty()) {
+            skipToNext()
+            return null
+        }
+        if (chaptersAreQueueBacked) {
+            skipToNext()
+            return 0L
+        }
+        val activeIndex = getActiveChapterIndex(currentPositionMs)
+        return if (activeIndex < chapterList.lastIndex) {
+            selectChapter(activeIndex + 1)
+        } else {
+            null
+        }
     }
     
     /**
@@ -218,24 +452,184 @@ class MusicPlayerViewModel @Inject constructor(
      * Set equalizer preset
      */
     fun setEqualizerPreset(preset: String) {
-        _equalizerPreset.value = preset
-        // Equalizer settings would be applied here in production
-        // Example: equalizerService.applyPreset(preset)
+        val resolvedPreset = resolveEqualizerPreset(preset)
+        _equalizerPreset.value = resolvedPreset.displayName
+        musicPlayerService.setEqualizerPreset(resolvedPreset.ordinal)
     }
-    
     /**
-     * Toggle favorite status
+     * Enable or disable voice boost
      */
+    fun setVoiceBoostEnabled(enabled: Boolean) {
+        _voiceBoostEnabled.value = enabled
+        musicPlayerService.setVoiceBoost(enabled, _voiceBoostGainMb.value)
+    }
+
+    /**
+     * Set voice boost gain in millibels (0..1500)
+     */
+    fun setVoiceBoostGainMb(gainMb: Int) {
+        val clampedGainMb = gainMb.coerceIn(
+            AudioEffectsService.MIN_VOICE_BOOST_GAIN_MB,
+            AudioEffectsService.MAX_VOICE_BOOST_GAIN_MB
+        )
+        _voiceBoostGainMb.value = clampedGainMb
+        musicPlayerService.setVoiceBoost(_voiceBoostEnabled.value, clampedGainMb)
+    }
+
+    private fun resolveEqualizerPreset(preset: String): EqualizerPreset {
+        return EqualizerPreset.entries.firstOrNull {
+            it.displayName.equals(preset, ignoreCase = true) ||
+                it.name.equals(preset, ignoreCase = true)
+        } ?: EqualizerPreset.FLAT
+    }
+
+    private fun hydrateAudioEffectsState() {
+        runCatching { musicPlayerService.getAudioEffectsSnapshot() }
+            .getOrNull()
+            ?.let { snapshot ->
+                val displayName = snapshot.eqPreset.displayName
+                if (displayName.isNotBlank()) {
+                    _equalizerPreset.value = displayName
+                }
+                _voiceBoostEnabled.value = snapshot.voiceBoostEnabled
+                _voiceBoostGainMb.value = snapshot.voiceBoostGainMb.coerceIn(
+                    AudioEffectsService.MIN_VOICE_BOOST_GAIN_MB,
+                    AudioEffectsService.MAX_VOICE_BOOST_GAIN_MB
+                )
+            }
+    }
+
     init {
+        hydrateAudioEffectsState()
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.preferences.collect { prefs ->
+                skipBackwardIntervalSec = prefs.skipBackwardIntervalSec
+                skipForwardIntervalSec = prefs.skipForwardIntervalSec
+                skipSilenceEnabled = prefs.skipSilence
+                if (isAudiobookMode) {
+                    exoPlayerService.setSkipSilence(prefs.skipSilence)
+                }
+            }
+        }
+
         viewModelScope.launch {
             currentTrack.collect { track ->
                 val trackId = track?.id?.toLongOrNull()
                 if (trackId != null) {
                     val mediaItem = mediaRepository.getMediaItemById(trackId)
                     _isFavorite.value = mediaItem?.isFavorite ?: false
+                    _bookmarks.value = bookmarkDao.getBookmarksByMediaItem(trackId)
                 } else {
                     _isFavorite.value = false
+                    _bookmarks.value = emptyList()
                 }
+                if (isAudiobookMode) {
+                    restoreAudiobookTrackState(track)
+                }
+            }
+        }
+    }
+
+    private suspend fun restoreAudiobookTrackState(track: TrackInfo?) {
+        if (track == null) {
+            _chapters.value = emptyList()
+            chaptersAreQueueBacked = false
+            _hasSavedBookSpeed.value = false
+            return
+        }
+
+        val savedSpeed = audioPlaybackPreferencesStore.getBookPlaybackSpeed(track.id)
+        val resolvedSpeed = savedSpeed ?: AudioPlaybackPreferences.DEFAULT_PLAYBACK_SPEED
+        _playbackSpeed.value = resolvedSpeed
+        _hasSavedBookSpeed.value = savedSpeed != null
+        exoPlayerService.setPlaybackSpeed(resolvedSpeed)
+
+        loadAudiobookChapters(track)
+    }
+
+    private suspend fun loadAudiobookChapters(track: TrackInfo) {
+        val audiobookEntity = runCatching {
+            audiobookDao.getById(track.id)
+                ?: track.filePath.takeIf { it.isNotBlank() }?.let { audiobookDao.getByFilePath(it) }
+        }.getOrNull()
+
+        val embeddedChapters = audiobookEntity?.chapters.orEmpty()
+        when {
+            embeddedChapters.isNotEmpty() -> {
+                chaptersAreQueueBacked = false
+                _chapters.value = embeddedChapters.sortedBy { it.startTimeMs }
+            }
+            queue.value.size > 1 -> {
+                chaptersAreQueueBacked = true
+                _chapters.value = queue.value.mapIndexed { index, queueTrack ->
+                    AudioChapter(
+                        index = index,
+                        title = queueTrack.title,
+                        startTimeMs = 0L,
+                        durationMs = queueTrack.duration
+                    )
+                }
+            }
+            else -> {
+                chaptersAreQueueBacked = false
+                _chapters.value = listOf(
+                    AudioChapter(
+                        index = 0,
+                        title = track.title,
+                        startTimeMs = 0L,
+                        durationMs = track.duration
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Save a timestamped bookmark at the current playback position
+     */
+    fun addBookmark(note: String? = null) {
+        val track = currentTrack.value ?: return
+        val trackId = track.id.toLongOrNull() ?: return
+        val positionMs = getCurrentPosition().coerceAtLeast(0L)
+        val percentage = if (track.duration > 0L) {
+            (positionMs.toFloat() / track.duration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val bookmark = Bookmark(
+            itemId = trackId,
+            title = "Bookmark at ${positionMs.formatAsMediaTime()}",
+            description = cleanNote,
+            position = positionMs,
+            percentage = percentage,
+            bookmarkType = "MANUAL",
+            dateCreated = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            bookmarkDao.insertBookmark(bookmark)
+            _bookmarks.value = bookmarkDao.getBookmarksByMediaItem(trackId)
+        }
+    }
+
+    /**
+     * Seek playback to the saved bookmark position
+     */
+    fun jumpToBookmark(bookmark: Bookmark) {
+        musicPlayerService.seekTo(bookmark.position)
+    }
+
+    /**
+     * Delete a saved bookmark by ID and refresh state
+     */
+    fun deleteBookmark(bookmarkId: Long) {
+        val trackId = currentTrack.value?.id?.toLongOrNull()
+        viewModelScope.launch {
+            bookmarkDao.deleteBookmark(bookmarkId)
+            _bookmarks.value = if (trackId != null) {
+                bookmarkDao.getBookmarksByMediaItem(trackId)
+            } else {
+                _bookmarks.value.filterNot { it.bookmarkId == bookmarkId }
             }
         }
     }
@@ -250,21 +644,22 @@ class MusicPlayerViewModel @Inject constructor(
     }
     
     /**
-     * Seek backward (default -10s)
+     * Seek backward using the configured backward skip interval.
      */
-    fun seekBackward(amountMs: Long = seekBackwardMs) {
+    fun seekBackward(amountMs: Long = skipBackwardIntervalSec * MILLIS_PER_SECOND) {
         val currentPos = getCurrentPosition()
-        val newPos = (currentPos - amountMs).coerceAtLeast(0)
+        val newPos = (currentPos - amountMs).coerceAtLeast(0L)
         seekTo(newPos)
     }
     
     /**
-     * Seek forward (default +30s)
+     * Seek forward using the configured forward skip interval.
      */
-    fun seekForward(amountMs: Long = seekForwardMs) {
+    fun seekForward(amountMs: Long = skipForwardIntervalSec * MILLIS_PER_SECOND) {
         val currentPos = getCurrentPosition()
         val duration = currentTrack.value?.duration ?: 0L
-        val newPos = (currentPos + amountMs).coerceAtMost(duration)
+        val targetPos = currentPos + amountMs
+        val newPos = if (duration > 0L) targetPos.coerceAtMost(duration) else targetPos
         seekTo(newPos)
     }
     
@@ -356,6 +751,40 @@ class MusicPlayerViewModel @Inject constructor(
      */
     fun stopSleepTimer() {
         sleepTimerManager.stopTimer()
+    }
+
+    /**
+     * Extend the active sleep timer by the given number of minutes
+     */
+    fun addSleepTimerMinutes(minutes: Int) {
+        sleepTimerManager.addTime(minutes)
+    }
+
+    /**
+     * Enable or disable shake-to-extend for sleep timers
+     */
+    fun setShakeToExtendEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeToExtendEnabled(enabled)
+        }
+    }
+
+    /**
+     * Set how many minutes shaking extends an active sleep timer
+     */
+    fun setShakeExtendMinutes(minutes: Int) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeExtendMinutes(minutes)
+        }
+    }
+
+    /**
+     * Set shake detection sensitivity threshold (in g-force)
+     */
+    fun setShakeSensitivity(sensitivity: Float) {
+        viewModelScope.launch {
+            audioPlaybackPreferencesStore.setShakeSensitivity(sensitivity)
+        }
     }
     
     /**

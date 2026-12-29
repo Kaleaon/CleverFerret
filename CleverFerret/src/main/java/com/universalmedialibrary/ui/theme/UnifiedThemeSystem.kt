@@ -218,6 +218,7 @@ fun CleverFerretTheme.getConfig(): ThemeConfig {
  * @param enableCrystalGlow Enable crystal glow effects (Ancient Architect only)
  * @param content The content to theme
  */
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 fun UnifiedCleverFerretTheme(
     theme: CleverFerretTheme = CleverFerretTheme.NAVY_GOLD,
@@ -225,29 +226,39 @@ fun UnifiedCleverFerretTheme(
     enableGeometricPatterns: Boolean = true,
     enableMetallicShimmer: Boolean = true,
     enableCrystalGlow: Boolean = true,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = KthemeBridge.resolveColorScheme(theme, darkTheme)
-    val metallicColors = KthemeBridge.resolveMetallicGradient(theme)
+    val colorScheme = remember(theme, darkTheme) {
+        KthemeBridge.resolveColorScheme(theme, darkTheme)
+    }
+    val metallicColors = remember(theme) {
+        KthemeBridge.resolveMetallicGradient(theme)
+    }
 
-    val themeId = theme.name.lowercase().replace('_', '-')
-    val kthemeSnapshot = KthemeThemeAdapterV1.KthemeSnapshot(
-        id = themeId,
-        darkMode = darkTheme,
-        primary = String.format("#%08X", colorScheme.primary.toArgb()),
-        onPrimary = String.format("#%08X", colorScheme.onPrimary.toArgb()),
-        background = String.format("#%08X", colorScheme.background.toArgb()),
-        onBackground = String.format("#%08X", colorScheme.onBackground.toArgb()),
-        surface = String.format("#%08X", colorScheme.surface.toArgb()),
-        onSurface = String.format("#%08X", colorScheme.onSurface.toArgb()),
-        outline = String.format("#%08X", colorScheme.outline.toArgb()),
-        error = String.format("#%08X", colorScheme.error.toArgb()),
-        onError = String.format("#%08X", colorScheme.onError.toArgb())
-    )
-    val semanticTheme = KthemeThemeAdapterV1.adapt(kthemeSnapshot)
+    val semanticTheme = remember(theme, darkTheme, colorScheme) {
+        val themeId = theme.name.lowercase().replace('_', '-')
+        val kthemeSnapshot = KthemeThemeAdapterV1.KthemeSnapshot(
+            id = themeId,
+            darkMode = darkTheme,
+            primary = String.format("#%08X", colorScheme.primary.toArgb()),
+            onPrimary = String.format("#%08X", colorScheme.onPrimary.toArgb()),
+            background = String.format("#%08X", colorScheme.background.toArgb()),
+            onBackground = String.format("#%08X", colorScheme.onBackground.toArgb()),
+            surface = String.format("#%08X", colorScheme.surface.toArgb()),
+            onSurface = String.format("#%08X", colorScheme.onSurface.toArgb()),
+            outline = String.format("#%08X", colorScheme.outline.toArgb()),
+            error = String.format("#%08X", colorScheme.error.toArgb()),
+            onError = String.format("#%08X", colorScheme.onError.toArgb())
+        )
+        KthemeThemeAdapterV1.adapt(kthemeSnapshot)
+    }
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val reduceMotion = remember(configuration) { com.universalmedialibrary.ui.media.theme.MediaMotion.isReducedMotionEnabled() }
+    val systemReduceMotion = remember(configuration) {
+        com.universalmedialibrary.ui.media.theme.MediaMotion.isReducedMotionEnabled()
+    }
+    val effectiveReduceMotion = reduceMotion || systemReduceMotion
     val snapshotProxy = rememberSnapshotThemeProxy(
         colorScheme = colorScheme,
         semanticTheme = semanticTheme
@@ -260,7 +271,7 @@ fun UnifiedCleverFerretTheme(
         LocalEnableGeometricPatterns provides enableGeometricPatterns,
         LocalEnableMetallicShimmer provides enableMetallicShimmer,
         LocalEnableCrystalGlow provides enableCrystalGlow,
-        LocalReduceMotion provides reduceMotion
+        LocalReduceMotion provides effectiveReduceMotion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun FloatingAnnotationPanel(
@@ -122,7 +123,8 @@ fun FloatingAnnotationPanel(
                             text = annotation.content.ifEmpty { annotation.type.name.lowercase().replaceFirstChar { it.uppercase() } },
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         IconButton(

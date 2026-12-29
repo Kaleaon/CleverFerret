@@ -192,6 +192,78 @@ class WebDavService @Inject constructor(
     }
 
     /**
+     * Ensure directory exists on WebDAV and return detailed Result for transport error reporting.
+     */
+    suspend fun ensureDirectory(remotePath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.createDirectory(remotePath)
+    }
+
+    /**
+     * Upload raw bytes (such as JSON sync deltas) to WebDAV.
+     */
+    suspend fun uploadBytes(
+        data: ByteArray,
+        remotePath: String,
+        contentType: String = "application/json"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.uploadBytes(data, remotePath, contentType)
+    }
+
+    /**
+     * Download raw bytes (such as JSON sync deltas) from WebDAV.
+     */
+    suspend fun downloadBytes(remotePath: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.downloadBytes(remotePath)
+    }
+
+    /**
+     * Verify WebDAV connectivity and authentication against the configured server root.
+     */
+    suspend fun testConnection(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.listFiles("/").map { Unit }
+    }
+
+    /**
+     * Returns whether WebDAV credentials are available (in memory or in EncryptedCredentialVault).
+     */
+    suspend fun isServerConfigured(): Boolean = withContext(Dispatchers.IO) {
+        ensureInitialized()
+    }
+
+    /**
+     * Returns the configured server URL (never exposes username or password).
+     */
+    suspend fun getConfiguredServerUrl(): String? = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        serverUrl
+    }
+
+    /**
+     * Returns the configured username for pre-filling the configuration dialog.
+     */
+    suspend fun getConfiguredUsername(): String? = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        username
+    }
+
+    private suspend fun ensureInitialized(): Boolean {
+        if (isConfigured()) return true
+        return initialize()
+    }
+
+    /**
      * Sync media with WebDAV
      */
     suspend fun syncMedia(): SyncResult {

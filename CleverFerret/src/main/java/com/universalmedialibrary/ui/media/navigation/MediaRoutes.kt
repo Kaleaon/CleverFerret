@@ -32,12 +32,14 @@ object MediaRoutes {
     const val BOOK_DETAIL = "detail/book/{mediaId}"
     const val MUSIC_ALBUM_DETAIL = "detail/album/{mediaId}"
     const val ARTIST_DETAIL = "detail/artist/{mediaId}"
-    const val PODCAST_DETAIL = "detail/podcast/{mediaId}"
+    const val PODCAST_DETAIL = "detail/podcast/{podcastId}"
     const val SERIES_DETAIL = "detail/series/{mediaId}"
     
     // Player routes
     const val READER = "reader/{mediaType}/{mediaId}"
     const val AUDIO_PLAYER = "player/audio/{playerType}"
+    const val AUDIO_QUEUE = "player/audio/queue"
+    const val PODCAST_PLAYER = "player/podcast/{episodeId}"
     const val VIDEO_PLAYER = "player/video/{videoId}"
     // File/URI based viewers (arguments are URL-encoded; replace the legacy epub_reader, pdf_reader
     // and comic_reader routes)
@@ -117,11 +119,13 @@ object MediaRoutes {
     const val SETTINGS_STORAGE = "settings/storage"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
+    const val SETTINGS_FEEDBACK = "settings/feedback"
     const val SETTINGS_PAYWALL_THEMES = "settings/paywall/themes"
     const val SETTINGS_PAYWALL_SCANNER = "settings/paywall/scanner"
     const val SETTINGS_PAYWALL_CLOUD = "settings/paywall/cloud"
     const val SETTINGS_MEDIA_SERVERS = "settings/media_servers"
     const val SETTINGS_NETWORK_STORAGE = "settings/network_storage"
+    const val SETTINGS_NETWORK_STORAGE_BROWSER = "settings/network_storage/browse/{storageType}/{storageIndex}"
     const val SETTINGS_TTS_PROVIDER = "settings/tts_provider"
     const val SETTINGS_AUDIO_EFFECTS = "settings/audio_effects"
     const val SETTINGS_PARENTAL = "settings/parental_controls"
@@ -158,9 +162,22 @@ object MediaRoutes {
         else -> storedType.lowercase()
     }
     fun libraryRoute(mediaType: String) = "library/$mediaType"
+    fun networkStorageBrowserRoute(storageType: String, storageIndex: Int) =
+        "settings/network_storage/browse/${storageType.lowercase()}/$storageIndex"
     fun mediaDetailRoute(mediaType: String, mediaId: String) = "detail/$mediaType/$mediaId"
+    fun podcastDetailRoute(podcastId: String) = "detail/podcast/$podcastId"
+    fun podcastDetailRoute(podcastId: Long) = "detail/podcast/$podcastId"
     fun readerRoute(mediaType: String, mediaId: String) = "reader/$mediaType/$mediaId"
-    fun audioPlayerRoute(playerType: String) = "player/audio/$playerType"
+    fun audioPlayerRoute(playerType: String, mediaId: String? = null): String {
+        val cleanMediaId = mediaId?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cleanMediaId != null) {
+            "player/audio/$playerType?mediaId=${Uri.encode(cleanMediaId)}"
+        } else {
+            "player/audio/$playerType"
+        }
+    }
+    fun podcastPlayerRoute(episodeId: String) = "player/podcast/$episodeId"
+    fun podcastPlayerRoute(episodeId: Long) = "player/podcast/$episodeId"
     fun videoPlayerRoute(videoId: String) = "player/video/$videoId"
     fun documentReaderRoute(uri: String, fileName: String) =
         "document-reader/${Uri.encode(uri)}/${Uri.encode(fileName)}"

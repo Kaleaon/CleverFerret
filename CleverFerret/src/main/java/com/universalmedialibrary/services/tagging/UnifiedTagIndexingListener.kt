@@ -37,8 +37,13 @@ class UnifiedTagIndexingListener @Inject constructor(
         private const val BATCH_SIZE = 20
     }
 
+    private data class TagIngestionRequest(
+        val mediaItem: MediaItem,
+        val externalTags: List<String> = emptyList()
+    )
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
-    private val itemChannel = Channel<MediaItem>(Channel.UNLIMITED)
+    private val itemChannel = Channel<TagIngestionRequest>(Channel.UNLIMITED)
     private val processingMutex = Mutex()
 
     init {
@@ -49,9 +54,17 @@ class UnifiedTagIndexingListener @Inject constructor(
 
     override fun onMediaItemIngested(mediaItem: MediaItem) {
         try {
-            itemChannel.trySend(mediaItem)
+            itemChannel.trySend(TagIngestionRequest(mediaItem))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to enqueue media item for tag indexing: ${mediaItem.itemId}", e)
+        }
+    }
+
+    override fun onExternalTagsIngested(mediaItem: MediaItem, externalTags: List<String>) {
+        try {
+            itemChannel.trySend(TagIngestionRequest(mediaItem, externalTags))
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to enqueue external tags for tag indexing: ${mediaItem.itemId}", e)
         }
     }
 
@@ -95,17 +108,17 @@ class UnifiedTagIndexingListener @Inject constructor(
     private suspend fun processItemQueue() {
         while (scope.isActive) {
             try {
-                val firstItem = itemChannel.receive()
-                val batch = mutableListOf(firstItem)
+                val firstRequest = itemChannel.receive()
+                val batch = mutableListOf(firstRequest)
 
                 // Drain up to BATCH_SIZE items from the channel
                 while (batch.size < BATCH_SIZE) {
-                    val nextItem = itemChannel.tryReceive().getOrNull() ?: break
-                    batch.add(nextItem)
+                    val nextRequest = itemChannel.tryReceive().getOrNull() ?: break
+                    batch.add(nextRequest)
                 }
 
                 processingMutex.withLock {
-                    processBatch(batch)
+                    processBatchRequests(batch)
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) break
@@ -115,15 +128,23 @@ class UnifiedTagIndexingListener @Inject constructor(
     }
 
     internal suspend fun processBatch(items: List<MediaItem>) {
-        if (items.isEmpty()) return
+        processBatchRequests(items.map { TagIngestionRequest(it) })
+    }
+
+    private suspend fun processBatchRequests(requests: List<TagIngestionRequest>) {
+        if (requests.isEmpty()) return
         val affectedTagIds = mutableSetOf<Long>()
 
-        for (item in items) {
+        for (request in requests) {
             try {
-                val tagIds = indexSingleItem(item, updateUsageCountsDirectly = false)
+                val tagIds = indexSingleItem(
+                    mediaItem = request.mediaItem,
+                    externalTags = request.externalTags,
+                    updateUsageCountsDirectly = false
+                )
                 affectedTagIds.addAll(tagIds)
             } catch (e: Exception) {
-                Log.w(TAG, "Tag indexing failed for item ${item.itemId}: ${e.message}")
+                Log.w(TAG, "Tag indexing failed for item ${request.mediaItem.itemId}: ${e.message}")
             }
         }
 
@@ -142,33 +163,51 @@ class UnifiedTagIndexingListener @Inject constructor(
      */
     private suspend fun indexSingleItem(
         mediaItem: MediaItem,
+        externalTags: List<String> = emptyList(),
         updateUsageCountsDirectly: Boolean
     ): List<Long> {
-        val tags = try {
+        val extractedTags = try {
             tagExtractor.extractTags(mediaItem)
         } catch (e: Exception) {
             Log.w(TAG, "Extraction error for item ${mediaItem.itemId}: ${e.message}")
             emptyList()
         }
 
+        val normalizedExternalTags = if (externalTags.isNotEmpty()) {
+            tagExtractor.normalizeTags(externalTags)
+        } else {
+            emptyList()
+        }
+
+        val tags = (extractedTags + normalizedExternalTags).distinctBy { it.lowercase() }
         if (tags.isEmpty()) return emptyList()
 
         val linkedTagIds = mutableListOf<Long>()
         for (tagName in tags) {
-            try {
-                val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
-                if (tagId > 0) {
-                    unifiedTagDao.addTagToItem(ItemTag(itemId = mediaItem.itemId, tagId = tagId))
-                    linkedTagIds.add(tagId)
-                    if (updateUsageCountsDirectly) {
-                        unifiedTagDao.recalculateUsageCount(tagId)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to persist tag '$tagName' for item ${mediaItem.itemId}: ${e.message}")
+            persistTagForItem(mediaItem.itemId, tagName, updateUsageCountsDirectly)?.let { tagId ->
+                linkedTagIds.add(tagId)
             }
         }
 
         return linkedTagIds
+    }
+
+    private suspend fun persistTagForItem(
+        itemId: Long,
+        tagName: String,
+        updateUsageCountsDirectly: Boolean
+    ): Long? {
+        return try {
+            val tagId = unifiedTagDao.findOrCreateTag(tagName, TagType.AUTO_GENERATED)
+            if (tagId <= 0) return null
+            unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
+            if (updateUsageCountsDirectly) {
+                unifiedTagDao.recalculateUsageCount(tagId)
+            }
+            tagId
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist tag '$tagName' for item $itemId: ${e.message}")
+            null
+        }
     }
 }

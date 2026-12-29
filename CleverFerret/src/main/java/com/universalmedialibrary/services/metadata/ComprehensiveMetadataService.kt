@@ -4,6 +4,9 @@ import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
 import com.universalmedialibrary.data.repository.APIKeyRepository
 import com.universalmedialibrary.services.artwork.ArtworkLoader
+import com.universalmedialibrary.services.metadata.aggregation.AggregatedMetadata
+import com.universalmedialibrary.services.metadata.aggregation.IdentifierSet
+import com.universalmedialibrary.services.metadata.aggregation.MetadataCandidateBundle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -90,44 +93,54 @@ class ComprehensiveMetadataService @Inject constructor(
             val basicMetadata = basicMetadataDeferred.await()
             val trailers = trailersDeferred.await()
             val reviews = reviewsDeferred.await()
+            val aggregated = basicMetadata.aggregated ?: fallbackMovieAggregation(itemId, title, imdbId)
 
-            // Combine into comprehensive result
+            // Combine into comprehensive result using deterministic aggregated winners
             CompleteMovieMetadata(
                 // Basic metadata
-                title = basicMetadata.metadata?.title ?: title,
+                title = aggregated.title?.value ?: basicMetadata.metadata?.title ?: title,
                 year = basicMetadata.metadata?.year ?: year,
-                overview = basicMetadata.metadata?.overview,
-                posterUrl = basicMetadata.metadata?.posterUrl,
+                overview = aggregated.description?.value ?: basicMetadata.metadata?.overview,
+                posterUrl = aggregated.cover?.value?.url ?: basicMetadata.metadata?.posterUrl,
                 backdropUrl = basicMetadata.metadata?.backdropUrl,
                 voteAverage = basicMetadata.metadata?.voteAverage,
-                tmdbId = basicMetadata.metadata?.tmdbId,
-                imdbId = basicMetadata.metadata?.imdbId ?: imdbId,
+                tmdbId = aggregated.identifiers?.value?.tmdbId ?: basicMetadata.metadata?.tmdbId,
+                imdbId = aggregated.identifiers?.value?.imdbId ?: basicMetadata.metadata?.imdbId ?: imdbId,
                 director = basicMetadata.metadata?.director,
                 actors = basicMetadata.metadata?.actors,
                 runtime = basicMetadata.metadata?.runtime,
                 genre = basicMetadata.metadata?.genre,
-                
-                // Trailers
                 trailers = trailers.trailers,
                 trailerSources = trailers.sources,
-                
-                // Reviews and Ratings
                 reviews = reviews.reviews,
                 rottenTomatoesRating = reviews.rottenTomatoesRating,
                 rottenTomatoesMeter = reviews.rottenTomatoesMeter,
                 metacriticScore = reviews.metacriticScore,
                 imdbRating = reviews.imdbRating,
                 reviewSources = reviews.sources,
-                
-                // Metadata sources
                 metadataSources = basicMetadata.sources,
-                
-                // Error tracking
                 trailerError = trailers.error,
-                reviewError = reviews.error
+                reviewError = reviews.error,
+                aggregatedMetadata = aggregated
             )
         }
     }
+
+    private fun fallbackMovieAggregation(
+        itemId: Long,
+        title: String,
+        imdbId: String?
+    ): AggregatedMetadata = realMetadataService.aggregateCandidates(
+        candidates = listOf(
+            MetadataCandidateBundle(
+                source = MetadataSource.FILENAME_INFERRED,
+                fetchedAtEpochMs = System.currentTimeMillis(),
+                title = title,
+                identifiers = imdbId?.let { IdentifierSet(imdbId = it) }
+            )
+        ),
+        itemId = itemId.toString()
+    )
 
     /**
      * Fetch complete book metadata with cover artwork
@@ -149,20 +162,40 @@ class ComprehensiveMetadataService @Inject constructor(
             com.universalmedialibrary.services.metadata.BookMetadataResult(null, emptyList())
         }
 
+        val aggregated = basicMetadata.aggregated ?: realMetadataService.aggregateCandidates(
+            candidates = listOf(
+                MetadataCandidateBundle(
+                    source = MetadataSource.FILENAME_INFERRED,
+                    fetchedAtEpochMs = System.currentTimeMillis(),
+                    title = title,
+                    authors = author?.let { listOf(it) },
+                    identifiers = isbn?.let { rawIsbn ->
+                        val digits = rawIsbn.replace("-", "").trim()
+                        IdentifierSet(
+                            isbn13 = digits.takeIf { it.length == ISBN13_DIGIT_LENGTH },
+                            isbn10 = digits.takeIf { it.length == ISBN10_DIGIT_LENGTH }
+                        )
+                    }
+                )
+            ),
+            itemId = itemId.toString()
+        )
+
         CompleteBookMetadata(
-            title = basicMetadata.metadata?.title ?: title,
-            authors = basicMetadata.metadata?.authors ?: emptyList(),
+            title = aggregated.title?.value ?: basicMetadata.metadata?.title ?: title,
+            authors = aggregated.author?.value ?: basicMetadata.metadata?.authors ?: emptyList(),
             publisher = basicMetadata.metadata?.publisher,
             publishedDate = basicMetadata.metadata?.publishedDate,
-            description = basicMetadata.metadata?.description,
-            isbn13 = basicMetadata.metadata?.isbn13,
-            isbn10 = basicMetadata.metadata?.isbn10,
+            description = aggregated.description?.value ?: basicMetadata.metadata?.description,
+            isbn13 = aggregated.identifiers?.value?.isbn13 ?: basicMetadata.metadata?.isbn13,
+            isbn10 = aggregated.identifiers?.value?.isbn10 ?: basicMetadata.metadata?.isbn10,
             pageCount = basicMetadata.metadata?.pageCount,
             categories = basicMetadata.metadata?.categories ?: emptyList(),
             averageRating = basicMetadata.metadata?.averageRating,
             language = basicMetadata.metadata?.language,
-            coverUrl = basicMetadata.metadata?.coverUrl,
-            sources = basicMetadata.sources
+            coverUrl = aggregated.cover?.value?.url ?: basicMetadata.metadata?.coverUrl,
+            sources = basicMetadata.sources,
+            aggregatedMetadata = aggregated
         )
     }
 
@@ -186,15 +219,33 @@ class ComprehensiveMetadataService @Inject constructor(
             com.universalmedialibrary.services.metadata.MusicMetadataResult(null, emptyList())
         }
 
+        val aggregated = basicMetadata.aggregated ?: realMetadataService.aggregateCandidates(
+            candidates = listOf(
+                MetadataCandidateBundle(
+                    source = MetadataSource.FILENAME_INFERRED,
+                    fetchedAtEpochMs = System.currentTimeMillis(),
+                    title = track,
+                    authors = artist?.let { listOf(it) }
+                )
+            ),
+            itemId = itemId.toString()
+        )
+
         CompleteMusicMetadata(
-            title = basicMetadata.metadata?.title ?: track ?: "",
-            artist = basicMetadata.metadata?.artist,
+            title = aggregated.title?.value ?: basicMetadata.metadata?.title ?: track ?: "",
+            artist = aggregated.author?.value?.firstOrNull() ?: basicMetadata.metadata?.artist,
             album = basicMetadata.metadata?.album,
             releaseDate = basicMetadata.metadata?.releaseDate,
-            mbid = basicMetadata.metadata?.mbid,
-            coverUrl = basicMetadata.metadata?.coverUrl,
-            sources = basicMetadata.sources
+            mbid = aggregated.identifiers?.value?.mbid ?: basicMetadata.metadata?.mbid,
+            coverUrl = aggregated.cover?.value?.url ?: basicMetadata.metadata?.coverUrl,
+            sources = basicMetadata.sources,
+            aggregatedMetadata = aggregated
         )
+    }
+
+    companion object {
+        private const val ISBN13_DIGIT_LENGTH = 13
+        private const val ISBN10_DIGIT_LENGTH = 10
     }
 
     /**
@@ -250,7 +301,10 @@ data class CompleteMovieMetadata(
     
     // Errors
     val trailerError: String? = null,
-    val reviewError: String? = null
+    val reviewError: String? = null,
+
+    // Per-field provenanced aggregation result
+    val aggregatedMetadata: AggregatedMetadata? = null
 ) {
     val hasTrailers: Boolean
         get() = trailers.isNotEmpty()
@@ -287,7 +341,8 @@ data class CompleteBookMetadata(
     val averageRating: Float? = null,
     val language: String? = null,
     val coverUrl: String? = null,
-    val sources: List<String> = emptyList()
+    val sources: List<String> = emptyList(),
+    val aggregatedMetadata: AggregatedMetadata? = null
 )
 
 /**
@@ -300,7 +355,8 @@ data class CompleteMusicMetadata(
     val releaseDate: String? = null,
     val mbid: String? = null,
     val coverUrl: String? = null,
-    val sources: List<String> = emptyList()
+    val sources: List<String> = emptyList(),
+    val aggregatedMetadata: AggregatedMetadata? = null
 )
 
 /**

@@ -1,26 +1,30 @@
+@file:Suppress("FunctionNaming")
+
 package com.universalmedialibrary.ui.settings.paywall
 
 import android.app.Activity
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.universalmedialibrary.services.billing.BillingState
-import com.universalmedialibrary.services.billing.PurchaseResult
+import com.universalmedialibrary.ui.components.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,143 +55,45 @@ fun CloudPaywallSubpage(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(AppSpacing.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.Medium)
         ) {
-            // Hero
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudQueue,
-                        contentDescription = "Cloud Pro",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(64.dp)
-                    )
-                    Text(
-                        text = "Multi-Device Library Sync",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = "Seamlessly synchronize reading positions, audio bookmarks, annotations, and media metadata across all your Android & desktop devices.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Benefits
-            Text(
-                text = "Cloud Sync Features",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+            PaywallHeroCard(
+                icon = Icons.Default.CloudQueue,
+                headline = "Multi-Device Library Sync",
+                subtitle = "Synchronize reading positions, audio bookmarks, annotations, and metadata across all your devices."
             )
 
-            FeatureBenefitItem(
-                icon = Icons.Default.Sync,
-                title = "Real-Time Reading & Playback Sync",
-                description = "Pick up reading or audio playback right where you left off on any connected device."
+            PaywallPerksCard(
+                title = "Cloud Sync Features",
+                perks = listOf(
+                    "Real-Time Reading & Playback Sync",
+                    "Automated Encrypted Backups"
+                )
             )
 
-            FeatureBenefitItem(
-                icon = Icons.Default.CloudDone,
-                title = "Automated Encrypted Backups",
-                description = "Safeguard your tags, collections, search history, and settings in encrypted cloud storage."
+            PaywallPurchaseSection(
+                uiState = uiState,
+                copy = PaywallPurchaseCopy(
+                    unlockedTitle = "Cloud Sync Pro Active",
+                    unlockedDescription = "Unlimited device sync and encrypted cloud backups are active.",
+                    ctaLabel = "Get Cloud Sync Pro"
+                ),
+                actions = PaywallPurchaseActions(
+                    onSelectProduct = viewModel::selectProduct,
+                    onBuy = { productId -> viewModel.buy(activity, productId) },
+                    onRestore = viewModel::restorePurchases,
+                    onRetry = viewModel::retryConnection,
+                    onManageSubscription = { viewModel.manageSubscriptions(context) }
+                )
             )
-
-            if (uiState.isUnlocked) {
-                AlreadyUnlockedCard(
-                    title = "Cloud Sync Pro Active",
-                    description = "Unlimited device sync and encrypted cloud backups are active."
-                )
-            } else if (uiState.billingState is BillingState.Offline || uiState.billingState is BillingState.Error) {
-                OfflineErrorStateCard(
-                    onRetry = { viewModel.retryConnection() }
-                )
-            } else {
-                Text(
-                    text = "Select Plan",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-
-                uiState.products.forEach { product ->
-                    PricingPlanCard(
-                        product = product,
-                        isSelected = product.productId == uiState.selectedProductId,
-                        onSelect = { viewModel.selectProduct(product.productId) }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = {
-                        uiState.selectedProductId?.let { id ->
-                            viewModel.buy(activity, id)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    enabled = uiState.selectedProductId != null && !uiState.isProcessing
-                ) {
-                    if (uiState.isProcessing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = "Get Cloud Sync Pro",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                RestorePurchasesButton(
-                    onRestore = { viewModel.restorePurchases() },
-                    enabled = !uiState.isProcessing,
-                    isProcessing = uiState.isProcessing
-                )
-            }
 
             uiState.purchaseResult?.let { result ->
-                AlertDialog(
-                    onDismissRequest = { viewModel.dismissPurchaseResult() },
-                    title = {
-                        Text(if (result is PurchaseResult.Success) "Cloud Pro Active!" else "Purchase Result")
-                    },
-                    text = {
-                        Text(
-                            when (result) {
-                                is PurchaseResult.Success -> "Cloud Sync Pro features are now unlocked."
-                                is PurchaseResult.Cancelled -> "Purchase was cancelled."
-                                is PurchaseResult.Error -> "Error: ${result.message}"
-                            }
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { viewModel.dismissPurchaseResult() }) {
-                            Text("OK")
-                        }
-                    }
+                PurchaseResultDialog(
+                    result = result,
+                    successTitle = "Cloud Pro Active!",
+                    successMessage = "Cloud Sync Pro features are now unlocked.",
+                    onDismiss = viewModel::dismissPurchaseResult
                 )
             }
         }

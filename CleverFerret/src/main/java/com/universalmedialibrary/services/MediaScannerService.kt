@@ -16,17 +16,23 @@ import android.os.Environment
 import android.os.IBinder
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
+import com.universalmedialibrary.api.plugin.PluginRegistry
 import com.universalmedialibrary.data.MediaType
 import com.universalmedialibrary.data.local.dao.LibraryDao
 import com.universalmedialibrary.data.local.dao.LibraryScanSettingsDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
-import com.universalmedialibrary.data.local.dao.UnifiedTagDao
-import com.universalmedialibrary.data.local.entity.TagType
+import com.universalmedialibrary.data.local.dao.ScanCheckpointDao
 import com.universalmedialibrary.data.repository.MetadataStagingRepository
 import com.universalmedialibrary.data.local.entity.*
 import com.universalmedialibrary.services.audio.WaveformGenerator
 import com.universalmedialibrary.services.pipeline.CatalogingPipelineEngine
+import com.universalmedialibrary.services.pipeline.CatalogingPipelineResult
+import com.universalmedialibrary.services.scanner.ResumableAllMediaScanRequest
+import com.universalmedialibrary.services.scanner.ResumableScanRequest
+import com.universalmedialibrary.services.scanner.ResumableScanRunner
+import com.universalmedialibrary.services.scanner.ScanItemOutcome
+import com.universalmedialibrary.services.scanner.ScanResumeCoordinator
 import com.universalmedialibrary.services.tagging.TagIndexingIngestionListener
 import com.universalmedialibrary.utils.ErrorLogger
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,7 +48,6 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -72,8 +77,11 @@ class MediaScannerService : Service() {
     @Inject lateinit var metadataStagingRepository: MetadataStagingRepository
     @Inject lateinit var waveformGenerator: WaveformGenerator
     @Inject lateinit var catalogingPipelineEngine: CatalogingPipelineEngine
-    @Inject lateinit var unifiedTagDao: UnifiedTagDao
     @Inject lateinit var tagIndexingListener: TagIndexingIngestionListener
+    @Inject lateinit var pluginRegistry: PluginRegistry
+    @Inject lateinit var scanCheckpointDao: ScanCheckpointDao
+    @Inject lateinit var scanResumeCoordinator: ScanResumeCoordinator
+    @Inject lateinit var resumableScanRunner: ResumableScanRunner
 
     internal val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val scanSettingsCache = mutableMapOf<Long, ResolvedScanSettings>()
@@ -93,6 +101,7 @@ class MediaScannerService : Service() {
     companion object {
         const val ACTION_SCAN_ALL = "com.universalmedialibrary.ACTION_SCAN_ALL"
         const val ACTION_SCAN_LIBRARY = "com.universalmedialibrary.ACTION_SCAN_LIBRARY"
+        const val ACTION_RESUME_SCAN = "com.universalmedialibrary.ACTION_RESUME_SCAN"
         const val ACTION_CANCEL_SCAN = "com.universalmedialibrary.ACTION_CANCEL_SCAN"
         const val EXTRA_LIBRARY_ID = "library_id"
         const val EXTRA_SCAN_PATH = "scan_path"
@@ -147,14 +156,26 @@ data class ScanProgress(
 
     override fun onCreate() {
         super.onCreate()
+        if (::pluginRegistry.isInitialized) {
+            setPluginRegistry(pluginRegistry)
+        }
         createNotificationChannel()
+        if (::scanResumeCoordinator.isInitialized) {
+            serviceScope.launch {
+                val plan = scanResumeCoordinator.inspectAndReconcileOnStartup()
+                if (plan != null && scanJob == null) {
+                    resumeFromPlan(plan.session.libraryId, plan.session.scanRoot)
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        return when (intent?.action) {
             ACTION_SCAN_ALL -> {
                 startForeground(NOTIFICATION_ID, createNotification("Scanning all media..."))
                 scanAllMedia()
+                START_REDELIVER_INTENT
             }
             ACTION_SCAN_LIBRARY -> {
                 val libraryId = intent.getLongExtra(EXTRA_LIBRARY_ID, -1)
@@ -163,17 +184,43 @@ data class ScanProgress(
                     startForeground(NOTIFICATION_ID, createNotification("Scanning library..."))
                     scanLibrary(libraryId, scanPath)
                 }
+                START_REDELIVER_INTENT
+            }
+            ACTION_RESUME_SCAN, null -> {
+                resumePendingSession()
+                START_REDELIVER_INTENT
             }
             ACTION_CANCEL_SCAN -> {
                 cancelScanInstance()
+                START_NOT_STICKY
             }
+            else -> START_NOT_STICKY
         }
-        return START_NOT_STICKY
+    }
+
+    private fun resumePendingSession() {
+        if (!::scanResumeCoordinator.isInitialized || scanJob?.isActive == true) return
+        serviceScope.launch {
+            val plan = scanResumeCoordinator.inspectAndReconcileOnStartup() ?: return@launch
+            startForeground(NOTIFICATION_ID, createNotification("Resuming library scan..."))
+            resumeFromPlan(plan.session.libraryId, plan.session.scanRoot)
+        }
+    }
+
+    private fun resumeFromPlan(libraryId: Long?, scanRoot: String) {
+        if (libraryId != null) {
+            scanLibrary(libraryId, scanRoot)
+        } else {
+            scanAllMedia()
+        }
     }
 
     fun cancelScanInstance() {
         scanJob?.cancel()
         scanJob = null
+        if (::scanResumeCoordinator.isInitialized) {
+            serviceScope.launch { scanResumeCoordinator.cancelActiveSessions() }
+        }
         _scanProgress.value = ScanProgress(isScanning = false, statusText = "Scan canceled")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -186,15 +233,21 @@ data class ScanProgress(
                 _scanProgress.value = ScanProgress(isScanning = true, statusText = "Scanning device for media files...", itemsFound = 0)
                 updateNotification("Scanning device for media files...")
 
-                // Scan using MediaStore for each media type
-                scanBooksWithMediaStore()
-                scanAudioWithMediaStore()
-                scanVideoWithMediaStore()
-                scanImagesWithMediaStore()
-
-                // Scoped storage: avoid raw external directory traversal on Android 11+
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    scanStandardDirectories()
+                if (::resumableScanRunner.isInitialized) {
+                    val entries = collectAllMediaEntries()
+                    resumableScanRunner.executeAllMediaScan(
+                        request = ResumableAllMediaScanRequest(entries = entries)
+                    ) { entry ->
+                        processAllMediaEntry(entry.payload)
+                    }
+                } else {
+                    scanBooksWithMediaStore()
+                    scanAudioWithMediaStore()
+                    scanVideoWithMediaStore()
+                    scanImagesWithMediaStore()
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                        scanStandardDirectories()
+                    }
                 }
 
                 _scanProgress.value = ScanProgress(isScanning = false, statusText = "Media scan complete!", itemsFound = _scanProgress.value.itemsFound)
@@ -204,11 +257,28 @@ data class ScanProgress(
             } catch (e: CancellationException) {
                 _scanProgress.value = ScanProgress(isScanning = false, statusText = "Scan canceled")
             } catch (e: Exception) {
+                markActiveAllMediaSessionFailed()
                 ErrorLogger.logMediaScanError("Media scan failed", e)
                 _scanProgress.value = ScanProgress(isScanning = false, statusText = "Scan failed: ${e.message}", itemsFound = _scanProgress.value.itemsFound)
                 updateNotification("Scan failed: ${e.message}")
                 delay(2000)
                 stopSelf()
+            }
+        }
+    }
+
+    private suspend fun markActiveAllMediaSessionFailed() {
+        if (!::scanCheckpointDao.isInitialized) return
+        runCatching {
+            val activeSession = scanCheckpointDao.getActiveSessionForRoot(ResumableScanRunner.ALL_MEDIA_SCAN_ROOT)
+            if (activeSession != null) {
+                val now = System.currentTimeMillis()
+                scanCheckpointDao.updateSessionStatus(
+                    sessionId = activeSession.sessionId,
+                    status = ScanSessionStatus.FAILED.name,
+                    updatedAt = now,
+                    completedAt = now
+                )
             }
         }
     }
@@ -233,7 +303,7 @@ data class ScanProgress(
 
                         // Pass 1: Quick non-blocking file count bounded by 1500ms timeout
                         val totalEstimated = withTimeoutOrNull(1500L) {
-                            countEligibleFiles(dir, settings)
+                            countEligibleFiles(dir, settings, if (::pluginRegistry.isInitialized) pluginRegistry else null)
                         }
 
                         val isIndeterminate = totalEstimated == null || totalEstimated == 0
@@ -251,8 +321,12 @@ data class ScanProgress(
                         )
                         updateNotificationProgress(initialPercentage, 0, totalEstimated ?: 0)
 
-                        // Pass 2: Process files & emit progress
-                        scanDirectory(dir, settings, library)
+                        // Pass 2: Process files & emit progress with persistent checkpointing
+                        if (::resumableScanRunner.isInitialized) {
+                            runResumableLibraryScan(dir, settings, library)
+                        } else {
+                            scanDirectory(dir, settings, library)
+                        }
                     }
                 }
 
@@ -290,6 +364,29 @@ data class ScanProgress(
         }
     }
 
+
+    private suspend fun runResumableLibraryScan(
+        directory: File,
+        settings: ResolvedScanSettings,
+        library: Library
+    ) {
+        val registry = if (::pluginRegistry.isInitialized) pluginRegistry else null
+        val eligibleFiles = collectEligibleFiles(directory, settings, registry)
+        val request = ResumableScanRequest(
+            scanRoot = directory.absolutePath,
+            libraryId = library.libraryId,
+            files = eligibleFiles
+        )
+        resumableScanRunner.executeLibraryScanWithOutcome(request) { file ->
+            val mediaType = determineMediaType(file, registry) ?: return@executeLibraryScanWithOutcome ScanItemOutcome.Skipped
+            val minDuration = settings.config.minAudioDurationMs
+            val minSize = settings.config.minFileSizeBytes
+            if (mediaType == "MUSIC" && shouldSkipAudioFile(file, minDuration, minSize)) {
+                return@executeLibraryScanWithOutcome ScanItemOutcome.Skipped
+            }
+            processMediaFileWithOutcome(file, mediaType, library, settings)
+        }
+    }
 
     private suspend fun scanStandardDirectories() {
         // Scan common directories for media files
@@ -354,149 +451,190 @@ data class ScanProgress(
         forcedLibrary: Library? = null,
         resolvedSettings: ResolvedScanSettings? = null
     ): MediaItem? {
+        return when (val outcome = processMediaFileWithOutcome(file, mediaType, forcedLibrary, resolvedSettings)) {
+            is ScanItemOutcome.Upserted -> mediaItemDao.getMediaItemById(outcome.mediaItemId)
+            else -> null
+        }
+    }
+
+    internal suspend fun processMediaFileWithOutcome(
+        file: File,
+        mediaType: String,
+        forcedLibrary: Library? = null,
+        resolvedSettings: ResolvedScanSettings? = null
+    ): ScanItemOutcome {
         return withContext(Dispatchers.IO) {
             try {
-                // Check if file already exists in database
                 val existingItem = mediaItemDao.getItemByPath(file.absolutePath)
                 if (existingItem != null) {
-                    if (mediaType == "MUSIC" && (existingItem.thumbnailPath.isNullOrEmpty())) {
-                        val coverPath = extractAndStoreAlbumArt(file)
-                        if (coverPath != null) {
-                            val updatedItem = existingItem.copy(
-                                hasThumbnail = true,
-                                thumbnailPath = coverPath
-                            )
-                            mediaItemDao.updateMediaItem(updatedItem)
-                            val existingMetadata = metadataDao.getMetadataCommonByItemId(existingItem.itemId)
-                            if (existingMetadata != null && existingMetadata.coverImagePath.isNullOrEmpty()) {
-                                metadataDao.insertMetadataCommon(existingMetadata.copy(coverImagePath = coverPath))
-                            }
-                            return@withContext updatedItem
-                        }
-                    }
-                    return@withContext existingItem
+                    return@withContext handleExistingMediaItem(file, mediaType, existingItem)
                 }
 
-                // Get or create library for this media type
-                var library = forcedLibrary ?: libraryDao.getLibrariesByType(mediaType).firstOrNull()
-                if (library == null) {
-                    library = Library(
-                        name = "${mediaType.lowercase().replaceFirstChar { it.uppercase() }} Library",
-                        type = mediaType,
-                        path = file.parent ?: "",
-                        dateModified = System.currentTimeMillis()
-                    )
-                    val libraryId = libraryDao.insertLibrary(library)
-                    library = library.copy(libraryId = libraryId)
-                }
-
+                val library = resolveOrCreateLibrary(file, mediaType, forcedLibrary)
                 val effectiveSettings = resolvedSettings ?: getCachedScanSettings(library)
-                if (mediaType == "MUSIC") {
-                    val minDuration = effectiveSettings.config.minAudioDurationMs
-                    val minSize = effectiveSettings.config.minFileSizeBytes
-                    if (shouldSkipAudioFile(file, minDuration, minSize)) {
-                        return@withContext null
-                    }
+                if (mediaType == "MUSIC" && shouldSkipAudioForSettings(file, effectiveSettings)) {
+                    return@withContext ScanItemOutcome.Skipped
                 }
 
-                val preventDuplicates = effectiveSettings.config.preventDuplicates
-                val strategy = effectiveSettings.config.deduplicationStrategy.uppercase()
-                var fileHash: String? = null
-                if (preventDuplicates) {
-                    when (strategy) {
-                        "FILENAME_SIZE" -> {
-                            val duplicate = mediaItemDao.findDuplicateByNameAndSize(
-                                library.libraryId,
-                                file.name,
-                                file.length()
-                            )
-                            if (duplicate != null) {
-                                return@withContext null
-                            }
-                        }
-                        "HASH" -> {
-                            fileHash = computeFileHash(file)
-                            if (!fileHash.isNullOrEmpty()) {
-                                val duplicate = mediaItemDao.findDuplicateByHash(
-                                    library.libraryId,
-                                    fileHash!!
-                                )
-                                if (duplicate != null) {
-                                    return@withContext null
-                                }
-                            }
-                        }
-                    }
+                val dedupResult = checkDuplicateFile(file, library, effectiveSettings)
+                if (dedupResult.isDuplicate) {
+                    return@withContext ScanItemOutcome.Skipped
                 }
 
-                val musicInfo = if (mediaType == "MUSIC") extractMusicTrackInfo(file) else null
-                val coverPath = if (mediaType == "MUSIC") extractAndStoreAlbumArt(file) else null
-
-                // Create media item
-                val mediaItem = MediaItem(
-                    libraryId = library.libraryId,
-                    filePath = file.absolutePath,
-                    fileName = file.name,
-                    fileExtension = file.extension.lowercase(),
-                    fileSize = file.length(),
-                    fileHash = fileHash,
-                    dateAdded = System.currentTimeMillis(),
-                    lastScanned = System.currentTimeMillis(),
-                    lastModified = file.lastModified(),
-                    mediaType = mediaType,
-                    mimeType = null,
-                    isAvailable = true,
-                    hasMetadata = false,
-                    hasThumbnail = coverPath != null,
-                    thumbnailPath = coverPath
-                )
-
-                val itemId = mediaItemDao.insertMediaItem(mediaItem)
-                val newItem = mediaItem.copy(itemId = itemId)
-
-                _scanProgress.update { curr ->
-                    val newScanned = curr.scannedCount + 1
-                    val total = curr.totalEstimatedCount
-                    val percentage = if (curr.isIndeterminate || total <= 0) null else (newScanned.toFloat() / total * 100f).coerceAtMost(100f)
-                    curr.copy(
-                        statusText = "Found: ${file.name}",
-                        itemsFound = curr.itemsFound + 1,
-                        scannedCount = newScanned,
-                        progressPercentage = percentage,
-                        currentFileName = file.name,
-                        latestDiscoveredItem = newItem
-                    )
-                }
-
-                // Route through 4-stage CatalogingPipelineEngine
+                val newItem = insertPendingMediaItem(file, mediaType, library, dedupResult.fileHash)
                 val pipelineResult = catalogingPipelineEngine.execute(
                     file = file,
                     mediaType = mediaType,
-                    libraryId = library.libraryId
+                    libraryId = library.libraryId,
+                    existingMediaItem = newItem
                 )
-
-                val processedItem = pipelineResult.context.mediaItem ?: newItem
-
-                if (mediaType == "MUSIC") {
-                    val musicInfo = extractMusicTrackInfo(file)
-                    persistMusicTrackMetadata(processedItem, musicInfo)
-                }
-
-                // Asynchronously index format-specific tags and genres via listener
-                notifyTagIndexingListener(processedItem)
-
-                val currentProgress = _scanProgress.value
-                updateNotificationProgress(
-                    currentProgress.progressPercentage,
-                    currentProgress.scannedCount,
-                    currentProgress.totalEstimatedCount
-                )
-                processedItem
+                finalizeCatalogedFile(file, mediaType, newItem, pipelineResult)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 ErrorLogger.logMediaScanError("Error processing media file", e)
-                null
+                ScanItemOutcome.Failed(e.message ?: "Error processing media file", retryable = true)
             }
         }
+    }
+
+    private suspend fun handleExistingMediaItem(
+        file: File,
+        mediaType: String,
+        existingItem: MediaItem
+    ): ScanItemOutcome {
+        if (mediaType == "MUSIC" && existingItem.thumbnailPath.isNullOrEmpty()) {
+            val coverPath = extractAndStoreAlbumArt(file)
+            if (coverPath != null) {
+                val updatedItem = existingItem.copy(hasThumbnail = true, thumbnailPath = coverPath)
+                mediaItemDao.updateMediaItem(updatedItem)
+                val existingMetadata = metadataDao.getMetadataCommonByItemId(existingItem.itemId)
+                if (existingMetadata != null && existingMetadata.coverImagePath.isNullOrEmpty()) {
+                    metadataDao.insertMetadataCommon(existingMetadata.copy(coverImagePath = coverPath))
+                }
+                return ScanItemOutcome.Upserted(updatedItem.itemId)
+            }
+        }
+        return ScanItemOutcome.Upserted(existingItem.itemId)
+    }
+
+    private suspend fun resolveOrCreateLibrary(
+        file: File,
+        mediaType: String,
+        forcedLibrary: Library?
+    ): Library {
+        val existing = forcedLibrary ?: libraryDao.getLibrariesByType(mediaType).firstOrNull()
+        if (existing != null) return existing
+        val created = Library(
+            name = "${mediaType.lowercase().replaceFirstChar { it.uppercase() }} Library",
+            type = mediaType,
+            path = file.parent ?: "",
+            dateModified = System.currentTimeMillis()
+        )
+        val libraryId = libraryDao.insertLibrary(created)
+        return created.copy(libraryId = libraryId)
+    }
+
+    private fun shouldSkipAudioForSettings(file: File, settings: ResolvedScanSettings): Boolean =
+        shouldSkipAudioFile(file, settings.config.minAudioDurationMs, settings.config.minFileSizeBytes)
+
+    private data class DedupCheckResult(val isDuplicate: Boolean, val fileHash: String? = null)
+
+    private suspend fun checkDuplicateFile(
+        file: File,
+        library: Library,
+        settings: ResolvedScanSettings
+    ): DedupCheckResult {
+        if (!settings.config.preventDuplicates) return DedupCheckResult(false)
+        return when (settings.config.deduplicationStrategy.uppercase()) {
+            "FILENAME_SIZE" -> {
+                val dup = mediaItemDao.findDuplicateByNameAndSize(library.libraryId, file.name, file.length())
+                DedupCheckResult(dup != null)
+            }
+            "HASH" -> {
+                val hash = computeFileHash(file)
+                val dup = if (!hash.isNullOrEmpty()) mediaItemDao.findDuplicateByHash(library.libraryId, hash) else null
+                DedupCheckResult(dup != null, hash)
+            }
+            else -> DedupCheckResult(false)
+        }
+    }
+
+    private suspend fun insertPendingMediaItem(
+        file: File,
+        mediaType: String,
+        library: Library,
+        fileHash: String?
+    ): MediaItem {
+        val coverPath = if (mediaType == "MUSIC") extractAndStoreAlbumArt(file) else null
+        val now = System.currentTimeMillis()
+        val mediaItem = MediaItem(
+            libraryId = library.libraryId,
+            filePath = file.absolutePath,
+            fileName = file.name,
+            fileExtension = file.extension.lowercase(),
+            fileSize = file.length(),
+            fileHash = fileHash,
+            dateAdded = now,
+            lastScanned = now,
+            lastModified = file.lastModified(),
+            mediaType = mediaType,
+            mimeType = null,
+            isAvailable = true,
+            hasMetadata = false,
+            hasThumbnail = coverPath != null,
+            thumbnailPath = coverPath
+        )
+        val itemId = mediaItemDao.insertMediaItem(mediaItem)
+        return mediaItem.copy(itemId = itemId)
+    }
+
+    private suspend fun finalizeCatalogedFile(
+        file: File,
+        mediaType: String,
+        newItem: MediaItem,
+        pipelineResult: CatalogingPipelineResult
+    ): ScanItemOutcome {
+        if (!pipelineResult.isSuccess || !pipelineResult.isStaged) {
+            runCatching { mediaItemDao.deleteMediaItem(newItem) }
+            val reason = pipelineResult.context.errors.joinToString("; ").ifBlank { pipelineResult.message }
+            ErrorLogger.logMediaScanError(
+                "Cataloging failed for ${file.name}: $reason",
+                IllegalStateException(reason)
+            )
+            return ScanItemOutcome.Failed(errorMessage = reason, retryable = true)
+        }
+
+        val processedItem = pipelineResult.context.mediaItem ?: newItem
+        _scanProgress.update { curr ->
+            val newScanned = curr.scannedCount + 1
+            val total = curr.totalEstimatedCount
+            val percentage = if (curr.isIndeterminate || total <= 0) null else (newScanned.toFloat() / total * 100f).coerceAtMost(100f)
+            curr.copy(
+                statusText = "Found: ${file.name}",
+                itemsFound = curr.itemsFound + 1,
+                scannedCount = newScanned,
+                progressPercentage = percentage,
+                currentFileName = file.name,
+                latestDiscoveredItem = processedItem
+            )
+        }
+
+        if (mediaType == "MUSIC") {
+            val musicInfo = extractMusicTrackInfo(file)
+            persistMusicTrackMetadata(processedItem, musicInfo)
+        }
+
+        // Asynchronously index format-specific tags and genres via listener
+        notifyTagIndexingListener(processedItem)
+
+        val currentProgress = _scanProgress.value
+        updateNotificationProgress(
+            currentProgress.progressPercentage,
+            currentProgress.scannedCount,
+            currentProgress.totalEstimatedCount
+        )
+        return ScanItemOutcome.Upserted(processedItem.itemId)
     }
 
     private fun shouldSkipAudioFile(
@@ -542,26 +680,6 @@ data class ScanProgress(
         )
 
         metadataDao.insertMetadataMusicTrack(metadata)
-    }
-
-
-
-    internal suspend fun indexGenresToCentralStorage(itemId: Long, rawGenre: String) {
-        val delimiters = charArrayOf(',', '/', ';', '|', '\n')
-        val genres = rawGenre.split(*delimiters)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { if (it.length > 64) it.take(64).trim() else it }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase(Locale.getDefault()) }
-
-        for (genreName in genres) {
-            val tagId = unifiedTagDao.findOrCreateTag(genreName, TagType.AUTO_GENERATED)
-            if (tagId > 0) {
-                unifiedTagDao.addTagToItem(ItemTag(itemId = itemId, tagId = tagId))
-                unifiedTagDao.recalculateUsageCount(tagId)
-            }
-        }
     }
 
     internal data class MusicTrackInfo(

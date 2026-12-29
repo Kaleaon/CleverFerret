@@ -1,5 +1,6 @@
 package com.universalmedialibrary.data.repository
 
+import com.universalmedialibrary.data.MediaTypeCategory
 import com.universalmedialibrary.data.local.dao.ExternalMediaEntityDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.MetadataDao
@@ -53,10 +54,11 @@ class SearchRepository @Inject constructor(
         // Apply filters
         var filteredItems = items
 
-        // Filter by media type
+        // Filter by media type using shared category-to-subtype expansion
         if (mediaTypes.isNotEmpty()) {
+            val expandedTypes = MediaTypeCategory.expandMediaTypes(mediaTypes)
             filteredItems = filteredItems.filter { item ->
-                mediaTypes.any { it.equals(item.mediaType, ignoreCase = true) }
+                expandedTypes.any { it.equals(item.mediaType, ignoreCase = true) }
             }
         }
 
@@ -215,9 +217,11 @@ class SearchRepository @Inject constructor(
             emptyList()
         }
 
+        val expandedExternalTypes = MediaTypeCategory.expandMediaTypes(mediaTypes)
         val externalEntities = if (query.isNotBlank()) {
             externalMediaEntityDao.searchEntities(query = query, limit = limit).filter { entity ->
-                mediaTypes.isEmpty() || mediaTypes.any { it.equals(entity.mediaType, ignoreCase = true) }
+                expandedExternalTypes.isEmpty() ||
+                    expandedExternalTypes.any { it.equals(entity.mediaType, ignoreCase = true) }
             }
         } else {
             emptyList()

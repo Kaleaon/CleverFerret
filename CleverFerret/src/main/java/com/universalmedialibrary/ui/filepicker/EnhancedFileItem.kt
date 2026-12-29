@@ -2,9 +2,11 @@ package com.universalmedialibrary.ui.filepicker
 
 import android.os.Environment
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.cleverferret.core.designsystem.accessibility.accessibleFocusRing
 import com.universalmedialibrary.utils.formatFileSize
 import java.text.SimpleDateFormat
 import java.util.*
@@ -51,18 +54,31 @@ internal fun EnhancedFileItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(12.dp)
+
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .accessibleFocusRing(
+                interactionSource = interactionSource,
+                shape = cardShape
+            )
             .then(
                 if (isSelectable) {
                     Modifier.selectable(
                         selected = isSelected,
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
                         role = Role.Checkbox,
                         onClick = onClick
                     )
                 } else {
-                    Modifier.clickable(onClick = onClick)
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = onClick
+                    )
                 }
             )
             .then(
@@ -74,7 +90,7 @@ internal fun EnhancedFileItem(
                     Modifier
                 }
             ),
-        shape = RoundedCornerShape(12.dp)
+        shape = cardShape
     ) {
         Row(
             modifier = Modifier

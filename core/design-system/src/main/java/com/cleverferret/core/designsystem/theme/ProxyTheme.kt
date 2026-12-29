@@ -4,19 +4,16 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.draw.CacheDrawModifierNode
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -24,6 +21,19 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 
 /**
  * Parses a hex color string (#RRGGBB or #AARRGGBB) into Compose [Color] without depending on android.graphics.Color.
@@ -46,6 +56,32 @@ internal fun parseHexColor(hexString: String?): Color {
     } catch (_: Exception) {
         Color.Unspecified
     }
+}
+
+/**
+ * Pre-parses all hex color entries in a [KthemeThemeAdapterV1.SemanticTheme] into a [Color] map
+ * so draw-phase lookups never parse hex strings.
+ */
+internal fun buildParsedSemanticColorMap(
+    semanticTheme: KthemeThemeAdapterV1.SemanticTheme?
+): Map<String, Color> {
+    if (semanticTheme == null) return emptyMap()
+    val size = semanticTheme.passthroughRoles.size + semanticTheme.semanticColors.size
+    if (size == 0) return emptyMap()
+    val map = HashMap<String, Color>(size)
+    for ((token, hex) in semanticTheme.passthroughRoles) {
+        val parsed = parseHexColor(hex)
+        if (parsed != Color.Unspecified) {
+            map[token] = parsed
+        }
+    }
+    for ((token, hex) in semanticTheme.semanticColors) {
+        val parsed = parseHexColor(hex)
+        if (parsed != Color.Unspecified) {
+            map[token] = parsed
+        }
+    }
+    return map
 }
 
 /**
@@ -115,8 +151,24 @@ class ProxyTheme(
 
         fun fromProviders(
             colorSchemeProvider: () -> ColorScheme,
-            semanticThemeProvider: () -> KthemeThemeAdapterV1.SemanticTheme? = { null }
+            semanticThemeProvider: () -> KthemeThemeAdapterV1.SemanticTheme? = { null },
+            parsedSemanticColorsProvider: (() -> Map<String, Color>)? = null
         ): ProxyTheme {
+            val resolveParsedMap: () -> Map<String, Color> = if (parsedSemanticColorsProvider != null) {
+                parsedSemanticColorsProvider
+            } else {
+                var cachedTheme: KthemeThemeAdapterV1.SemanticTheme? = null
+                var cachedMap: Map<String, Color> = emptyMap()
+                val provider: () -> Map<String, Color> = {
+                    val sem = semanticThemeProvider()
+                    if (sem !== cachedTheme) {
+                        cachedTheme = sem
+                        cachedMap = buildParsedSemanticColorMap(sem)
+                    }
+                    cachedMap
+                }
+                provider
+            }
             return ProxyTheme(
                 primary = { colorSchemeProvider().primary },
                 onPrimary = { colorSchemeProvider().onPrimary },
@@ -154,13 +206,7 @@ class ProxyTheme(
                 scrim = { colorSchemeProvider().scrim },
                 semanticColorProvider = { roleToken ->
                     {
-                        val sem = semanticThemeProvider()
-                        if (sem != null) {
-                            val hex = sem.semanticColors[roleToken] ?: sem.passthroughRoles[roleToken]
-                            if (hex != null) parseHexColor(hex) else Color.Unspecified
-                        } else {
-                            Color.Unspecified
-                        }
+                        resolveParsedMap()[roleToken] ?: Color.Unspecified
                     }
                 }
             )
@@ -179,10 +225,20 @@ class SnapshotThemeProxy(
 ) {
     var colorScheme by mutableStateOf(initialColorScheme)
     var semanticTheme by mutableStateOf<KthemeThemeAdapterV1.SemanticTheme?>(initialSemanticTheme)
+    private var parsedSemanticColors by mutableStateOf(buildParsedSemanticColorMap(initialSemanticTheme))
+    private var lastParsedTheme: KthemeThemeAdapterV1.SemanticTheme? = initialSemanticTheme
 
     val proxyTheme: ProxyTheme = ProxyTheme.fromProviders(
         colorSchemeProvider = { colorScheme },
-        semanticThemeProvider = { semanticTheme }
+        semanticThemeProvider = { semanticTheme },
+        parsedSemanticColorsProvider = {
+            val current = semanticTheme
+            if (current !== lastParsedTheme) {
+                lastParsedTheme = current
+                parsedSemanticColors = buildParsedSemanticColorMap(current)
+            }
+            parsedSemanticColors
+        }
     )
 
     fun update(
@@ -194,12 +250,15 @@ class SnapshotThemeProxy(
         }
         if (semanticTheme != newSemanticTheme) {
             semanticTheme = newSemanticTheme
+            lastParsedTheme = newSemanticTheme
+            parsedSemanticColors = buildParsedSemanticColorMap(newSemanticTheme)
         }
     }
 }
 
 /**
- * Remembers a stable [SnapshotThemeProxy] and updates its underlying snapshot state on recomposition.
+ * Remembers a stable [SnapshotThemeProxy] and updates its underlying snapshot state synchronously
+ * so child composables receive updated theme tokens on the first pass.
  */
 @Composable
 fun rememberSnapshotThemeProxy(
@@ -207,9 +266,7 @@ fun rememberSnapshotThemeProxy(
     semanticTheme: KthemeThemeAdapterV1.SemanticTheme? = null
 ): SnapshotThemeProxy {
     val proxy = remember { SnapshotThemeProxy(colorScheme, semanticTheme) }
-    SideEffect {
-        proxy.update(colorScheme, semanticTheme)
-    }
+    proxy.update(colorScheme, semanticTheme)
     return proxy
 }
 
@@ -231,12 +288,7 @@ val LocalProxyTheme = compositionLocalOf {
  */
 fun Modifier.drawWithTheme(
     onDraw: DrawScope.(theme: ProxyTheme) -> Unit
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.drawBehind {
-        onDraw(theme)
-    }
-}
+): Modifier = this then DrawWithThemeElement(onDraw)
 
 /**
  * Convenience modifier to draw a solid theme color directly in the Draw phase.
@@ -252,48 +304,28 @@ fun Modifier.drawWithTheme(
  */
 fun Modifier.drawThemeColor(
     colorGetter: (ProxyTheme) -> Color
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.drawBehind {
-        drawRect(colorGetter(theme))
-    }
-}
+): Modifier = this then DrawThemeColorElement(colorGetter)
 
 /**
  * Draws with theme caching inside [CacheDrawScope].
  */
 fun Modifier.drawWithThemeCache(
     onBuildDrawCache: CacheDrawScope.(theme: ProxyTheme) -> DrawResult
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.drawWithCache {
-        onBuildDrawCache(theme)
-    }
-}
+): Modifier = this then DrawWithThemeCacheElement(onBuildDrawCache)
 
 /**
  * Draws content with theme inside [ContentDrawScope].
  */
 fun Modifier.drawWithThemeContent(
     onDraw: ContentDrawScope.(theme: ProxyTheme) -> Unit
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.drawWithContent {
-        onDraw(theme)
-    }
-}
+): Modifier = this then DrawWithThemeContentElement(onDraw)
 
 /**
  * Applies a graphics layer block with direct access to [ProxyTheme].
  */
 fun Modifier.themeGraphicsLayer(
     block: GraphicsLayerScope.(theme: ProxyTheme) -> Unit
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.graphicsLayer {
-        block(theme)
-    }
-}
+): Modifier = this then ThemeGraphicsLayerElement(block)
 
 /**
  * Applies a dynamic GPU render node tint color filter without recomposition.
@@ -311,9 +343,264 @@ fun Modifier.themeTint(
 fun Modifier.themeProxyTint(
     colorGetter: (ProxyTheme) -> Color,
     blendMode: BlendMode = BlendMode.SrcIn
-): Modifier = composed {
-    val theme = LocalProxyTheme.current
-    this.graphicsLayer {
-        colorFilter = ColorFilter.tint(colorGetter(theme), blendMode)
+): Modifier = this then ThemeProxyTintElement(colorGetter, blendMode)
+
+private class DrawWithThemeElement(
+    private val onDraw: DrawScope.(theme: ProxyTheme) -> Unit
+) : ModifierNodeElement<DrawWithThemeNode>() {
+    override fun create(): DrawWithThemeNode = DrawWithThemeNode(onDraw)
+
+    override fun update(node: DrawWithThemeNode) {
+        node.update(onDraw)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "drawWithTheme"
+        properties["onDraw"] = onDraw
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DrawWithThemeElement) return false
+        return onDraw == other.onDraw
+    }
+
+    override fun hashCode(): Int = onDraw.hashCode()
+}
+
+private class DrawWithThemeNode(
+    private var onDraw: DrawScope.(theme: ProxyTheme) -> Unit
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override fun ContentDrawScope.draw() {
+        onDraw(currentValueOf(LocalProxyTheme))
+        drawContent()
+    }
+
+    fun update(onDraw: DrawScope.(theme: ProxyTheme) -> Unit) {
+        if (this.onDraw != onDraw) {
+            this.onDraw = onDraw
+            invalidateDraw()
+        }
+    }
+}
+
+private class DrawThemeColorElement(
+    private val colorGetter: (ProxyTheme) -> Color
+) : ModifierNodeElement<DrawThemeColorNode>() {
+    override fun create(): DrawThemeColorNode = DrawThemeColorNode(colorGetter)
+
+    override fun update(node: DrawThemeColorNode) {
+        node.update(colorGetter)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "drawThemeColor"
+        properties["colorGetter"] = colorGetter
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DrawThemeColorElement) return false
+        return colorGetter == other.colorGetter
+    }
+
+    override fun hashCode(): Int = colorGetter.hashCode()
+}
+
+private class DrawThemeColorNode(
+    private var colorGetter: (ProxyTheme) -> Color
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override fun ContentDrawScope.draw() {
+        drawRect(colorGetter(currentValueOf(LocalProxyTheme)))
+        drawContent()
+    }
+
+    fun update(colorGetter: (ProxyTheme) -> Color) {
+        if (this.colorGetter != colorGetter) {
+            this.colorGetter = colorGetter
+            invalidateDraw()
+        }
+    }
+}
+
+private class DrawWithThemeCacheElement(
+    private val onBuildDrawCache: CacheDrawScope.(theme: ProxyTheme) -> DrawResult
+) : ModifierNodeElement<DrawWithThemeCacheNode>() {
+    override fun create(): DrawWithThemeCacheNode = DrawWithThemeCacheNode(onBuildDrawCache)
+
+    override fun update(node: DrawWithThemeCacheNode) {
+        node.update(onBuildDrawCache)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "drawWithThemeCache"
+        properties["onBuildDrawCache"] = onBuildDrawCache
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DrawWithThemeCacheElement) return false
+        return onBuildDrawCache == other.onBuildDrawCache
+    }
+
+    override fun hashCode(): Int = onBuildDrawCache.hashCode()
+}
+
+private class DrawWithThemeCacheNode(
+    private var onBuildDrawCache: CacheDrawScope.(theme: ProxyTheme) -> DrawResult
+) : DelegatingNode(), CompositionLocalConsumerModifierNode {
+    private val cacheDrawNode = delegate(
+        CacheDrawModifierNode {
+            onBuildDrawCache(currentValueOf(LocalProxyTheme))
+        }
+    )
+
+    fun update(onBuildDrawCache: CacheDrawScope.(theme: ProxyTheme) -> DrawResult) {
+        if (this.onBuildDrawCache != onBuildDrawCache) {
+            this.onBuildDrawCache = onBuildDrawCache
+            cacheDrawNode.invalidateDrawCache()
+        }
+    }
+}
+
+private class DrawWithThemeContentElement(
+    private val onDraw: ContentDrawScope.(theme: ProxyTheme) -> Unit
+) : ModifierNodeElement<DrawWithThemeContentNode>() {
+    override fun create(): DrawWithThemeContentNode = DrawWithThemeContentNode(onDraw)
+
+    override fun update(node: DrawWithThemeContentNode) {
+        node.update(onDraw)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "drawWithThemeContent"
+        properties["onDraw"] = onDraw
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DrawWithThemeContentElement) return false
+        return onDraw == other.onDraw
+    }
+
+    override fun hashCode(): Int = onDraw.hashCode()
+}
+
+private class DrawWithThemeContentNode(
+    private var onDraw: ContentDrawScope.(theme: ProxyTheme) -> Unit
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override fun ContentDrawScope.draw() {
+        onDraw(currentValueOf(LocalProxyTheme))
+    }
+
+    fun update(onDraw: ContentDrawScope.(theme: ProxyTheme) -> Unit) {
+        if (this.onDraw != onDraw) {
+            this.onDraw = onDraw
+            invalidateDraw()
+        }
+    }
+}
+
+private class ThemeGraphicsLayerElement(
+    private val block: GraphicsLayerScope.(theme: ProxyTheme) -> Unit
+) : ModifierNodeElement<ThemeGraphicsLayerNode>() {
+    override fun create(): ThemeGraphicsLayerNode = ThemeGraphicsLayerNode(block)
+
+    override fun update(node: ThemeGraphicsLayerNode) {
+        node.update(block)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "themeGraphicsLayer"
+        properties["block"] = block
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ThemeGraphicsLayerElement) return false
+        return block == other.block
+    }
+
+    override fun hashCode(): Int = block.hashCode()
+}
+
+private class ThemeGraphicsLayerNode(
+    private var block: GraphicsLayerScope.(theme: ProxyTheme) -> Unit
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+    override val shouldAutoInvalidate: Boolean = false
+
+    private val layerBlock: GraphicsLayerScope.() -> Unit = {
+        block(currentValueOf(LocalProxyTheme))
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0, layerBlock = layerBlock)
+        }
+    }
+
+    fun update(block: GraphicsLayerScope.(theme: ProxyTheme) -> Unit) {
+        if (this.block != block) {
+            this.block = block
+            invalidatePlacement()
+        }
+    }
+}
+
+private class ThemeProxyTintElement(
+    private val colorGetter: (ProxyTheme) -> Color,
+    private val blendMode: BlendMode
+) : ModifierNodeElement<ThemeProxyTintNode>() {
+    override fun create(): ThemeProxyTintNode = ThemeProxyTintNode(colorGetter, blendMode)
+
+    override fun update(node: ThemeProxyTintNode) {
+        node.update(colorGetter, blendMode)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "themeProxyTint"
+        properties["colorGetter"] = colorGetter
+        properties["blendMode"] = blendMode
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ThemeProxyTintElement) return false
+        return colorGetter == other.colorGetter && blendMode == other.blendMode
+    }
+
+    override fun hashCode(): Int = 31 * colorGetter.hashCode() + blendMode.hashCode()
+}
+
+private class ThemeProxyTintNode(
+    private var colorGetter: (ProxyTheme) -> Color,
+    private var blendMode: BlendMode
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+    override val shouldAutoInvalidate: Boolean = false
+
+    private val layerBlock: GraphicsLayerScope.() -> Unit = {
+        colorFilter = ColorFilter.tint(colorGetter(currentValueOf(LocalProxyTheme)), blendMode)
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0, layerBlock = layerBlock)
+        }
+    }
+
+    fun update(colorGetter: (ProxyTheme) -> Color, blendMode: BlendMode) {
+        if (this.colorGetter != colorGetter || this.blendMode != blendMode) {
+            this.colorGetter = colorGetter
+            this.blendMode = blendMode
+            invalidatePlacement()
+        }
     }
 }

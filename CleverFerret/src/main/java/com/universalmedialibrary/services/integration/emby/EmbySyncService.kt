@@ -8,8 +8,16 @@ import com.universalmedialibrary.data.local.entity.EmbyServer
 import com.universalmedialibrary.data.local.entity.Library
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.data.local.entity.MetadataCommon
+import com.universalmedialibrary.data.local.entity.RemoteItemMapping
 import com.universalmedialibrary.data.local.entity.RemoteSyncMutation
+import com.universalmedialibrary.data.local.entity.parseServerUrl
+import com.universalmedialibrary.services.sync.SyncCursorSupport
+import com.universalmedialibrary.jobs.JobContractType
+import com.universalmedialibrary.jobs.JobExecutionState
+import com.universalmedialibrary.jobs.JobStatusBus
+import com.universalmedialibrary.jobs.JobStatusEvent
 import com.universalmedialibrary.jobs.WorkScheduler
+import com.universalmedialibrary.services.sync.RemoteSyncWorker
 import com.universalmedialibrary.services.sync.ServerCredentialManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -46,12 +55,120 @@ class EmbySyncService @Inject constructor(
 ) {
     companion object {
         private const val TAG = "EmbySyncService"
+        private const val DEFAULT_PORT = 8096
     }
 
     private val embyServerDao = database.embyServerDao()
     private val libraryDao = database.libraryDao()
     private val mediaItemDao = database.mediaItemDao()
     private val metadataDao = database.metadataDao()
+    private val remoteItemMappingDao = database.remoteItemMappingDao()
+
+    val syncAdapter: EmbySyncAdapter = EmbySyncAdapter(database, embyIntegration, remoteSyncMutationDao)
+
+    /**
+     * Reports playback progress to Emby using /Sessions/Playing/Progress
+     */
+    suspend fun reportPlaybackProgress(
+        server: EmbyServer,
+        itemId: String,
+        positionTicks: Long,
+        isPaused: Boolean = false
+    ): Result<Unit> = syncAdapter.reportPlaybackProgress(server, itemId, positionTicks, isPaused)
+
+    /**
+     * Reports playback stopped to Emby using /Sessions/Playing/Stopped
+     */
+    suspend fun reportPlaybackStopped(
+        server: EmbyServer,
+        itemId: String,
+        positionTicks: Long? = null
+    ): Result<Unit> = syncAdapter.reportPlaybackStopped(server, itemId, positionTicks)
+
+    /**
+     * Processes pending journal events sequentially per media item
+     */
+    suspend fun syncProgressJournal(server: EmbyServer): Result<Int> =
+        syncAdapter.processPendingJournal(server)
+
+    /**
+     * Synchronizes all active Emby servers with per-server error isolation.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun syncAllServers(): Result<Unit> {
+        return try {
+            val activeServers = embyServerDao.getAll().first().filter { it.isActive }
+            if (activeServers.isEmpty()) {
+                return Result.success(Unit)
+            }
+
+            var failureCount = 0
+            val errorMessages = mutableListOf<String>()
+
+            for (server in activeServers) {
+                val result = syncServer(server)
+                if (result.isFailure) {
+                    failureCount++
+                    val rawMsg = result.exceptionOrNull()?.message ?: "Server unreachable"
+                    val sanitizedMsg = RemoteSyncWorker.sanitizeForLogs(rawMsg)
+                    val warningMessage = "Warning: Emby server '${server.name}' unreachable: $sanitizedMsg"
+                    Log.w(TAG, warningMessage)
+                    JobStatusBus.publish(
+                        JobStatusEvent(
+                            contractType = JobContractType.REMOTE_SERVER_SYNC,
+                            state = JobExecutionState.PROGRESS,
+                            jobId = "emby-server-${server.id}",
+                            message = warningMessage
+                        )
+                    )
+                    errorMessages.add("${server.name}: $sanitizedMsg")
+                }
+            }
+
+            if (failureCount == activeServers.size) {
+                val summary = "Emby sync failed for all servers: ${errorMessages.joinToString("; ")}"
+                _syncState.value = _syncState.value.copy(isSyncing = false, error = summary)
+                Result.failure(Exception(summary))
+            } else {
+                _syncState.value = _syncState.value.copy(
+                    isSyncing = false,
+                    lastSyncTime = System.currentTimeMillis(),
+                    error = if (errorMessages.isNotEmpty()) errorMessages.joinToString("; ") else null
+                )
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            val sanitizedError = RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Error during Emby sync: $sanitizedError", e)
+            _syncState.value = _syncState.value.copy(isSyncing = false, error = "Sync failed: $sanitizedError")
+            Result.failure(Exception(sanitizedError, e))
+        }
+    }
+
+    /**
+     * Synchronizes libraries, items, and progress journal for a single Emby server.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun syncServer(server: EmbyServer): Result<Unit> {
+        return try {
+            val libraries = syncLibraries(server).getOrThrow()
+            for (library in libraries) {
+                val remoteLibraryId = library.path.substringAfterLast('/')
+                syncMediaItems(
+                    server = server,
+                    embyLibraryId = remoteLibraryId,
+                    localLibraryId = library.libraryId
+                ).getOrThrow()
+            }
+            syncProgressJournal(server).getOrThrow()
+            embyServerDao.update(server.copy(lastSynced = System.currentTimeMillis()))
+            Result.success(Unit)
+        } catch (e: Exception) {
+            val sanitizedError = RemoteSyncWorker.sanitizeForLogs(e.message)
+            Log.e(TAG, "Failed to sync Emby server '${server.name}': $sanitizedError", e)
+            Result.failure(Exception(sanitizedError, e))
+        }
+    }
 
     private val _syncState = MutableStateFlow(EmbySyncState())
     val syncState: StateFlow<EmbySyncState> = _syncState.asStateFlow()
@@ -92,15 +209,18 @@ class EmbySyncService @Inject constructor(
                     val userResponse = api.getCurrentUser(accessToken)
                     val serverName = userResponse.body()?.get("ServerName") as? String ?: "Emby Server"
 
-                    // Parse URL to extract host and port
-                    val url = java.net.URL(serverUrl)
-                    val host = url.host
-                    val port = if (url.port > 0) url.port else 8096
+                    val parsedUrl = parseServerUrl(
+                        rawUrl = serverUrl,
+                        defaultScheme = "http",
+                        defaultPort = DEFAULT_PORT
+                    ).getOrThrow()
 
                     val server = EmbyServer(
                         name = serverName,
-                        host = host,
-                        port = port,
+                        host = parsedUrl.host,
+                        port = parsedUrl.port,
+                        scheme = parsedUrl.scheme,
+                        basePath = parsedUrl.basePath,
                         apiKey = accessToken, // Map accessToken to apiKey
                         userId = userId,
                         isActive = true
@@ -112,11 +232,13 @@ class EmbySyncService @Inject constructor(
                     credentialManager?.saveCredentials(
                         serverType = "EMBY",
                         serverId = serverId,
-                        host = host,
-                        port = port,
+                        host = parsedUrl.host,
+                        port = parsedUrl.port,
                         username = username,
                         password = password,
-                        token = accessToken
+                        token = accessToken,
+                        scheme = parsedUrl.scheme,
+                        basePath = parsedUrl.basePath
                     )
 
                     _syncState.value = _syncState.value.copy(
@@ -150,8 +272,7 @@ class EmbySyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true, error = null)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.getLibraries(server.apiKey ?: "")
 
@@ -179,14 +300,16 @@ class EmbySyncService @Inject constructor(
                         else -> "DOCUMENT"
                     }
 
+                    val libraryPath = "emby://${server.id}/$libraryId"
                     val library = Library(
                         name = "$name (Emby)",
                         type = type,
-                        path = "emby://${server.id}/$libraryId",
+                        path = libraryPath,
                         source = "EMBY"
                     )
 
-                    val localLibraryId = libraryDao.insertLibrary(library)
+                    val existingLibrary = libraryDao.getLibraryByPath(libraryPath)?.takeIf { it.libraryId > 0L }
+                    val localLibraryId = existingLibrary?.libraryId ?: libraryDao.insertLibrary(library)
                     libraries.add(library.copy(libraryId = localLibraryId))
                 }
 
@@ -222,12 +345,12 @@ class EmbySyncService @Inject constructor(
         return try {
             _syncState.value = _syncState.value.copy(isSyncing = true)
 
-            // Reconstruct URL from host and port
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.getLibraryItems(
                 userId = server.userId ?: "",
-                token = server.apiKey ?: ""
+                token = server.apiKey ?: "",
+                parentId = embyLibraryId.takeIf { it.isNotBlank() }
             )
 
             if (response.isSuccessful && response.body() != null) {
@@ -239,6 +362,7 @@ class EmbySyncService @Inject constructor(
 
                 val items = responseBody["Items"] as? List<Map<String, Any>> ?: emptyList()
                 var syncedCount = 0
+                var cacheCapacityExhausted = false
 
                 for (chunk in items.chunked(chunkSize.coerceAtLeast(1))) {
                     val candidatePaths = chunk.mapNotNull { item ->
@@ -261,6 +385,17 @@ class EmbySyncService @Inject constructor(
                                 ?: "emby://${server.id}/$itemId"
 
                             if (existingPathsSet.contains(path)) {
+                                mediaItemDao.getItemByPath(path)?.let { existingItem ->
+                                    remoteItemMappingDao.upsert(
+                                        RemoteItemMapping(
+                                            localMediaItemId = existingItem.itemId,
+                                            serverType = SyncCursorSupport.SERVER_TYPE_EMBY,
+                                            serverId = server.id,
+                                            remoteItemId = itemId,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
                                 continue
                             }
 
@@ -288,9 +423,18 @@ class EmbySyncService @Inject constructor(
                             )
 
                             val localItemId = mediaItemDao.insertMediaItem(mediaItem)
+                            remoteItemMappingDao.upsert(
+                                RemoteItemMapping(
+                                    localMediaItemId = localItemId,
+                                    serverType = SyncCursorSupport.SERVER_TYPE_EMBY,
+                                    serverId = server.id,
+                                    remoteItemId = itemId,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
 
                             // Create metadata
-                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId, server.apiKey ?: "")
+                            val thumbnailUrl = getEmbyImageUrl(serverUrl, itemId)
                             val metadata = MetadataCommon(
                                 itemId = localItemId,
                                 title = name,
@@ -299,14 +443,26 @@ class EmbySyncService @Inject constructor(
                             )
 
                             metadataDao.insertMetadataCommon(metadata)
-                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download?api_key=${server.apiKey ?: ""}"
-                            downloadScheduler?.scheduleDownload(
-                                itemId = localItemId,
-                                remoteUri = path,
-                                downloadUrl = streamDownloadUrl,
-                                fileName = fileName,
-                                fileExtension = fileExtension
-                            )
+                            val streamDownloadUrl = "$serverUrl/Items/$itemId/Download"
+                            if (!cacheCapacityExhausted && downloadScheduler != null) {
+                                val scheduled = downloadScheduler.scheduleDownload(
+                                    com.universalmedialibrary.services.cache.MediaDownloadRequest(
+                                        itemId = localItemId,
+                                        remoteUri = path,
+                                        downloadUrl = streamDownloadUrl,
+                                        fileName = fileName,
+                                        fileExtension = fileExtension,
+                                        estimatedBytes = size
+                                    )
+                                )
+                                if (!scheduled) {
+                                    cacheCapacityExhausted = true
+                                    Log.w(
+                                        TAG,
+                                        "Cache capacity exhausted during Emby sync; deferring remaining downloads"
+                                    )
+                                }
+                            }
                             syncedCount++
                         }
                     }
@@ -351,8 +507,8 @@ class EmbySyncService @Inject constructor(
         }
     }
 
-    private fun getEmbyImageUrl(serverUrl: String, itemId: String, token: String): String {
-        return "$serverUrl/Items/$itemId/Images/Primary?api_key=$token"
+    private fun getEmbyImageUrl(serverUrl: String, itemId: String): String {
+        return "$serverUrl/Items/$itemId/Images/Primary"
     }
 
     fun disconnectServer() {
@@ -368,7 +524,7 @@ class EmbySyncService @Inject constructor(
         positionTicks: Long
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.updateProgress(
                 userId = server.userId ?: "",
@@ -410,7 +566,7 @@ class EmbySyncService @Inject constructor(
         rating: Double
     ): Result<Unit> {
         return try {
-            val serverUrl = "http://${server.host}:${server.port}"
+            val serverUrl = server.url
             val api = embyIntegration.createApi(serverUrl)
             val response = api.updateRating(
                 userId = server.userId ?: "",

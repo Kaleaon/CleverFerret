@@ -6,6 +6,7 @@ import com.universalmedialibrary.data.repository.APIKeyRepository
 import com.universalmedialibrary.data.repository.SettingsRepository
 import com.universalmedialibrary.data.local.dao.SecuritySettingsDao
 import com.universalmedialibrary.data.local.dao.GeneralSettingsDao
+import com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao
 import com.universalmedialibrary.data.local.entity.ReaderSettingsEntity
 import com.universalmedialibrary.data.local.entity.ReaderSettings
 import com.universalmedialibrary.data.local.entity.SecuritySettingsEntity
@@ -46,7 +47,8 @@ class SettingsViewModel @Inject constructor(
     private val apiKeyRepository: APIKeyRepository,
     private val readerSettingsRepository: com.universalmedialibrary.data.repository.ReaderSettingsRepository,
     private val securitySettingsDao: SecuritySettingsDao,
-    private val generalSettingsDao: GeneralSettingsDao
+    private val generalSettingsDao: GeneralSettingsDao,
+    private val stagedMetadataCandidateDao: StagedMetadataCandidateDao
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -98,6 +100,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.apiSettingsFlow.collect { settings ->
                 _apiSettings.value = settings
+            }
+        }
+
+        // Observe pending staged metadata count for Library & Storage review badge
+        viewModelScope.launch {
+            stagedMetadataCandidateDao.observePendingCandidateCount().collect { count ->
+                _uiState.value = _uiState.value.copy(pendingMetadataReviewCount = count)
             }
         }
 
@@ -422,7 +431,8 @@ class SettingsViewModel @Inject constructor(
             bottomGearPosition = bottomGear,
             miniPlayerBackgroundMode = backgroundMode,
             bottomBarPreferences = bottomBarPrefs,
-            reduceMotion = reduceMotion
+            reduceMotion = reduceMotion,
+            pendingMetadataReviewCount = _uiState.value.pendingMetadataReviewCount
         )
     }
 }
@@ -436,5 +446,6 @@ data class SettingsUiState(
     val bottomGearPosition: BottomGearPosition = BottomGearPosition.RIGHT,
     val miniPlayerBackgroundMode: MiniPlayerBackgroundMode = MiniPlayerBackgroundMode.THEME,
     val bottomBarPreferences: BottomBarPreferences = BottomBarPreferences.Default,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val pendingMetadataReviewCount: Int = 0
 )
