@@ -77,13 +77,16 @@ class SettingsViewModelTest {
 
     @Test
     fun `setAutoDownload updates repository`() = runTest {
+        val stagedDao = mockk<com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao>(relaxed = true)
+        every { stagedDao.observePendingCandidateCount() } returns flowOf(0)
         val viewModel = SettingsViewModel(
             context,
             settingsRepository,
             apiKeyRepository,
             readerSettingsRepository,
             securitySettingsDao,
-            generalSettingsDao
+            generalSettingsDao,
+            stagedDao
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -95,13 +98,16 @@ class SettingsViewModelTest {
 
     @Test
     fun `setWifiOnlyDownloads updates repository`() = runTest {
+        val stagedDao = mockk<com.universalmedialibrary.data.local.dao.StagedMetadataCandidateDao>(relaxed = true)
+        every { stagedDao.observePendingCandidateCount() } returns flowOf(0)
         val viewModel = SettingsViewModel(
             context,
             settingsRepository,
             apiKeyRepository,
             readerSettingsRepository,
             securitySettingsDao,
-            generalSettingsDao
+            generalSettingsDao,
+            stagedDao
         )
         testDispatcher.scheduler.advanceUntilIdle()
 

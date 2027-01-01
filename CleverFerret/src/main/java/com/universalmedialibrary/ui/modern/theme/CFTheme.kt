@@ -9,14 +9,20 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.cleverferret.core.designsystem.accessibility.rememberLiveRegionManager
+import com.cleverferret.core.designsystem.accessibility.resolveContrastSafeFocusColor
 import com.cleverferret.core.designsystem.theme.KthemeThemeAdapterV1
+import com.cleverferret.core.designsystem.theme.LocalLiveRegionManager
 import com.cleverferret.core.designsystem.theme.LocalLiveRegionPolicy
+import com.cleverferret.core.designsystem.theme.LocalProxyTheme
 import com.cleverferret.core.designsystem.theme.LocalSemanticTheme
+import com.cleverferret.core.designsystem.theme.LocalSpatialTokens
+import com.cleverferret.core.designsystem.theme.WcagContrastCorrector
+import com.cleverferret.core.designsystem.theme.rememberSnapshotThemeProxy
 import com.universalmedialibrary.ui.theme.rememberFocusHighlightIndication
 
 internal fun cfTypography(family: FontFamily = FontFamily.Default): Typography = Typography(
@@ -40,36 +46,68 @@ fun CFTheme(
     palette: CFPalette = CFThemes.NavyGold,
     content: @Composable () -> Unit,
 ) {
-    val semanticTheme = remember(palette) {
+    val correctedScheme = remember(palette.scheme) {
+        WcagContrastCorrector.ensureOutlineContrast(palette.scheme)
+    }
+
+    val semanticTheme = remember(palette.tokens, correctedScheme) {
         val kthemeSnapshot = KthemeThemeAdapterV1.KthemeSnapshot(
             id = palette.tokens.id,
-            darkMode = palette.tokens.id != "paper-ink",
-            primary = String.format("#%08X", palette.scheme.primary.toArgb()),
-            onPrimary = String.format("#%08X", palette.scheme.onPrimary.toArgb()),
-            background = String.format("#%08X", palette.scheme.background.toArgb()),
-            onBackground = String.format("#%08X", palette.scheme.onBackground.toArgb()),
-            surface = String.format("#%08X", palette.scheme.surface.toArgb()),
-            onSurface = String.format("#%08X", palette.scheme.onSurface.toArgb()),
-            outline = String.format("#%08X", palette.scheme.outline.toArgb()),
-            error = String.format("#%08X", palette.scheme.error.toArgb()),
-            onError = String.format("#%08X", palette.scheme.onError.toArgb()),
-            liveRegion = palette.tokens.liveRegion
+            darkMode = !palette.tokens.isLight,
+            primary = WcagContrastCorrector.formatHex(correctedScheme.primary, includeAlpha = true),
+            onPrimary = WcagContrastCorrector.formatHex(correctedScheme.onPrimary, includeAlpha = true),
+            background = WcagContrastCorrector.formatHex(correctedScheme.background, includeAlpha = true),
+            onBackground = WcagContrastCorrector.formatHex(correctedScheme.onBackground, includeAlpha = true),
+            surface = WcagContrastCorrector.formatHex(correctedScheme.surface, includeAlpha = true),
+            onSurface = WcagContrastCorrector.formatHex(correctedScheme.onSurface, includeAlpha = true),
+            surfaceVariant = WcagContrastCorrector.formatHex(correctedScheme.surfaceVariant, includeAlpha = true),
+            outline = WcagContrastCorrector.formatHex(correctedScheme.outline, includeAlpha = true),
+            error = WcagContrastCorrector.formatHex(correctedScheme.error, includeAlpha = true),
+            onError = WcagContrastCorrector.formatHex(correctedScheme.onError, includeAlpha = true),
+            liveRegion = palette.tokens.liveRegion,
+            spatial = palette.tokens.spatial
         )
         KthemeThemeAdapterV1.adapt(kthemeSnapshot)
     }
 
-    val focusIndication = rememberFocusHighlightIndication(focusColor = palette.scheme.primary)
+    val focusRingColor = remember(correctedScheme.primary, correctedScheme.surface, correctedScheme.onSurface) {
+        resolveContrastSafeFocusColor(
+            preferredColor = correctedScheme.primary,
+            surfaceColor = correctedScheme.surface,
+            fallbackColor = correctedScheme.onSurface,
+        )
+    }
+    val focusIndication = rememberFocusHighlightIndication(focusColor = focusRingColor)
+    val liveRegionManager = rememberLiveRegionManager()
+    val snapshotProxy = rememberSnapshotThemeProxy(
+        colorScheme = correctedScheme,
+        semanticTheme = semanticTheme
+    )
+
+    val shapes = remember(palette.tokens.layout.corners) {
+        palette.tokens.layout.corners.toMaterial3Shapes()
+    }
+    val typography = remember(palette.tokens.typography) {
+        cfTypography(palette.tokens.typography)
+    }
 
     CompositionLocalProvider(
+        LocalProxyTheme provides snapshotProxy.proxyTheme,
         LocalCFTokens provides palette.tokens,
         LocalSemanticTheme provides semanticTheme,
+        LocalSpatialTokens provides semanticTheme.spatial,
         LocalLiveRegionPolicy provides semanticTheme.liveRegion,
-        LocalIndication provides focusIndication
+        LocalLiveRegionManager provides liveRegionManager,
     ) {
         MaterialTheme(
-            colorScheme = palette.scheme,
-            typography = cfTypography(palette.tokens.typography),
-            content = content,
-        )
+            colorScheme = correctedScheme,
+            shapes = shapes,
+            typography = typography,
+        ) {
+            CompositionLocalProvider(
+                LocalIndication provides focusIndication,
+                content = content,
+            )
+        }
     }
 }

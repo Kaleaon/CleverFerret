@@ -20,6 +20,8 @@
     "onPrimaryContainer": "#000000",
     "secondary": "#00FFFF",
     "onSecondary": "#000000",
+    "tertiary": "#FFFFFF",
+    "onTertiary": "#000000",
     "background": "#000000",
     "onBackground": "#FFFFFF",
     "surface": "#000000",
@@ -27,7 +29,8 @@
     "surfaceVariant": "#1C1C1C",
     "onSurfaceVariant": "#FFFFFF",
     "outline": "#FFFF00",
-    "error": "#FF0000",
+    "outlineVariant": "#FFFF00",
+    "error": "#FF6B6B",
     "onError": "#000000"
   },
   "effects": {

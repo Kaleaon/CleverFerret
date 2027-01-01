@@ -2,6 +2,7 @@ package com.universalmedialibrary.services.cloud
 
 import android.content.Context
 import android.net.Uri
+import com.universalmedialibrary.data.security.EncryptedCredentialVault
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +27,8 @@ import com.universalmedialibrary.core.logging.AppLogger
 @Singleton
 class WebDavService @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val webDavClient: WebDavClient
+    private val webDavClient: WebDavClient,
+    private val credentialVault: EncryptedCredentialVault
 ) {
     
     private val _isAuthenticated = MutableStateFlow(false)
@@ -113,10 +115,8 @@ class WebDavService @Inject constructor(
     ): Boolean {
         return withContext(Dispatchers.IO) {
             if (!isConfigured()) return@withContext false
-            progressCallback?.invoke(0f)
             val uri = Uri.fromFile(File(localPath))
-            val result = webDavClient.uploadFile(uri, remotePath)
-            progressCallback?.invoke(if (result.isSuccess) 1f else 0f)
+            val result = webDavClient.uploadFile(uri, remotePath, progressCallback)
             result.isSuccess
         }
     }
@@ -164,7 +164,8 @@ class WebDavService @Inject constructor(
                     path = file.path,
                     size = file.size,
                     isDirectory = file.isDirectory,
-                    modifiedTime = file.lastModified.toLongOrNull() ?: 0L
+                    modifiedTime = file.lastModified.toLongOrNull() ?: 0L,
+                    contentType = file.contentType
                 )
             }
         }
@@ -188,6 +189,78 @@ class WebDavService @Inject constructor(
             if (!isConfigured()) return@withContext false
             webDavClient.createDirectory(remotePath).isSuccess
         }
+    }
+
+    /**
+     * Ensure directory exists on WebDAV and return detailed Result for transport error reporting.
+     */
+    suspend fun ensureDirectory(remotePath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.createDirectory(remotePath)
+    }
+
+    /**
+     * Upload raw bytes (such as JSON sync deltas) to WebDAV.
+     */
+    suspend fun uploadBytes(
+        data: ByteArray,
+        remotePath: String,
+        contentType: String = "application/json"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.uploadBytes(data, remotePath, contentType)
+    }
+
+    /**
+     * Download raw bytes (such as JSON sync deltas) from WebDAV.
+     */
+    suspend fun downloadBytes(remotePath: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.downloadBytes(remotePath)
+    }
+
+    /**
+     * Verify WebDAV connectivity and authentication against the configured server root.
+     */
+    suspend fun testConnection(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext Result.failure(IllegalStateException("WebDAV credentials not configured"))
+        }
+        webDavClient.listFiles("/").map { Unit }
+    }
+
+    /**
+     * Returns whether WebDAV credentials are available (in memory or in EncryptedCredentialVault).
+     */
+    suspend fun isServerConfigured(): Boolean = withContext(Dispatchers.IO) {
+        ensureInitialized()
+    }
+
+    /**
+     * Returns the configured server URL (never exposes username or password).
+     */
+    suspend fun getConfiguredServerUrl(): String? = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        serverUrl
+    }
+
+    /**
+     * Returns the configured username for pre-filling the configuration dialog.
+     */
+    suspend fun getConfiguredUsername(): String? = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        username
+    }
+
+    private suspend fun ensureInitialized(): Boolean {
+        if (isConfigured()) return true
+        return initialize()
     }
 
     /**
@@ -224,12 +297,20 @@ class WebDavService @Inject constructor(
     }
 
     private fun getStoredCredentials(): WebDavCredentials? {
+        val vaultCreds = credentialVault.getWebDavCredentials()
+        if (vaultCreds != null) {
+            return WebDavCredentials(vaultCreds.serverUrl, vaultCreds.username, vaultCreds.password)
+        }
+
         val prefs = context.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE)
         val url = prefs.getString("server_url", null)
         val user = prefs.getString("username", null)
         val pass = prefs.getString("password", null)
         
         return if (url != null && user != null && pass != null) {
+            credentialVault.saveWebDavCredentials(url, user, pass)
+            prefs.edit().clear().apply()
+            context.deleteSharedPreferences("webdav_prefs")
             WebDavCredentials(url, user, pass)
         } else {
             null
@@ -237,21 +318,11 @@ class WebDavService @Inject constructor(
     }
 
     private fun storeCredentials(url: String, username: String, password: String) {
-        val prefs = context.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString("server_url", url)
-            .putString("username", username)
-            .putString("password", password)
-            .apply()
+        credentialVault.saveWebDavCredentials(url, username, password)
     }
 
     private fun clearCredentials() {
-        val prefs = context.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove("server_url")
-            .remove("username")
-            .remove("password")
-            .apply()
+        credentialVault.clearWebDavCredentials()
     }
 }
 

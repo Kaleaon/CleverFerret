@@ -37,6 +37,7 @@ import com.universalmedialibrary.data.local.entity.AnnotationExportConfig
 import com.universalmedialibrary.data.local.entity.ExportFormat
 import com.universalmedialibrary.data.local.entity.ReaderAIInsight
 import java.io.File
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Enhanced eBook Reader with beautiful, customizable reading experience
@@ -70,7 +71,12 @@ fun EnhancedEReaderScreen(
         viewModel.loadBook(bookFilePath)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    UnifiedReaderScaffold(
+        isModalOrSearchActive = showSettings || showBookmarks || showTableOfContents || showSearch || showAIInsights,
+        onNextPage = { viewModel.nextChapter() },
+        onPreviousPage = { viewModel.previousChapter() }
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         // Main reading area
         Box(
             modifier = Modifier
@@ -153,7 +159,8 @@ fun EnhancedEReaderScreen(
                             text = uiState.bookTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Chapter ${uiState.currentChapterIndex + 1} of ${uiState.totalChapters}",
@@ -334,7 +341,8 @@ fun EnhancedEReaderScreen(
                                         Text(
                                             text = annotation.quote ?: annotation.text,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 4
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         annotation.note?.takeIf { it.isNotBlank() }?.let { note ->
                                             Spacer(modifier = Modifier.height(6.dp))
@@ -486,6 +494,7 @@ fun EnhancedEReaderScreen(
             )
         }
     }
+}
 }
 
 

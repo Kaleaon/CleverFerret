@@ -1,0 +1,20 @@
+package com.universalmedialibrary.di
+
+import com.universalmedialibrary.services.billing.entitlements.DataStoreEntitlementPersistence
+import com.universalmedialibrary.services.billing.entitlements.EntitlementPersistence
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class EntitlementPersistenceModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindEntitlementPersistence(
+        dataStoreEntitlementPersistence: DataStoreEntitlementPersistence
+    ): EntitlementPersistence
+}

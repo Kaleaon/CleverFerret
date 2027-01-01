@@ -28,14 +28,22 @@ import coil.compose.AsyncImage
 import com.universalmedialibrary.ui.media.components.*
 import com.universalmedialibrary.ui.media.theme.*
 
+@Suppress("FunctionNaming", "LongParameterList")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryEmptyState(
     mediaType: MediaType,
-    hasFilter: Boolean
+    hasFilter: Boolean,
+    onClearFilters: (() -> Unit)? = null,
+    onImportFolder: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit)? = null,
+    onRestoreBackup: (() -> Unit)? = null,
+    onScanStorage: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(MediaSpacing.XL),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -73,5 +81,85 @@ internal fun LibraryEmptyState(
             style = MediaTypography.BodyMedium,
             color = MediaColors.TextSecondary
         )
+
+        LibraryEmptyStateActions(
+            hasFilter = hasFilter,
+            onClearFilters = onClearFilters,
+            onImportFolder = onImportFolder,
+            onConnectServer = onConnectServer,
+            onRestoreBackup = onRestoreBackup,
+            onScanStorage = onScanStorage
+        )
+    }
+}
+
+@Suppress("FunctionNaming", "LongParameterList")
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryEmptyStateActions(
+    hasFilter: Boolean,
+    onClearFilters: (() -> Unit)?,
+    onImportFolder: (() -> Unit)?,
+    onConnectServer: (() -> Unit)?,
+    onRestoreBackup: (() -> Unit)?,
+    onScanStorage: (() -> Unit)?
+) {
+    if (hasFilter) {
+        if (onClearFilters != null) {
+            Spacer(modifier = Modifier.height(MediaSpacing.LG))
+            Button(
+                onClick = onClearFilters,
+                colors = ButtonDefaults.buttonColors(containerColor = MediaColors.AccentPrimary)
+            ) {
+                Icon(Icons.Default.FilterAltOff, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Clear Filters")
+            }
+        }
+        return
+    }
+
+    val hasAnyAction = onImportFolder != null ||
+        onScanStorage != null ||
+        onConnectServer != null ||
+        onRestoreBackup != null
+    if (!hasAnyAction) return
+
+    Spacer(modifier = Modifier.height(MediaSpacing.LG))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(MediaSpacing.SM, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(MediaSpacing.SM)
+    ) {
+        if (onImportFolder != null) {
+            Button(
+                onClick = onImportFolder,
+                colors = ButtonDefaults.buttonColors(containerColor = MediaColors.AccentPrimary)
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Import Folder")
+            }
+        }
+        if (onScanStorage != null) {
+            OutlinedButton(onClick = onScanStorage) {
+                Icon(Icons.Default.Sync, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Scan Storage")
+            }
+        }
+        if (onConnectServer != null) {
+            OutlinedButton(onClick = onConnectServer) {
+                Icon(Icons.Default.Cloud, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Connect Server")
+            }
+        }
+        if (onRestoreBackup != null) {
+            OutlinedButton(onClick = onRestoreBackup) {
+                Icon(Icons.Default.Restore, contentDescription = null)
+                Spacer(modifier = Modifier.width(MediaSpacing.SM))
+                Text("Restore Backup")
+            }
+        }
     }
 }

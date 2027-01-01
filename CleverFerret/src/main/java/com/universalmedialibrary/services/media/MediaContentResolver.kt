@@ -2,12 +2,15 @@ package com.universalmedialibrary.services.media
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.universalmedialibrary.data.local.dao.EmbyServerDao
 import com.universalmedialibrary.data.local.dao.JellyfinServerDao
 import com.universalmedialibrary.data.local.dao.MediaItemDao
 import com.universalmedialibrary.data.local.dao.PlexServerDao
+import com.universalmedialibrary.data.local.entity.DownloadState
 import com.universalmedialibrary.data.local.entity.MediaItem
 import com.universalmedialibrary.services.cache.CacheManager
+import com.universalmedialibrary.services.cache.MediaCacheManager
 import com.universalmedialibrary.services.network.NetworkMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +46,18 @@ class MediaContentResolverImpl @Inject constructor(
     private val embyServerDao: EmbyServerDao,
     private val plexServerDao: PlexServerDao,
     private val cacheManager: CacheManager,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val mediaCacheManager: MediaCacheManager
 ) : MediaContentResolver {
+
+    companion object {
+        private const val TAG = "MediaContentResolver"
+        private const val CONNECT_TIMEOUT_MS = 15000
+        private const val READ_TIMEOUT_MS = 30000
+        private const val HTTP_OK_START = 200
+        private const val HTTP_OK_END = 299
+        private const val STREAM_BUFFER_SIZE = 8192
+    }
 
     override fun isVirtualUri(path: String): Boolean {
         return path.startsWith("jellyfin://") ||
@@ -69,7 +82,22 @@ class MediaContentResolverImpl @Inject constructor(
             }
         }
 
-        // 2. Resolve by path
+        // 2. Check MediaCacheManager for mediaItem.itemId
+        mediaCacheManager.getCachedFile(mediaItem.itemId)?.let { cachedFile ->
+            if (cachedFile.exists() && cachedFile.length() > 0) {
+                if (mediaItem.localCachePath != cachedFile.absolutePath) {
+                    mediaItemDao.updateDownloadInfo(
+                        itemId = mediaItem.itemId,
+                        cachePath = cachedFile.absolutePath,
+                        status = "COMPLETED",
+                        progress = 1.0f
+                    )
+                }
+                return@withContext ResolvedContent.LocalFile(cachedFile, mediaItem.mimeType)
+            }
+        }
+
+        // 3. Resolve by path
         resolvePathInternal(mediaItem.filePath, mediaItem)
     }
 
@@ -85,7 +113,23 @@ class MediaContentResolverImpl @Inject constructor(
     private suspend fun resolvePathInternal(path: String, mediaItem: MediaItem?): ResolvedContent {
         // Check if path is virtual scheme
         if (isVirtualUri(path)) {
-            // Check if file is buffered locally in CacheManager
+            // Check MediaCacheManager by remoteUri or itemId
+            val cachedFromManager = mediaCacheManager.getCachedFileForUri(path)
+                ?: mediaItem?.itemId?.let { mediaCacheManager.getCachedFile(it) }
+
+            if (cachedFromManager != null && cachedFromManager.exists() && cachedFromManager.length() > 0) {
+                if (mediaItem != null && mediaItem.localCachePath != cachedFromManager.absolutePath) {
+                    mediaItemDao.updateDownloadInfo(
+                        itemId = mediaItem.itemId,
+                        cachePath = cachedFromManager.absolutePath,
+                        status = "COMPLETED",
+                        progress = 1.0f
+                    )
+                }
+                return ResolvedContent.LocalFile(cachedFromManager, mediaItem?.mimeType)
+            }
+
+            // Check legacy buffer directory in CacheManager
             val bufferedFile = getBufferedFileForUri(path)
             if (bufferedFile != null && bufferedFile.exists() && bufferedFile.length() > 0) {
                 if (mediaItem != null && mediaItem.localCachePath != bufferedFile.absolutePath) {
@@ -108,15 +152,40 @@ class MediaContentResolverImpl @Inject constructor(
                 )
             }
 
-            // Online: Resolve stream URL from remote server configuration
-            val streamUrl = buildStreamUrlForVirtualUri(path)
+            // Online: Resolve stream URL and headers from remote server configuration
+            val (streamUrl, headers) = buildStreamUrlAndHeadersForVirtualUri(path)
                 ?: return ResolvedContent.Error("Unable to resolve server configuration or credentials for virtual URI '$path'")
 
-            return ResolvedContent.StreamUrl(streamUrl, mimeType = mediaItem?.mimeType)
+            mediaCacheManager.ensureCapacityForDownload(0L)
+            return ResolvedContent.StreamUrl(streamUrl, headers = headers, mimeType = mediaItem?.mimeType)
         }
 
         // Standard HTTP / HTTPS URL
         if (path.startsWith("http://") || path.startsWith("https://")) {
+            val cachedFromManager = mediaCacheManager.getCachedFileForUri(path)
+                ?: mediaItem?.itemId?.let { mediaCacheManager.getCachedFile(it) }
+
+            if (cachedFromManager != null && cachedFromManager.exists() && cachedFromManager.length() > 0) {
+                if (mediaItem != null && mediaItem.localCachePath != cachedFromManager.absolutePath) {
+                    mediaItemDao.updateDownloadInfo(
+                        itemId = mediaItem.itemId,
+                        cachePath = cachedFromManager.absolutePath,
+                        status = "COMPLETED",
+                        progress = 1.0f
+                    )
+                }
+                return ResolvedContent.LocalFile(cachedFromManager, mediaItem?.mimeType)
+            }
+
+            if (!networkMonitor.isOnline()) {
+                val name = mediaItem?.fileName ?: path.substringAfterLast('/')
+                return ResolvedContent.OfflineUnbuffered(
+                    virtualUri = path,
+                    message = "Item '$name' is not cached locally and the device is offline. Connect to a network to stream this item."
+                )
+            }
+
+            mediaCacheManager.ensureCapacityForDownload(0L)
             return ResolvedContent.StreamUrl(path, mimeType = mediaItem?.mimeType)
         }
 
@@ -139,8 +208,8 @@ class MediaContentResolverImpl @Inject constructor(
         return matches?.firstOrNull()
     }
 
-    private suspend fun buildStreamUrlForVirtualUri(virtualUri: String): String? {
-        val uri = Uri.parse(virtualUri)
+    private suspend fun buildStreamUrlAndHeadersForVirtualUri(virtualUri: String): Pair<String, Map<String, String>>? {
+        val uri = Uri.parse(virtualUri) ?: return null
         val scheme = uri.scheme ?: return null
         val host = uri.host ?: return null
         val pathSegments = uri.pathSegments ?: emptyList()
@@ -150,13 +219,25 @@ class MediaContentResolverImpl @Inject constructor(
                 val serverId = host.toLongOrNull() ?: return null
                 val itemId = pathSegments.firstOrNull() ?: return null
                 val server = jellyfinServerDao.getById(serverId) ?: return null
-                "${server.url}/Items/$itemId/Download?api_key=${server.apiKey}"
+                val apiKey = server.apiKey ?: ""
+                val url = "${server.url}/Items/$itemId/Download"
+                val headers = mapOf(
+                    "X-Emby-Token" to apiKey,
+                    "X-MediaBrowser-Token" to apiKey
+                )
+                Pair(url, headers)
             }
             "emby" -> {
                 val serverId = host.toLongOrNull() ?: return null
                 val itemId = pathSegments.firstOrNull() ?: return null
                 val server = embyServerDao.getById(serverId) ?: return null
-                "${server.url}/Items/$itemId/Download?api_key=${server.apiKey}"
+                val apiKey = server.apiKey ?: ""
+                val url = "${server.url}/Items/$itemId/Download"
+                val headers = mapOf(
+                    "X-Emby-Token" to apiKey,
+                    "X-MediaBrowser-Token" to apiKey
+                )
+                Pair(url, headers)
             }
             "plex" -> {
                 val machineId = host
@@ -164,38 +245,167 @@ class MediaContentResolverImpl @Inject constructor(
                 val server = plexServerDao.getServerByMachineId(machineId)
                     ?: plexServerDao.getFirstActiveServer()
                     ?: return null
-                "${server.url}/library/parts/$ratingKey/file?X-Plex-Token=${server.token}"
+                val token = server.token ?: ""
+                val url = "${server.url}/library/parts/$ratingKey/file"
+                val headers = mapOf(
+                    "X-Plex-Token" to token
+                )
+                Pair(url, headers)
             }
             else -> null
         }
     }
 
     override suspend fun downloadToTempFile(mediaItem: MediaItem, streamUrl: String): File? = withContext(Dispatchers.IO) {
-        try {
-            val cacheDir = cacheManager.getCacheDirectory()
-            val tempDir = File(cacheDir, "temp_stream").apply { if (!exists()) mkdirs() }
-            val ext = if (mediaItem.fileExtension.isNotBlank()) mediaItem.fileExtension else "tmp"
-            val tempFile = File(tempDir, "stream_${mediaItem.itemId}_${System.currentTimeMillis()}.$ext")
+        mediaCacheManager.getCachedFile(mediaItem.itemId)?.let { cachedFile ->
+            return@withContext cachedFile
+        }
 
-            val url = URL(streamUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
-            connection.requestMethod = "GET"
-            connection.connect()
+        val cleanStreamUrl = com.universalmedialibrary.services.plex.PlexUrlUtils.stripAuthQueryParams(streamUrl)
+        val authHeaders = buildStreamUrlAndHeadersForVirtualUri(mediaItem.filePath)?.second.orEmpty()
+        val cacheItem = mediaCacheManager.registerDownloadRequest(
+            itemId = mediaItem.itemId,
+            remoteUri = mediaItem.filePath,
+            downloadUrl = cleanStreamUrl,
+            fileName = mediaItem.fileName.ifBlank { "stream_${mediaItem.itemId}" },
+            fileExtension = mediaItem.fileExtension.ifBlank { "tmp" }
+        )
 
-            if (connection.responseCode in 200..299) {
-                connection.inputStream.use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        input.copyTo(output)
-                    }
+        if (!mediaCacheManager.ensureCapacityForDownload(mediaItem.fileSize)) {
+            mediaCacheManager.updateDownloadState(
+                mediaItem.itemId,
+                DownloadState.FAILED,
+                "Insufficient cache capacity for temporary stream download"
+            )
+            return@withContext null
+        }
+
+        val targetFile = File(cacheItem.localPath)
+        targetFile.parentFile?.mkdirs()
+        val tempFile = File("${targetFile.absolutePath}.tmp")
+        mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.DOWNLOADING)
+
+        downloadStreamToManagedFile(mediaItem, cleanStreamUrl, authHeaders, targetFile, tempFile)
+    }
+
+    private suspend fun downloadStreamToManagedFile(
+        mediaItem: MediaItem,
+        streamUrl: String,
+        headers: Map<String, String>,
+        targetFile: File,
+        tempFile: File
+    ): File? {
+        return try {
+            val connection = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "GET"
+                headers.forEach { (name, value) ->
+                    setRequestProperty(name, value)
                 }
-                tempFile
-            } else {
-                null
+                connect()
             }
+
+            val validationError = validateStreamConnectionAndCapacity(connection)
+            if (validationError != null) {
+                mediaCacheManager.updateDownloadState(mediaItem.itemId, DownloadState.FAILED, validationError)
+                return null
+            }
+
+            val copied = copyStreamRespectingStorage(connection, tempFile, connection.contentLengthLong)
+            if (!copied) {
+                tempFile.delete()
+                mediaCacheManager.updateDownloadState(
+                    mediaItem.itemId,
+                    DownloadState.FAILED,
+                    "Stream caching aborted: disk space dropped below 500 MB safety limit"
+                )
+                return null
+            }
+
+            finalizeCachedStreamFile(mediaItem.itemId, tempFile, targetFile)
         } catch (e: Exception) {
+            Log.e(TAG, "Error downloading stream to managed cache for item ${mediaItem.itemId}", e)
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
+            mediaCacheManager.updateDownloadState(
+                mediaItem.itemId,
+                DownloadState.FAILED,
+                e.message ?: "Stream caching failed"
+            )
             null
         }
+    }
+
+    private suspend fun validateStreamConnectionAndCapacity(connection: HttpURLConnection): String? {
+        if (connection.responseCode !in HTTP_OK_START..HTTP_OK_END) {
+            return "HTTP error during stream caching: ${connection.responseCode}"
+        }
+        val contentLength = connection.contentLengthLong
+        return if (contentLength > 0L && !mediaCacheManager.ensureCapacityForDownload(contentLength)) {
+            "Insufficient cache capacity for stream ($contentLength bytes)"
+        } else {
+            null
+        }
+    }
+
+    private suspend fun copyStreamRespectingStorage(
+        connection: HttpURLConnection,
+        tempFile: File,
+        contentLength: Long
+    ): Boolean {
+        return connection.inputStream.use { input ->
+            FileOutputStream(tempFile).use { output ->
+                copyBytesRespectingStorage(input, output, contentLength)
+            }
+        }
+    }
+
+    private suspend fun copyBytesRespectingStorage(
+        input: java.io.InputStream,
+        output: FileOutputStream,
+        contentLength: Long
+    ): Boolean {
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        var bytesRead: Int
+        var totalRead = 0L
+
+        while (input.read(buffer).also { bytesRead = it } != -1) {
+            output.write(buffer, 0, bytesRead)
+            totalRead += bytesRead
+            if (!hasCapacityDuringStream(contentLength, totalRead)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private suspend fun hasCapacityDuringStream(contentLength: Long, totalRead: Long): Boolean {
+        if (mediaCacheManager.isStorageSpaceAvailable()) {
+            return true
+        }
+        val remaining = if (contentLength > totalRead) contentLength - totalRead else 0L
+        return mediaCacheManager.ensureCapacityForDownload(remaining)
+    }
+
+    private suspend fun finalizeCachedStreamFile(
+        itemId: Long,
+        tempFile: File,
+        targetFile: File
+    ): File {
+        if (targetFile.exists()) {
+            targetFile.delete()
+        }
+        tempFile.renameTo(targetFile)
+        val finalSize = targetFile.length()
+        mediaCacheManager.updateDownloadProgress(
+            itemId = itemId,
+            downloadedBytes = finalSize,
+            fileSize = finalSize,
+            state = DownloadState.CACHED
+        )
+        mediaCacheManager.enforceStorageLimits()
+        return targetFile
     }
 }

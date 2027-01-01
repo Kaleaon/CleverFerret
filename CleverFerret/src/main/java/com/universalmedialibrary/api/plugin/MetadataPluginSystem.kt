@@ -4,7 +4,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
+import java.io.File
 import java.util.UUID
+import com.universalmedialibrary.services.pipeline.PipelineStage
+import com.universalmedialibrary.services.pipeline.PipelineStageInterceptor
+import com.universalmedialibrary.services.pipeline.RawMetadata
 
 /**
  * CleverFerret Modular Plugin Architecture
@@ -18,23 +22,56 @@ import java.util.UUID
 // =============================================================================
 
 /**
+ * Structured manifest defining metadata, capability contracts, and host compatibility requirements.
+ */
+@Serializable
+data class PluginManifest(
+    /** Unique identifier for the plugin */
+    val id: String,
+    
+    /** Human-readable display name */
+    val name: String,
+    
+    /** Semantic version of the plugin */
+    val version: String,
+    
+    /** Minimum host API version required by this plugin */
+    val minHostVersion: String,
+    
+    /** Maximum host API version supported by this plugin (null indicates no upper bound) */
+    val maxHostVersion: String? = null,
+    
+    /** Set of capabilities required/provided by this plugin */
+    val requiredCapabilities: Set<PluginCapability> = emptySet(),
+    
+    /** Plugin author/maintainer metadata */
+    val author: String = "",
+    
+    /** Plugin description */
+    val description: String = ""
+)
+
+/**
  * Base interface for all plugins in the system
  */
 interface Plugin {
+    /** Structured plugin manifest metadata */
+    val manifest: PluginManifest
+
     /** Unique identifier for this plugin */
-    val id: String
+    val id: String get() = manifest.id
     
     /** Human-readable name */
-    val name: String
+    val name: String get() = manifest.name
     
     /** Plugin version */
-    val version: String
+    val version: String get() = manifest.version
     
     /** Plugin description */
-    val description: String
+    val description: String get() = manifest.description
     
     /** Plugin author/maintainer */
-    val author: String
+    val author: String get() = manifest.author
     
     /** Plugin category */
     val category: PluginCategory
@@ -43,7 +80,7 @@ interface Plugin {
     var isEnabled: Boolean
     
     /** Plugin capabilities */
-    val capabilities: Set<PluginCapability>
+    val capabilities: Set<PluginCapability> get() = manifest.requiredCapabilities
     
     /** Configuration options for this plugin */
     val configurationOptions: List<ConfigurationOption>
@@ -70,6 +107,7 @@ enum class PluginCategory {
     SOCIAL_INTEGRATION,     // Social features (Goodreads, Last.fm, etc.)
     AI_SERVICE,             // AI/ML services
     FORMAT_CONVERTER,       // Format conversion services
+    FORMAT_EXTRACTOR,       // Format extraction services
     ANALYTICS,              // Analytics and tracking
     NOTIFICATION,           // Notification services
     BACKUP,                 // Backup services
@@ -115,6 +153,9 @@ enum class PluginCapability {
     CONVERT_PDF,
     CONVERT_AUDIO,
     CONVERT_VIDEO,
+    
+    // Extraction capabilities
+    EXTRACT_FORMAT_METADATA,
     
     // Server capabilities
     LIBRARY_SYNC,
@@ -711,6 +752,88 @@ enum class ActivityType {
 }
 
 // =============================================================================
+// FORMAT EXTRACTOR PLUGIN
+// =============================================================================
+
+/**
+ * Interface for format extractor plugins capable of dynamically handling
+ * non-standard file extensions, detecting formats, and extracting raw metadata.
+ */
+interface FormatExtractorPlugin : Plugin {
+    override val category: PluginCategory get() = PluginCategory.FORMAT_EXTRACTOR
+
+    /**
+     * Supported file extensions (without leading dot, case-insensitive).
+     * Example: setOf("cstm", "xyz")
+     */
+    val supportedExtensions: Set<String>
+
+    /**
+     * Supported MIME types (case-insensitive).
+     * Example: setOf("application/x-custom-book")
+     */
+    val supportedMimeTypes: Set<String> get() = emptySet()
+
+    /**
+     * Set of media categories handled by this extractor (e.g., "BOOK", "DOCUMENT", "COMIC", "MUSIC", "MOVIE").
+     */
+    val mediaCategories: Set<String> get() = setOf(mediaCategory)
+
+    /**
+     * Primary media category handled by this extractor (e.g. "BOOK").
+     */
+    val mediaCategory: String get() = mediaCategories.firstOrNull() ?: "DOCUMENT"
+
+    /**
+     * Check if this extractor matches the given file (e.g., by extension or signature).
+     */
+    fun matches(file: File): Boolean {
+        return matchesExtension(file.extension)
+    }
+
+    /**
+     * Check if this extractor supports the given file extension.
+     */
+    fun matchesExtension(extension: String): Boolean {
+        val normalized = extension.lowercase().removePrefix(".")
+        return supportedExtensions.any { it.lowercase().removePrefix(".") == normalized }
+    }
+
+    /**
+     * Check if this extractor supports the given MIME type.
+     */
+    fun matchesMimeType(mimeType: String): Boolean {
+        val normalized = mimeType.lowercase().trim()
+        return supportedMimeTypes.any { it.lowercase().trim() == normalized }
+    }
+
+    /**
+     * Check if the extractor matches file magic bytes or header signature.
+     */
+    fun matchesSignature(headerBytes: ByteArray): Boolean = false
+
+    /**
+     * Extracts standardized RawMetadata payload directly from the file.
+     */
+    suspend fun extractRawMetadata(file: File): RawMetadata
+}
+
+// =============================================================================
+// PIPELINE INTERCEPTOR PLUGIN
+// =============================================================================
+
+/**
+ * Interface for plugins that contribute [PipelineStageInterceptor] hooks
+ * into the cataloging pipeline lifecycle.
+ */
+interface PipelineInterceptorPlugin : Plugin {
+    /**
+     * Returns the pipeline stage interceptors provided by this plugin.
+     */
+    fun getStageInterceptors(): List<PipelineStageInterceptor>
+}
+
+// =============================================================================
 // PLUGIN REGISTRY
 // =============================================================================
 
@@ -739,6 +862,41 @@ interface PluginRegistry {
     /** Get all social integrations */
     fun getSocialIntegrations(): List<SocialIntegrationPlugin>
     
+    /** Get all active format extractor plugins */
+    fun getFormatExtractors(): List<FormatExtractorPlugin> = emptyList()
+
+    /** Get active format extractor for a given file extension */
+    fun getFormatExtractorByExtension(extension: String): FormatExtractorPlugin? = null
+
+    /** Get active format extractor for a given MIME type */
+    fun getFormatExtractorByMimeType(mimeType: String): FormatExtractorPlugin? = null
+
+    /** Get active format extractor matching file signature */
+    fun getFormatExtractorBySignature(signature: ByteArray): FormatExtractorPlugin? = null
+
+    /** Register a format extractor plugin */
+    fun registerFormatExtractor(plugin: FormatExtractorPlugin) {}
+
+    /** Unregister a format extractor plugin */
+    fun unregisterFormatExtractor(id: String) {}
+
+    /** Register a pipeline stage interceptor, optionally associated with a plugin ID */
+    fun registerStageInterceptor(
+        interceptor: PipelineStageInterceptor,
+        stages: Set<PipelineStage> = interceptor.targetStages,
+        priority: Int = interceptor.priority,
+        pluginId: String? = null
+    ) {}
+
+    /** Unregister a pipeline stage interceptor */
+    fun unregisterStageInterceptor(interceptor: PipelineStageInterceptor) {}
+
+    /** Unregister all pipeline stage interceptors associated with a plugin ID */
+    fun unregisterPluginStageInterceptors(pluginId: String) {}
+
+    /** Get all registered pipeline stage interceptors targeting a specific stage */
+    fun getStageInterceptors(stage: PipelineStage): List<PipelineStageInterceptor> = emptyList()
+    
     /** Register a plugin */
     fun registerPlugin(plugin: Plugin)
     
@@ -765,6 +923,7 @@ sealed class PluginEvent {
     data class PluginDisabled(val pluginId: String) : PluginEvent()
     data class PluginError(val pluginId: String, val error: Throwable) : PluginEvent()
     data class PluginConfigUpdated(val pluginId: String) : PluginEvent()
+    data class PluginRejected(val pluginId: String, val reason: String) : PluginEvent()
 }
 
 /**
@@ -776,4 +935,5 @@ interface PluginLifecycleCallback {
     fun onPluginEnabled(plugin: Plugin)
     fun onPluginDisabled(plugin: Plugin)
     fun onPluginError(pluginId: String, error: Throwable)
+    fun onPluginRejected(pluginId: String, reason: String) {}
 }

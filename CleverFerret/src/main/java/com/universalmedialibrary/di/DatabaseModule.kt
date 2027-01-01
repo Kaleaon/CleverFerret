@@ -26,11 +26,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
-    @Provides
-    @Singleton
-    fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase {
-        return AppDatabase.getDatabase(context)
-    }
+    // Note: provideAppDatabase and provideAPIKeyDao are provided in ServicesModule
 
     // Core DAOs
     @Provides
@@ -44,11 +40,6 @@ object DatabaseModule {
       }
 
     @Provides
-    fun provideAPIKeyDao(appDatabase: AppDatabase): APIKeyDao {
-        return appDatabase.apiKeyDao()
-    }
-
-    @Provides
     fun provideMediaItemDao(appDatabase: AppDatabase): MediaItemDao {
         return appDatabase.mediaItemDao()
     }
@@ -56,6 +47,11 @@ object DatabaseModule {
     @Provides
     fun provideMediaFtsDao(appDatabase: AppDatabase): MediaFtsDao {
         return appDatabase.mediaFtsDao()
+    }
+
+    @Provides
+    fun provideExternalMediaEntityDao(appDatabase: AppDatabase): ExternalMediaEntityDao {
+        return appDatabase.externalMediaEntityDao()
     }
 
       @Provides
@@ -74,6 +70,19 @@ object DatabaseModule {
     }
 
     @Provides
+    fun provideUserMetadataOverrideDao(database: AppDatabase): UserMetadataOverrideDao {
+        return database.userMetadataOverrideDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideUserMetadataOverrideRepository(
+        repository: com.universalmedialibrary.data.repository.RoomUserMetadataOverrideRepository
+    ): com.universalmedialibrary.services.metadata.aggregation.UserMetadataOverrideRepository {
+        return repository
+    }
+
+    @Provides
     fun provideBookmarkDao(database: AppDatabase): BookmarkDao {
         return database.bookmarkDao()
     }
@@ -81,6 +90,11 @@ object DatabaseModule {
     @Provides
     fun provideReadingProgressDao(database: AppDatabase): ReadingProgressDao {
         return database.readingProgressDao()
+    }
+
+    @Provides
+    fun provideMediaProgressDao(database: AppDatabase): MediaProgressDao {
+        return database.mediaProgressDao()
     }
 
     // Plex DAOs
@@ -159,6 +173,11 @@ object DatabaseModule {
     @Provides
     fun provideReaderSettingsDao(database: AppDatabase): ReaderSettingsDao {
         return database.readerSettingsDao()
+    }
+
+    @Provides
+    fun provideCustomFontDao(database: AppDatabase): CustomFontDao {
+        return database.customFontDao()
     }
 
     @Provides
@@ -246,33 +265,49 @@ object DatabaseModule {
     fun provideSearchRepository(
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
-        tagDao: UnifiedTagDao
+        tagDao: UnifiedTagDao,
+        externalMediaEntityDao: ExternalMediaEntityDao
     ): SearchRepository {
-        return SearchRepository(mediaItemDao, metadataDao, tagDao)
+        return SearchRepository(mediaItemDao, metadataDao, tagDao, externalMediaEntityDao)
     }
 
     // Import/Export Repository
     @Provides
     @Singleton
+    @Suppress("LongParameterList")
     fun provideImportExportRepository(
         @ApplicationContext context: Context,
+        appDatabase: AppDatabase,
         libraryDao: LibraryDao,
         mediaItemDao: MediaItemDao,
         metadataDao: MetadataDao,
-        readingProgressDao: ReadingProgressDao,
+        mediaProgressDao: MediaProgressDao,
         bookmarkDao: BookmarkDao,
         collectionDao: UnifiedCollectionDao,
-        settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository
+        settingsRepository: com.universalmedialibrary.data.repository.SettingsRepository,
+        settingsBackupService: com.universalmedialibrary.data.services.SettingsBackupService,
+        goodreadsImportExport: com.universalmedialibrary.services.integration.goodreads.GoodreadsImportExport,
+        podcastService: com.universalmedialibrary.services.podcast.PodcastService,
+        podcastRepository: com.universalmedialibrary.data.repository.podcast.PodcastRepository,
+        calibreImportService: com.universalmedialibrary.services.CalibreImportService,
+        calibreExportService: com.universalmedialibrary.services.CalibreExportService
     ): ImportExportRepository {
         return ImportExportRepository(
-            context,
-            libraryDao,
-            mediaItemDao,
-            metadataDao,
-            readingProgressDao,
-            bookmarkDao,
-            collectionDao,
-            settingsRepository
+            context = context,
+            appDatabase = appDatabase,
+            libraryDao = libraryDao,
+            mediaItemDao = mediaItemDao,
+            metadataDao = metadataDao,
+            mediaProgressDao = mediaProgressDao,
+            bookmarkDao = bookmarkDao,
+            collectionDao = collectionDao,
+            settingsRepository = settingsRepository,
+            settingsBackupService = settingsBackupService,
+            goodreadsImportExport = goodreadsImportExport,
+            podcastService = podcastService,
+            podcastRepository = podcastRepository,
+            calibreImportService = calibreImportService,
+            calibreExportService = calibreExportService
         )
     }
 
@@ -412,6 +447,57 @@ object DatabaseModule {
     @Provides
     fun provideSearchHistoryDao(database: AppDatabase): SearchHistoryDao {
         return database.searchHistoryDao()
+    }
+
+    /**
+     * Provides the DAO for CRDT operation journal entries.
+     */
+    @Provides
+    fun provideCrdtOperationJournalDao(database: AppDatabase): CrdtOperationJournalDao {
+        return database.crdtOperationJournalDao()
+    }
+
+    /**
+     * Provides the DAO for progress sync journal entries.
+     */
+    @Provides
+    fun provideProgressSyncJournalDao(database: AppDatabase): com.universalmedialibrary.data.local.dao.ProgressSyncJournalDao {
+        return database.progressSyncJournalDao()
+    }
+
+    /**
+     * Provides the DAO for per-server sync cursors.
+     */
+    @Provides
+    fun provideRemoteSyncCursorDao(database: AppDatabase): RemoteSyncCursorDao {
+        return database.remoteSyncCursorDao()
+    }
+
+    /**
+     * Provides the DAO for local-to-remote media item mappings.
+     */
+    @Provides
+    fun provideRemoteItemMappingDao(database: AppDatabase): RemoteItemMappingDao {
+        return database.remoteItemMappingDao()
+    }
+
+    /**
+     * Provides the DAO for persistent scan checkpoint store tables.
+     */
+    @Provides
+    fun provideScanCheckpointDao(database: AppDatabase): ScanCheckpointDao {
+        return database.scanCheckpointDao()
+    }
+
+    /**
+     * Binds the SQLite-backed RoomIncrementalStateStore as the default IncrementalStateStore.
+     */
+    @Provides
+    @Singleton
+    fun provideIncrementalStateStore(
+        roomIncrementalStateStore: com.universalmedialibrary.services.ingestion.RoomIncrementalStateStore
+    ): com.universalmedialibrary.services.ingestion.IncrementalStateStore {
+        return roomIncrementalStateStore
     }
 
 }

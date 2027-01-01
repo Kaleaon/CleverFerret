@@ -1,6 +1,7 @@
 package com.universalmedialibrary.data.local.dao
 
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.universalmedialibrary.data.local.entity.*
 import kotlinx.coroutines.flow.Flow
 
@@ -276,6 +277,11 @@ interface SmartCollectionDao {
         LIMIT :limit
     """)
     suspend fun getHighlyRatedItems(minRating: Float, limit: Int = 50): List<MediaItem>
+
+    // ==================== DYNAMIC RULE EVALUATION ====================
+
+    @RawQuery
+    suspend fun executeRawItemIdQuery(query: SupportSQLiteQuery): List<Long>
 
     // ==================== BATCH OPERATIONS ====================
 

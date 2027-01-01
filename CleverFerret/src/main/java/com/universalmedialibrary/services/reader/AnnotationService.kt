@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MILLIS_PER_DAY = 86_400_000L
+
 /**
  * Service for managing annotations, highlights, and search functionality
  */
@@ -241,17 +243,20 @@ class AnnotationService @Inject constructor(
     /**
      * Record reading statistics
      */
+    @Suppress("LongParameterList")
     suspend fun recordReadingSession(
         itemId: Long,
         readingTimeMinutes: Int,
         pagesRead: Int = 0,
         chaptersCompleted: Int = 0,
         wordsRead: Int = 0,
-        startProgress: Float,
-        endProgress: Float
+        startProgress: Float = 0f,
+        endProgress: Float = 0f,
+        date: Long = (System.currentTimeMillis() / MILLIS_PER_DAY) * MILLIS_PER_DAY
     ) = withContext(Dispatchers.IO) {
-        val today = System.currentTimeMillis() / (24 * 60 * 60 * 1000) * (24 * 60 * 60 * 1000)
-        val existing = readingStatisticsDao.getStatisticsForBookAndDate(itemId, today)
+        if (readingTimeMinutes <= 0) return@withContext
+        val dayDate = (date / MILLIS_PER_DAY) * MILLIS_PER_DAY
+        val existing = readingStatisticsDao.getStatisticsForBookAndDate(itemId, dayDate)
 
         if (existing != null) {
             // Update existing statistics
@@ -269,7 +274,7 @@ class AnnotationService @Inject constructor(
             // Create new statistics entry
             val statistics = ReadingStatistics(
                 itemId = itemId,
-                date = today,
+                date = dayDate,
                 readingTimeMinutes = readingTimeMinutes,
                 pagesRead = pagesRead,
                 chaptersCompleted = chaptersCompleted,
@@ -289,11 +294,194 @@ class AnnotationService @Inject constructor(
     }
 
     /**
+     * Get all reading dates
+     */
+    fun getAllReadingDates(): Flow<List<Long>> {
+        return readingStatisticsDao.getAllReadingDates()
+    }
+
+    /**
+     * Get all reading statistics
+     */
+    fun getAllReadingStatistics(): Flow<List<ReadingStatistics>> {
+        return readingStatisticsDao.getAllStatistics()
+    }
+
+    /**
      * Get total reading time for a book
      */
     suspend fun getTotalReadingTimeForBook(itemId: Long): Int = withContext(Dispatchers.IO) {
         readingStatisticsDao.getTotalReadingTimeForBook(itemId) ?: 0
     }
+
+    /**
+     * Export all active annotations for a book in the requested format.
+     * Returns an empty string when the book has no active annotations.
+     */
+    suspend fun exportAnnotations(
+        itemId: Long,
+        bookTitle: String,
+        bookAuthor: String? = null,
+        format: AnnotationExportFormat = AnnotationExportFormat.MARKDOWN
+    ): String = withContext(Dispatchers.IO) {
+        val annotations = annotationDao.getAnnotationsForBookSync(itemId)
+        when (format) {
+            AnnotationExportFormat.MARKDOWN ->
+                formatAnnotationsAsMarkdown(annotations, bookTitle, bookAuthor)
+            AnnotationExportFormat.PLAIN_TEXT ->
+                formatAnnotationsAsPlainText(annotations, bookTitle, bookAuthor)
+        }
+    }
+
+    /**
+     * Export all active annotations for a book as Markdown.
+     * Returns an empty string when the book has no active annotations.
+     */
+    suspend fun exportAnnotationsToMarkdown(
+        itemId: Long,
+        bookTitle: String,
+        bookAuthor: String? = null
+    ): String = exportAnnotations(
+        itemId = itemId,
+        bookTitle = bookTitle,
+        bookAuthor = bookAuthor,
+        format = AnnotationExportFormat.MARKDOWN
+    )
+
+    /**
+     * Export all active annotations for a book as plain text.
+     * Returns an empty string when the book has no active annotations.
+     */
+    suspend fun exportAnnotationsToPlainText(
+        itemId: Long,
+        bookTitle: String,
+        bookAuthor: String? = null
+    ): String = exportAnnotations(
+        itemId = itemId,
+        bookTitle = bookTitle,
+        bookAuthor = bookAuthor,
+        format = AnnotationExportFormat.PLAIN_TEXT
+    )
+
+    /**
+     * Format a list of annotations as Markdown with book metadata, chapter headings,
+     * blockquotes for highlights, and user notes.
+     */
+    fun formatAnnotationsAsMarkdown(
+        annotations: List<TextAnnotation>,
+        bookTitle: String,
+        bookAuthor: String? = null
+    ): String {
+        if (annotations.isEmpty()) return ""
+
+        val title = sanitizeMarkdownText(bookTitle.ifBlank { DEFAULT_BOOK_TITLE })
+        return buildString {
+            append("# ").append(title).append('\n')
+            if (!bookAuthor.isNullOrBlank()) {
+                append("*by ").append(sanitizeMarkdownText(bookAuthor)).append("*\n")
+            }
+            append("\n---\n")
+
+            appendMarkdownChapters(annotations)
+        }.trimEnd() + "\n"
+    }
+
+    /**
+     * Format a list of annotations as plain text with book metadata, chapter titles,
+     * highlights, and user notes.
+     */
+    fun formatAnnotationsAsPlainText(
+        annotations: List<TextAnnotation>,
+        bookTitle: String,
+        bookAuthor: String? = null
+    ): String {
+        if (annotations.isEmpty()) return ""
+
+        val title = bookTitle.ifBlank { DEFAULT_BOOK_TITLE }
+        return buildString {
+            append(title).append('\n')
+            if (!bookAuthor.isNullOrBlank()) {
+                append("by ").append(bookAuthor).append('\n')
+            }
+            append(PLAIN_TEXT_TITLE_DIVIDER).append('\n')
+
+            appendPlainTextChapters(annotations)
+        }.trimEnd() + "\n"
+    }
+
+    private fun StringBuilder.appendMarkdownChapters(annotations: List<TextAnnotation>) {
+        var lastChapterKey: Pair<Int, String>? = null
+        annotations.forEach { annotation ->
+            val chapterLabel = resolveChapterTitle(annotation)
+            val chapterKey = annotation.chapterIndex to chapterLabel
+            if (chapterKey != lastChapterKey) {
+                append("\n## ").append(sanitizeMarkdownText(chapterLabel)).append("\n\n")
+                lastChapterKey = chapterKey
+            }
+
+            val quoteLines = normalizeLineEndings(annotation.selectedText).split('\n')
+            quoteLines.forEach { line ->
+                append("> ").append(sanitizeMarkdownText(line)).append('\n')
+            }
+
+            if (!annotation.noteText.isNullOrBlank()) {
+                val note = sanitizeMarkdownText(normalizeLineEndings(annotation.noteText))
+                append("\n**Note:** ").append(note).append('\n')
+            }
+            append('\n')
+        }
+    }
+
+    private fun StringBuilder.appendPlainTextChapters(annotations: List<TextAnnotation>) {
+        var lastChapterKey: Pair<Int, String>? = null
+        annotations.forEach { annotation ->
+            val chapterLabel = resolveChapterTitle(annotation)
+            val chapterKey = annotation.chapterIndex to chapterLabel
+            if (chapterKey != lastChapterKey) {
+                append('\n').append(chapterLabel).append('\n')
+                append(PLAIN_TEXT_CHAPTER_DIVIDER).append("\n\n")
+                lastChapterKey = chapterKey
+            }
+
+            append('"').append(normalizeLineEndings(annotation.selectedText)).append("\"\n")
+            if (!annotation.noteText.isNullOrBlank()) {
+                append("Note: ").append(normalizeLineEndings(annotation.noteText)).append('\n')
+            }
+            append('\n')
+        }
+    }
+
+    private fun resolveChapterTitle(annotation: TextAnnotation): String =
+        annotation.chapterTitle?.takeIf { it.isNotBlank() } ?: "Chapter ${annotation.chapterIndex + 1}"
+
+    private fun normalizeLineEndings(text: String): String =
+        text.replace("\r\n", "\n").replace('\r', '\n')
+
+    internal fun sanitizeMarkdownText(text: String): String {
+        val result = StringBuilder(text.length)
+        for (ch in text) {
+            if (ch in MARKDOWN_SPECIAL_CHARS) {
+                result.append('\\')
+            }
+            result.append(ch)
+        }
+        return result.toString()
+    }
+
+    companion object {
+        private const val DEFAULT_BOOK_TITLE = "Untitled Book"
+        private const val PLAIN_TEXT_TITLE_DIVIDER = "========================================"
+        private const val PLAIN_TEXT_CHAPTER_DIVIDER = "----------------------------------------"
+        private const val MARKDOWN_SPECIAL_CHARS = "\\*_`[]~#>|"
+    }
+}
+
+/**
+ * Supported text export formats for book annotations.
+ */
+enum class AnnotationExportFormat {
+    MARKDOWN,
+    PLAIN_TEXT
 }
 
 /**

@@ -1,15 +1,19 @@
 package com.universalmedialibrary.ui.reader
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,12 +27,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,33 +50,54 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.universalmedialibrary.services.reader.AnnotationExportFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 
+private const val TEXT_PAGE_SCROLL_FRACTION = 0.85f
+private const val DEFAULT_TEXT_PAGE_SCROLL_PX = 600
+
+@Suppress("FunctionNaming")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentReaderScreen(
     uriString: String,
     fileName: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)? = null
 ) {
-    val context = LocalContext.current
     val uri = remember(uriString) { Uri.parse(uriString) }
     val extension = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
+    val itemId = remember(uriString) { resolveDocumentItemId(uriString) }
+    val documentTitle = remember(fileName) {
+        fileName.substringBeforeLast('.').ifBlank { fileName.ifBlank { "Untitled Document" } }
+    }
+    var onNextPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
+    var onPreviousPageAction by remember(uriString, extension) { mutableStateOf<() -> Unit>({}) }
+    val registerPageNavigation: (() -> Unit, () -> Unit) -> Unit = remember(uriString, extension) {
+        { onNext, onPrevious ->
+            onNextPageAction = onNext
+            onPreviousPageAction = onPrevious
+        }
+    }
 
-    Scaffold(
+    UnifiedReaderScaffold(
+        onNextPage = { onNextPageAction() },
+        onPreviousPage = { onPreviousPageAction() },
         topBar = {
-            TopAppBar(
-                title = { Text(fileName) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+            DocumentReaderTopBar(
+                fileName = fileName,
+                documentTitle = documentTitle,
+                itemId = itemId,
+                onBack = onBack,
+                onExportAnnotations = onExportAnnotations
             )
         }
     ) { paddingValues ->
@@ -77,21 +106,131 @@ fun DocumentReaderScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-    when (extension) {
-                "pdf" -> PdfReaderView(uri)
-                "txt" -> TextReaderView(uri)
-                "html", "htm" -> HtmlReaderView(uri)
-            "docx" -> DocxReaderView(uri)
-                else -> UnsupportedDocumentView(extension)
+            when (extension) {
+                "pdf" -> PdfReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "txt" -> TextReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "html", "htm" -> HtmlReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                "docx" -> DocxReaderView(
+                    uri = uri,
+                    onRegisterPageNavigation = registerPageNavigation
+                )
+                else -> UnsupportedDocumentView(
+                    extension = extension,
+                    uri = uri,
+                    fileName = fileName
+                )
             }
         }
     }
 }
 
+@Suppress("FunctionNaming")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TextReaderView(uri: Uri) {
+private fun DocumentReaderTopBar(
+    fileName: String,
+    documentTitle: String,
+    itemId: Long,
+    onBack: () -> Unit,
+    onExportAnnotations: (suspend (AnnotationExportFormat) -> String)?
+) {
     val context = LocalContext.current
+    TopAppBar(
+        title = { Text(fileName) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        },
+        actions = {
+            AnnotationExportMenuButton(
+                context = context,
+                bookTitle = documentTitle,
+                onExport = { format ->
+                    if (onExportAnnotations != null) {
+                        onExportAnnotations(format)
+                    } else {
+                        val annotationService = resolveAnnotationService(context)
+                        annotationService?.exportAnnotations(
+                            itemId = itemId,
+                            bookTitle = documentTitle,
+                            format = format
+                        ).orEmpty()
+                    }
+                }
+            )
+        }
+    )
+}
+
+internal fun calculateTextPageScrollStep(viewportSize: Int): Int {
+    return if (viewportSize > 0) {
+        (viewportSize * TEXT_PAGE_SCROLL_FRACTION).toInt().coerceAtLeast(1)
+    } else {
+        DEFAULT_TEXT_PAGE_SCROLL_PX
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun RegisterScrollPageNavigation(
+    scrollState: ScrollState,
+    coroutineScope: CoroutineScope,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit
+) {
+    val scrollNextPage: () -> Unit = {
+        if (scrollState.value < scrollState.maxValue) {
+            val step = calculateTextPageScrollStep(scrollState.viewportSize)
+            val target = (scrollState.value + step).coerceAtMost(scrollState.maxValue)
+            coroutineScope.launch { scrollState.animateScrollTo(target) }
+        }
+    }
+    val scrollPreviousPage: () -> Unit = {
+        if (scrollState.value > 0) {
+            val step = calculateTextPageScrollStep(scrollState.viewportSize)
+            val target = (scrollState.value - step).coerceAtLeast(0)
+            coroutineScope.launch { scrollState.animateScrollTo(target) }
+        }
+    }
+    val latestScrollNext by rememberUpdatedState(scrollNextPage)
+    val latestScrollPrevious by rememberUpdatedState(scrollPreviousPage)
+
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestScrollNext() },
+            { latestScrollPrevious() }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun TextReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     var text by remember(uri) { mutableStateOf("") }
+
+    RegisterScrollPageNavigation(
+        scrollState = scrollState,
+        coroutineScope = coroutineScope,
+        onRegisterPageNavigation = onRegisterPageNavigation
+    )
 
     LaunchedEffect(uri) {
         text = try {
@@ -105,17 +244,32 @@ private fun TextReaderView(uri: Uri) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         Text(text = text)
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun HtmlReaderView(uri: Uri) {
+private fun HtmlReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     var webView by remember { mutableStateOf<android.webkit.WebView?>(null) }
-    
+
+    val latestWebView by rememberUpdatedState(webView)
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestWebView?.pageDown(false) },
+            { latestWebView?.pageUp(false) }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
+        }
+    }
+
     // Clean up WebView to prevent memory leaks
     DisposableEffect(Unit) {
         onDispose {
@@ -142,10 +296,18 @@ private fun HtmlReaderView(uri: Uri) {
     )
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun UnsupportedDocumentView(extension: String) {
+private fun UnsupportedDocumentView(
+    extension: String,
+    uri: Uri,
+    fileName: String
+) {
+    val context = LocalContext.current
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -154,14 +316,36 @@ private fun UnsupportedDocumentView(extension: String) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = {
+                launchSystemViewer(context, uri, fileName)
+            }
+        ) {
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Open with System Viewer")
+        }
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun DocxReaderView(uri: Uri) {
+private fun DocxReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     // Minimal DOCX text extractor: unzip and parse word/document.xml, collecting <w:t> text nodes
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     var text by remember(uri) { mutableStateOf("Loading...") }
+
+    RegisterScrollPageNavigation(
+        scrollState = scrollState,
+        coroutineScope = coroutineScope,
+        onRegisterPageNavigation = onRegisterPageNavigation
+    )
 
     LaunchedEffect(uri) {
         text = try {
@@ -189,7 +373,7 @@ private fun DocxReaderView(uri: Uri) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         Text(text = text)
@@ -203,14 +387,105 @@ private fun copyToTempFile(context: android.content.Context, uri: Uri, suffix: S
     return tmp
 }
 
+internal fun createPdfSystemViewerIntent(uri: Uri): Intent {
+    return Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/pdf")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
+@Suppress("FunctionNaming", "LongMethod")
 @Composable
-private fun PdfReaderView(uri: Uri) {
+internal fun PdfErrorRecoveryCard(
+    onRetry: () -> Unit,
+    onOpenExternal: () -> Unit,
+    modifier: Modifier = Modifier,
+    message: String = "Failed to render PDF page"
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Error,
+                contentDescription = "Error",
+                modifier = Modifier.size(56.dp),
+                tint = MaterialTheme.colorScheme.error
+            )
+            Text(
+                text = "Unable to Display Page",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Retry",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Retry")
+                }
+                OutlinedButton(
+                    onClick = onOpenExternal,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Open with System Viewer",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Open with System Viewer")
+                }
+            }
+        }
+    }
+}
+
+@Suppress("FunctionNaming", "LongMethod", "CyclomaticComplexMethod")
+@Composable
+internal fun PdfReaderView(
+    uri: Uri,
+    onRegisterPageNavigation: (onNextPage: () -> Unit, onPreviousPage: () -> Unit) -> Unit = { _, _ -> }
+) {
     val context = LocalContext.current
     var renderer by remember { mutableStateOf<PdfRenderer?>(null) }
     var pfd by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
-    var currentPageIndex by remember { mutableStateOf(0) }
+    var currentPageIndex by rememberSaveable { mutableStateOf(0) }
     var pageCount by remember { mutableStateOf(0) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isRendering by remember { mutableStateOf(true) }
+    var renderFailed by remember { mutableStateOf(false) }
     
     // Zoom and pan state
     var scale by remember { mutableFloatStateOf(1f) }
@@ -232,13 +507,75 @@ private fun PdfReaderView(uri: Uri) {
         offsetY += panChange.y
     }
 
+    val renderPage: (Int, Float) -> Unit = { targetIndex, targetScale ->
+        val currentRenderer = renderer
+        if (currentRenderer != null) {
+            isRendering = true
+            renderFailed = false
+            renderToBitmapHighQuality(currentRenderer, targetIndex, targetScale) { bmp ->
+                bitmap = bmp
+                isRendering = false
+                renderFailed = (bmp == null)
+            }
+        } else {
+            isRendering = false
+            renderFailed = true
+        }
+    }
+
+    val retryRender: () -> Unit = {
+        if (renderer == null) {
+            val descriptor: ParcelFileDescriptor? = tryOpenPfd(context, uri)
+            pfd = descriptor
+            if (descriptor != null) {
+                try {
+                    val newRenderer = PdfRenderer(descriptor)
+                    renderer = newRenderer
+                    pageCount = newRenderer.pageCount
+                } catch (e: Exception) {
+                    android.util.Log.w("PdfReader", "Failed to recreate PdfRenderer on retry", e)
+                    renderer = null
+                }
+            }
+        }
+        renderPage(currentPageIndex, renderScale)
+    }
+
     DisposableEffect(uri) {
         val descriptor: ParcelFileDescriptor? = tryOpenPfd(context, uri)
         pfd = descriptor
         if (descriptor != null) {
-            renderer = PdfRenderer(descriptor)
-            pageCount = renderer?.pageCount ?: 0
-            renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
+            try {
+                val newRenderer = PdfRenderer(descriptor)
+                renderer = newRenderer
+                val count = newRenderer.pageCount
+                pageCount = count
+                isRendering = true
+                renderFailed = false
+                if (count > 0) {
+                    val coercedIndex = currentPageIndex.coerceIn(0, count - 1)
+                    if (coercedIndex != currentPageIndex) {
+                        currentPageIndex = coercedIndex
+                    }
+                    renderToBitmapHighQuality(newRenderer, coercedIndex, renderScale) { bmp ->
+                        bitmap = bmp
+                        isRendering = false
+                        renderFailed = (bmp == null)
+                    }
+                } else {
+                    currentPageIndex = 0
+                    isRendering = false
+                    renderFailed = true
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("PdfReader", "Error opening PdfRenderer", e)
+                renderer = null
+                isRendering = false
+                renderFailed = true
+            }
+        } else {
+            isRendering = false
+            renderFailed = true
         }
         onDispose {
             try { renderer?.close() } catch (e: Exception) { 
@@ -260,7 +597,46 @@ private fun PdfReaderView(uri: Uri) {
         }
         if (newRenderScale != renderScale) {
             renderScale = newRenderScale
-            renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
+            renderPage(currentPageIndex, newRenderScale)
+        }
+    }
+
+    val goToNextPage: () -> Boolean = {
+        if (currentPageIndex < pageCount - 1) {
+            currentPageIndex += 1
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+            renderPage(currentPageIndex, renderScale)
+            true
+        } else {
+            false
+        }
+    }
+
+    val goToPreviousPage: () -> Boolean = {
+        if (currentPageIndex > 0) {
+            currentPageIndex -= 1
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+            renderPage(currentPageIndex, renderScale)
+            true
+        } else {
+            false
+        }
+    }
+
+    val latestGoToNextPage by rememberUpdatedState(goToNextPage)
+    val latestGoToPreviousPage by rememberUpdatedState(goToPreviousPage)
+
+    DisposableEffect(onRegisterPageNavigation) {
+        onRegisterPageNavigation(
+            { latestGoToNextPage() },
+            { latestGoToPreviousPage() }
+        )
+        onDispose {
+            onRegisterPageNavigation({}, {})
         }
     }
 
@@ -285,15 +661,7 @@ private fun PdfReaderView(uri: Uri) {
                 ) {
                     // Previous page
                     IconButton(
-                        onClick = {
-                            if (currentPageIndex > 0) {
-                                currentPageIndex -= 1
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
-                            }
-                        },
+                        onClick = { goToPreviousPage() },
                         enabled = currentPageIndex > 0
                     ) { 
                         Icon(
@@ -317,15 +685,7 @@ private fun PdfReaderView(uri: Uri) {
 
                     // Next page
                     IconButton(
-                        onClick = {
-                            if (currentPageIndex < pageCount - 1) {
-                                currentPageIndex += 1
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
-                            }
-                        },
+                        onClick = { goToNextPage() },
                         enabled = currentPageIndex < pageCount - 1
                     ) { 
                         Icon(
@@ -344,40 +704,14 @@ private fun PdfReaderView(uri: Uri) {
                 .weight(1f)
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .focusable()
-                .onKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown) {
-                        when (keyEvent.key) {
-                            Key.DirectionLeft, Key.PageUp -> {
-                                if (currentPageIndex > 0) {
-                                    currentPageIndex--
-                                    scale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                    renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
-                                }
-                                true
-                            }
-                            Key.DirectionRight, Key.PageDown -> {
-                                if (currentPageIndex < pageCount - 1) {
-                                    currentPageIndex++
-                                    scale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                    renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
-                                }
-                                true
-                            }
-                            Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                                showControls = !showControls
-                                true
-                            }
-                            else -> false
-                        }
-                    } else {
-                        false
+                .readerKeyController(
+                    onNextPage = goToNextPage,
+                    onPreviousPage = goToPreviousPage,
+                    onToggleUI = {
+                        showControls = !showControls
+                        true
                     }
-                }
+                )
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { showControls = !showControls },
@@ -394,9 +728,10 @@ private fun PdfReaderView(uri: Uri) {
                 .transformable(state = transformableState),
             contentAlignment = Alignment.Center
         ) {
-            bitmap?.let { bmp ->
+            val currentBitmap = bitmap
+            if (currentBitmap != null) {
                 Image(
-                    bitmap = bmp.asImageBitmap(), 
+                    bitmap = currentBitmap.asImageBitmap(), 
                     contentDescription = "PDF page ${currentPageIndex + 1}",
                     modifier = Modifier
                         .fillMaxSize()
@@ -408,8 +743,25 @@ private fun PdfReaderView(uri: Uri) {
                         ),
                     contentScale = ContentScale.Fit
                 )
-            } ?: run {
+            } else if (isRendering) {
                 CircularProgressIndicator()
+            } else {
+                PdfErrorRecoveryCard(
+                    onRetry = retryRender,
+                    onOpenExternal = {
+                        val intent = createPdfSystemViewerIntent(uri)
+                        try {
+                            context.startActivity(intent)
+                        } catch (e: ActivityNotFoundException) {
+                            android.util.Log.w("PdfReader", "No external PDF application found", e)
+                            Toast.makeText(
+                                context,
+                                "No external PDF application found",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                )
             }
         }
         
@@ -448,7 +800,7 @@ private fun PdfReaderView(uri: Uri) {
                                         scale = 1f
                                         offsetX = 0f
                                         offsetY = 0f
-                                        renderToBitmapHighQuality(renderer, currentPageIndex, renderScale) { bmp -> bitmap = bmp }
+                                        renderPage(currentPageIndex, renderScale)
                                     }
                                 },
                                 valueRange = 1f..pageCount.coerceAtLeast(1).toFloat(),

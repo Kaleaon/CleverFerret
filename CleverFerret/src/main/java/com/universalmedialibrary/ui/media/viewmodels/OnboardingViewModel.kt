@@ -11,7 +11,11 @@ import com.universalmedialibrary.services.MediaScannerService
 import com.universalmedialibrary.utils.PermissionsHandler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -29,26 +33,29 @@ class OnboardingViewModel @Inject constructor(
             initialValue = false
         )
 
-    val totalMediaItemsCount: StateFlow<Int> = mediaItemDao.getAllMediaItemsFlow()
-        .map { items -> items.size }
+    val totalMediaItemsCount: StateFlow<Int> = mediaItemDao.observeMediaItemCount()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = 0
         )
 
+    val scanProgress: StateFlow<MediaScannerService.ScanProgress> = MediaScannerService.scanProgress
+
     private val _isScanDispatched = MutableStateFlow(false)
     val isScanDispatched: StateFlow<Boolean> = _isScanDispatched.asStateFlow()
 
     fun triggerInitialScan() {
         if (PermissionsHandler.hasStoragePermissions(appContext)) {
-            viewModelScope.launch {
-                _isScanDispatched.value = true
-                val intent = Intent(appContext, MediaScannerService::class.java).apply {
-                    action = MediaScannerService.ACTION_SCAN_ALL
-                }
+            _isScanDispatched.value = true
+            val intent = Intent(appContext, MediaScannerService::class.java).apply {
+                action = MediaScannerService.ACTION_SCAN_ALL
+            }
+            runCatching {
+                ContextCompat.startForegroundService(appContext, intent)
+            }.onFailure {
                 runCatching {
-                    ContextCompat.startForegroundService(appContext, intent)
+                    appContext.startService(intent)
                 }
             }
         }
